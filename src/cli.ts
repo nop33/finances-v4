@@ -9,7 +9,7 @@ import { importSplitwiseExpenses, importSplitwiseCsvFiles } from './splitwise.js
 import { parseSplitParts, splitTransaction, getCategoryTotals } from './split.js';
 import { applyExcludeRules, formatExcludeHit, listExcludeHits, setTransactionExcluded } from './exclude.js';
 import { startServer } from './web-server.js';
-import { writeLedger, writeExpencesRow, buildSummary, formatSummary } from './output.js';
+import { writeLedger, writeExpencesRow, buildSummary, formatSummary, uncategorisedCounted, formatDecimal } from './output.js';
 import { mkdirSync } from 'fs';
 import { dirname } from 'path';
 
@@ -40,7 +40,7 @@ function printUsage() {
   finances total --month YYYY-MM                Show month total (excludes covered charges)
   finances ledger --month YYYY-MM --out file.csv
                                                 Write counted transactions as CSV
-  finances expences-row --month YYYY-MM --out file.json
+  finances expences-row --month YYYY-MM --out file.json [--allow-uncategorised]
                                                 Write one Expences sheet row as JSON
   finances summary --month YYYY-MM              Print a month summary
   finances serve [--port 4321] [--host 127.0.0.1]  Start web review server (REVIEW_TOKEN required)
@@ -327,6 +327,7 @@ try {
   } else if (command === 'expences-row') {
     const month = requireMonth(args);
     const outPath = requireOut(args);
+    const allowUncategorised = args.includes('--allow-uncategorised');
     mkdirSync(dirname(outPath) || '.', { recursive: true });
     const row = writeExpencesRow(db, month, outPath);
     console.log(`Wrote Expences row for ${row.month} to ${outPath}`);
@@ -335,6 +336,13 @@ try {
     }
     if (row.cellsSum !== row.total) {
       console.log(`cells sum ${row.cellsSum} != total ${row.total}`);
+    }
+    const uncategorised = uncategorisedCounted(db, month);
+    if (uncategorised.count > 0) {
+      console.error(`Warning: CHF ${formatDecimal(uncategorised.total)} uncategorised across ${uncategorised.count} transaction(s)`);
+      if (!allowUncategorised) {
+        process.exit(1);
+      }
     }
   } else if (command === 'summary') {
     const month = requireMonth(args);

@@ -13,6 +13,7 @@ import {
   formatSummary,
   formatDecimal,
   merchantsMatch,
+  uncategorisedCounted,
 } from './output.js';
 import { splitTransaction } from './split.js';
 import { categorizeMonth, correctTransaction } from './categorize.js';
@@ -724,4 +725,44 @@ test('ledger and expences-row CLI write --out files', () => {
       try { unlinkSync(jsonPath); } catch {}
     }
   });
+});
+
+test('expences-row fails on uncategorised amounts unless --allow-uncategorised', () => {
+  const dbPath = './test-output-uncategorised.sqlite';
+  const jsonPath = './test-output-uncategorised.json';
+  const prev = process.env.CATEGORY_CONFIG;
+  process.env.CATEGORY_CONFIG = categoryConfig;
+  const db = new DB(dbPath);
+  try {
+    insertTx(db, { id: 'cat-1', chfAmount: 10, category: 'Meals/Snacks', reviewed: true });
+    insertTx(db, { id: 'bare-1', date: '2024-10-16', fileRowIndex: 1, chfAmount: 7, merchant: 'Unknown Cafe' });
+    insertTx(db, { id: 'bare-2', date: '2024-10-17', fileRowIndex: 2, chfAmount: 3, merchant: 'Unknown Shop' });
+    assert.deepStrictEqual(uncategorisedCounted(db, '2024-10'), { count: 2, total: 10 });
+  } finally {
+    db.close();
+  }
+
+  try {
+    const blocked = spawnSync(
+      process.execPath,
+      ['dist/cli.js', 'expences-row', '--month', '2024-10', '--out', jsonPath],
+      { encoding: 'utf8', env: { ...process.env, DB_PATH: dbPath, CATEGORY_CONFIG: categoryConfig } }
+    );
+    assert.notStrictEqual(blocked.status, 0);
+    assert.match(blocked.stderr, /Warning: CHF 10\.00 uncategorised across 2 transaction\(s\)/);
+    assert.ok(readFileSync(jsonPath, 'utf8'));
+
+    const allowed = spawnSync(
+      process.execPath,
+      ['dist/cli.js', 'expences-row', '--month', '2024-10', '--out', jsonPath, '--allow-uncategorised'],
+      { encoding: 'utf8', env: { ...process.env, DB_PATH: dbPath, CATEGORY_CONFIG: categoryConfig } }
+    );
+    assert.strictEqual(allowed.status, 0, allowed.stderr);
+    assert.match(allowed.stderr, /Warning: CHF 10\.00 uncategorised across 2 transaction\(s\)/);
+  } finally {
+    try { unlinkSync(jsonPath); } catch {}
+    unlinkSync(dbPath);
+    if (prev === undefined) delete process.env.CATEGORY_CONFIG;
+    else process.env.CATEGORY_CONFIG = prev;
+  }
 });
