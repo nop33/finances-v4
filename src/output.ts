@@ -276,6 +276,26 @@ export function writeExpencesRow(db: DB, yearMonth: string, outPath: string): Ex
   return row;
 }
 
+export function uncategorisedCounted(db: DB, yearMonth: string): { count: number; total: number } {
+  let count = 0;
+  let total = 0;
+  for (const tx of db.getTransactionsByMonth(yearMonth)) {
+    if (tx.coveredByFixedBill || tx.excluded) continue;
+    if (tx.splits && tx.splits.length > 0) {
+      for (const part of tx.splits) {
+        if (!part.category || part.category === '(uncategorised)') {
+          count++;
+          total += part.chfAmount;
+        }
+      }
+    } else if (!tx.category) {
+      count++;
+      total += tx.chfAmount;
+    }
+  }
+  return { count, total: money(total) };
+}
+
 function isReviewable(tx: Transaction): boolean {
   return !tx.excluded && !tx.coveredByFixedBill;
 }
