@@ -70,7 +70,7 @@ function escapeHtml(text: string | undefined | null): string {
 
 interface ReviewQueueOptions {
   month: string;
-  mode: 'full' | 'exceptions';
+  mode: 'full' | 'exceptions' | 'all';
 }
 
 interface UndoState {
@@ -120,7 +120,10 @@ export class WebServer {
 
   getReviewQueue(options: ReviewQueueOptions): Transaction[] {
     const transactions = this.db.getTransactionsByMonth(options.month);
-    
+    if (options.mode === 'all') {
+      return transactions;
+    }
+
     // Exclude transactions covered by fixed bills
     const uncovered = transactions.filter(tx => !tx.coveredByFixedBill);
     
@@ -319,6 +322,8 @@ export class WebServer {
         this.handleGetCategories(req, res);
       } else if (url.pathname === '/api/review-queue' && req.method === 'POST') {
         this.handleReviewQueue(req, res);
+      } else if (url.pathname === '/api/review-queue' && req.method === 'GET') {
+        this.handleReviewQueueGet(req, res, url);
       } else if (url.pathname === '/api/transactions' && req.method === 'POST') {
         this.handleTransactions(req, res);
       } else if (url.pathname === '/api/accept' && req.method === 'POST') {
@@ -417,24 +422,38 @@ export class WebServer {
     res.end(req.method === 'GET' ? this.getLoginPageHTML() : JSON.stringify({ success: true }));
   }
 
+  private reviewModeFrom(parsed: { mode?: string; all?: unknown }, url?: URL): string {
+    const allParam = url?.searchParams.get('all');
+    if (allParam === '1' || parsed.all === true || parsed.all === 1 || parsed.all === '1') {
+      return 'all';
+    }
+    return parsed.mode || url?.searchParams.get('mode') || 'full';
+  }
+
+  private sendReviewQueue(res: ServerResponse, month: string | undefined, mode: string): void {
+    if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid month parameter' }));
+      return;
+    }
+    if (mode !== 'full' && mode !== 'exceptions' && mode !== 'all') {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid mode parameter' }));
+      return;
+    }
+    const queue = this.getReviewQueue({ month, mode: mode as ReviewQueueOptions['mode'] });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(queue));
+  }
+
   private handleReviewQueue(req: IncomingMessage, res: ServerResponse): void {
     this.readJson(req, res, (parsed) => {
-      const month = parsed.month;
-      const mode = parsed.mode || 'full';
-      if (!month || !/^\d{4}-\d{2}$/.test(month)) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Invalid month parameter' }));
-        return;
-      }
-      if (mode !== 'full' && mode !== 'exceptions') {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Invalid mode parameter' }));
-        return;
-      }
-      const queue = this.getReviewQueue({ month, mode });
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(queue));
+      this.sendReviewQueue(res, parsed.month, this.reviewModeFrom(parsed));
     });
+  }
+
+  private handleReviewQueueGet(_req: IncomingMessage, res: ServerResponse, url: URL): void {
+    this.sendReviewQueue(res, url.searchParams.get('month') || undefined, this.reviewModeFrom({}, url));
   }
 
   private handleTransactions(req: IncomingMessage, res: ServerResponse): void {
@@ -998,6 +1017,7 @@ export class WebServer {
       <select id="mode-input">
         <option value="full">All unreviewed</option>
         <option value="exceptions">Exceptions</option>
+        <option value="all">Whole month</option>
       </select>
     </div>
     <div class="progress" id="progress">Loading...</div>
@@ -1045,8 +1065,9 @@ export class WebServer {
 
     const monthInput = document.getElementById('month-input');
     const modeInput = document.getElementById('mode-input');
-    monthInput.value = localStorage.getItem('reviewMonth') || new Date().toISOString().substring(0, 7);
-    modeInput.value = localStorage.getItem('reviewMode') || 'full';
+    const params = new URLSearchParams(window.location.search);
+    monthInput.value = params.get('month') || localStorage.getItem('reviewMonth') || new Date().toISOString().substring(0, 7);
+    modeInput.value = params.get('all') === '1' ? 'all' : (params.get('mode') || localStorage.getItem('reviewMode') || 'full');
 
     let transactions = [];
     let currentIndex = 0;
@@ -1100,6 +1121,8 @@ export class WebServer {
       if (tx.fixedMissing) flags.push('Fixed Missing');
       if (tx.fixedChanged) flags.push('Fixed Changed');
       if (tx.pending) flags.push('Pending');
+      if (tx.reviewed) flags.push('Reviewed');
+      if (tx.coveredByFixedBill) flags.push('Covered');
 
       const fxInfo = tx.originalCurrency !== 'CHF' && tx.fxRate
         ? '<div class="card-fx">' + tx.originalAmount.toFixed(2) + ' ' + escapeHtml(tx.originalCurrency) + ' @ ' + tx.fxRate.toFixed(4) + '</div>'

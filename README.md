@@ -110,7 +110,7 @@ node dist/cli.js summary --month 2024-10
 - **ledger --month YYYY-MM --out file.csv**: Counted (non-excluded, not covered-by-bill) transactions as CSV. Splits become one row per part. Columns: date, source, merchant, amount, category, splitwise_adjustment, reviewed. Sorted by date then id. A bank charge whose merchant tokens overlap a Splitwise row within ±31 days, with `|share| <= charge`, gets that share in `splitwise_adjustment` (each Splitwise row links at most once). Linking is display-only and does not change totals. Displayed amounts use largest-remainder rounding so they sum to the month total.
 - **expences-row --month YYYY-MM --out file.json [--allow-uncategorised]**: One monthly Expences row from `CATEGORY_CONFIG` leaf columns (letters C–CL). JSON `{month, cells, unmapped, total, cellsSum}`. Every mapped column is present (0 if no spend). Categories with spend but no column are listed in `unmapped`. Cell and unmapped amounts use largest-remainder rounding so they sum to the month total. Formula columns are not written. Warns with the uncategorised total and count, and exits non-zero unless `--allow-uncategorised` is passed.
 - **summary --month YYYY-MM**: Total, top 5 categories, flagged row count (`fixedChanged`, `fixedMissing`, confidence below 0.7, new merchant) with a per-flag breakdown. Excluded rows and covered bank charges are skipped; missing confidence is not treated as low. Reviewed or corrected rows are never flagged for new merchant or low confidence. `fixedChanged` / `fixedMissing` count until the row is reviewed. Month-over-month delta when some bank import covers most of the previous month: that import was passed `--month` for it, or it has bank rows on at least 5 distinct dates in it. A few statement spill-over dates (e.g. 09-30 rows inside an October file) do not count. Otherwise prints `previous month not loaded`.
-- **serve [--port 4321] [--host 127.0.0.1]**: Phone-friendly review UI. Swipe or tap Keep / Change / Split / Skip, search categories, and search the full month list. `REVIEW_TOKEN` is required (at least 24 characters). Enter it once; a random session id is stored in an HttpOnly cookie (`Secure` when the request is HTTPS). `/logout` ends the session. After 5 failed logins per IP in 15 minutes, `/login` returns 429. API routes reject requests without a session. Bind host/port are configurable; unknown paths 404 (no directory listing); URLs carry ids only.
+- **serve [--port 4321] [--host 127.0.0.1]**: Phone-friendly review UI. Swipe or tap Keep / Change / Split / Skip, search categories, and search the full month list. `REVIEW_TOKEN` is required (at least 24 characters). Enter it once; a random session id is stored in an HttpOnly cookie (`Secure` when the request is HTTPS). `/logout` ends the session. After 5 failed logins per IP in 15 minutes, `/login` returns 429. API routes reject requests without a session. Bind host/port are configurable (`PORT`/`HOST` env vars also work); unknown paths 404 (no directory listing); URLs carry ids only. `serve --help` prints usage and does not open a database. Review mode **Whole month** (`/review?all=1`, or `mode=all` on `/api/review-queue`) shows every row in the month, including already-reviewed and fixed-bill-covered charges; each card still shows whether it is reviewed.
 
   ```bash
   REVIEW_TOKEN=$(openssl rand -hex 16) node dist/cli.js serve --host 127.0.0.1 --port 4321
@@ -123,6 +123,21 @@ node dist/cli.js summary --month 2024-10
   ```
 
   Open the printed HTTPS URL, enter the token, then review. The app does not create the tunnel.
+
+### Self-host with Docker (home server)
+
+The image does not include a database or category file. Mount `./data` from the host.
+
+```bash
+git pull
+cp .env.example .env
+# Set REVIEW_TOKEN (≥24 chars) and BIND_IP to this machine's Tailscale IP. Do not use 0.0.0.0.
+mkdir -p data
+# Put finances.sqlite and expences-columns.json in ./data
+docker compose up -d
+```
+
+Open `http://<tailscale-ip>:4321` on the phone, sign in with `REVIEW_TOKEN`, then review. Use **Whole month** (or `/review?all=1`) to confirm every row in a month.
 
 ## Schema
 
