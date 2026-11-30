@@ -100,6 +100,17 @@ export function categorizeTransaction(
     }
   }
 
+  const sbbCategory = process.env.SBB_TICKET_CATEGORY || 'Movement/SBB tickets';
+  if (tx.source === 'sbb') {
+    return {
+      category: sbbCategory,
+      confidence: 0.8,
+      explanation: `sbb: default ${sbbCategory}`,
+      source: 'rule',
+      anomalies: detectAnomalies(tx, normalized, db, allTransactions)
+    };
+  }
+
   return {
     category: '',
     confidence: 0,

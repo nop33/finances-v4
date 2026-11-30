@@ -131,6 +131,40 @@ test('categorizeTransaction returns unknown when no match', () => {
   }
 });
 
+test('sbb rows without memory default to the SBB tickets category', () => {
+  const dbPath = './test-categorize-sbb-default.sqlite';
+  const db = new DB(dbPath);
+  const prev = process.env.SBB_TICKET_CATEGORY;
+  process.env.SBB_TICKET_CATEGORY = 'Movement/SBB tickets';
+  try {
+    const tx: Transaction = {
+      id: 'sbb-1',
+      date: '2024-10-15',
+      source: 'sbb',
+      merchant: 'SBB EasyRide - Point-to-point Ticket',
+      originalAmount: 4.2,
+      originalCurrency: 'CHF',
+      chfAmount: 4.2,
+      fileRowIndex: 0,
+      importedAt: new Date().toISOString()
+    };
+    const result = categorizeTransaction(tx, db, [tx]);
+    assert.strictEqual(result.category, 'Movement/SBB tickets');
+    assert.ok(result.explanation.includes('sbb: default'));
+    assert.notStrictEqual(result.source, 'unknown');
+
+    db.recordCorrection(normalizeMerchant(tx.merchant), 'Movement/Transit pass');
+    const remembered = categorizeTransaction(tx, db, [tx]);
+    assert.strictEqual(remembered.category, 'Movement/Transit pass');
+    assert.strictEqual(remembered.source, 'merchant_memory');
+  } finally {
+    if (prev === undefined) delete process.env.SBB_TICKET_CATEGORY;
+    else process.env.SBB_TICKET_CATEGORY = prev;
+    db.close();
+    unlinkSync(dbPath);
+  }
+});
+
 test('confidence rises with repeated corrections', () => {
   const dbPath = './test-confidence-rise.sqlite';
   const db = new DB(dbPath);
