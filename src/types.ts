@@ -26,6 +26,7 @@ export interface Transaction {
   fixedChanged?: boolean;
   coveredByFixedBill?: string;
   kind?: 'expense' | 'transfer' | 'income' | 'card-payment' | 'top-up' | 'exchange';
+  pending?: boolean;
   excluded?: boolean;
   excludeOverride?: 'include' | 'exclude';
   fixedOverride?: 'unlink' | 'relink';
@@ -59,6 +60,7 @@ export interface ParsedTransaction {
   kind?: 'expense' | 'transfer' | 'income' | 'card-payment' | 'top-up' | 'exchange';
   category?: string;
   explanation?: string;
+  pending?: boolean;
 }
 
 export interface ParserResult {

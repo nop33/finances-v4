@@ -6,6 +6,80 @@ import { loadExcludeRules, shouldExclude } from './exclude.js';
 
 export type ImportStats = { new: number; unchanged: number; converted: number; feeRows: number };
 
+export const SWISSCARD_PENDING_MATCH_DAYS = 4;
+
+function shiftIsoDate(iso: string, days: number): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function isoDaysApart(a: string, b: string): number {
+  return Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000;
+}
+
+function isSwisscardPendingMatch(posted: Transaction, pending: Transaction): boolean {
+  return !!pending.pending
+    && !posted.pending
+    && posted.source === 'swisscard'
+    && pending.source === 'swisscard'
+    && (posted.sourceCard || '') === (pending.sourceCard || '')
+    && posted.merchant.trim().toLowerCase() === pending.merchant.trim().toLowerCase()
+    && posted.originalCurrency === pending.originalCurrency
+    && Math.round(posted.originalAmount * 100) === Math.round(pending.originalAmount * 100)
+    && isoDaysApart(posted.date, pending.date) <= SWISSCARD_PENDING_MATCH_DAYS;
+}
+
+function copyPendingReview(from: Transaction, to: Transaction): void {
+  if (!to.category && from.category) {
+    to.category = from.category;
+    to.confidence = from.confidence;
+    to.explanation = from.explanation;
+    to.categorizationSource = from.categorizationSource;
+  }
+  if (from.reviewed) to.reviewed = true;
+  if (from.excluded) to.excluded = true;
+  if (from.excludeOverride) to.excludeOverride = from.excludeOverride;
+  if (from.splits && from.splits.length >= 2) to.splits = from.splits;
+}
+
+function replacePendingSwisscard(db: DB, transactions: Transaction[]): Transaction[] {
+  const usedPendingIds = new Set<string>();
+  const dbDeletes = new Set<string>();
+
+  for (const tx of transactions) {
+    if (tx.source !== 'swisscard' || tx.pending) continue;
+
+    const batchMatch = transactions.find(other =>
+      other.id !== tx.id && !usedPendingIds.has(other.id) && isSwisscardPendingMatch(tx, other)
+    );
+    if (batchMatch) {
+      usedPendingIds.add(batchMatch.id);
+      copyPendingReview(batchMatch, tx);
+      continue;
+    }
+
+    const existing = db.getTransaction(tx.id);
+    if (existing?.pending) continue;
+
+    const nearby = db.getTransactionsByDateRange(
+      shiftIsoDate(tx.date, -SWISSCARD_PENDING_MATCH_DAYS),
+      shiftIsoDate(tx.date, SWISSCARD_PENDING_MATCH_DAYS)
+    );
+    const dbMatch = nearby.find(other =>
+      !usedPendingIds.has(other.id) && isSwisscardPendingMatch(tx, other)
+    );
+    if (dbMatch) {
+      usedPendingIds.add(dbMatch.id);
+      dbDeletes.add(dbMatch.id);
+      copyPendingReview(dbMatch, tx);
+    }
+  }
+
+  for (const id of dbDeletes) db.deleteTransaction(id);
+  return transactions.filter(tx => !usedPendingIds.has(tx.id));
+}
+
 export type ImportOptions = {
   file?: string;
   statementMonth?: string;
@@ -79,23 +153,28 @@ export async function importTransactions(
       category: parsed.category,
       explanation: parsed.explanation,
       excluded,
+      pending: parsed.pending,
     });
   }
 
-  const migrated = db.migrateFoldedRevolutFees(transactions);
+  const afterPending = replacePendingSwisscard(db, transactions);
+  const migrated = db.migrateFoldedRevolutFees(afterPending);
   const convertedIds = new Set(migrated.convertedIds);
   const feeIds = new Set(migrated.feeIds);
 
   const stats: ImportStats = { new: 0, unchanged: 0, converted: 0, feeRows: 0 };
-  for (const tx of transactions) {
+  for (const tx of afterPending) {
     if (convertedIds.has(tx.id)) stats.converted++;
     else if (feeIds.has(tx.id)) stats.feeRows++;
     else if (db.getTransaction(tx.id)) stats.unchanged++;
     else stats.new++;
   }
-  db.insertTransactions(transactions);
+  db.insertTransactions(afterPending);
+  for (const tx of afterPending) {
+    if (tx.splits && tx.splits.length >= 2) db.setSplits(tx.id, tx.splits);
+  }
 
-  const bankTxs = transactions.filter(tx => BANK_SOURCES.has(tx.source));
+  const bankTxs = afterPending.filter(tx => BANK_SOURCES.has(tx.source));
   if (bankTxs.length > 0 || options.statementMonth) {
     db.recordFileImport({
       file: options.file || '(unknown)',

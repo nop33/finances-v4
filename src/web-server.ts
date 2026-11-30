@@ -137,7 +137,8 @@ export class WebServer {
           tx.possibleDuplicate ||
           tx.unconvertedFx ||
           tx.fixedMissing ||
-          tx.fixedChanged
+          tx.fixedChanged ||
+          tx.pending
         )
       );
     }
@@ -1098,6 +1099,7 @@ export class WebServer {
       if (tx.unconvertedFx) flags.push('Unconverted FX');
       if (tx.fixedMissing) flags.push('Fixed Missing');
       if (tx.fixedChanged) flags.push('Fixed Changed');
+      if (tx.pending) flags.push('Pending');
 
       const fxInfo = tx.originalCurrency !== 'CHF' && tx.fxRate
         ? '<div class="card-fx">' + tx.originalAmount.toFixed(2) + ' ' + escapeHtml(tx.originalCurrency) + ' @ ' + tx.fxRate.toFixed(4) + '</div>'
@@ -1482,6 +1484,7 @@ export class WebServer {
         if (tx.unusualAmount) flags.push('Unusual');
         if (tx.possibleDuplicate) flags.push('Duplicate?');
         if (tx.unconvertedFx) flags.push('FX Failed');
+        if (tx.pending) flags.push('Pending');
         if (tx.reviewed) flags.push('✓');
         return '<div class="transaction" data-id="' + escapeHtml(tx.id) + '">' +
           '<div class="tx-date">' + escapeHtml(tx.date) + ' • ' + escapeHtml(tx.source) + '</div>' +

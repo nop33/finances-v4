@@ -316,6 +316,29 @@ test('summary flagged skips excluded and covered rows and does not treat missing
   }
 });
 
+test('summary flags pending card rows', () => {
+  const dbPath = './test-output-pending-flag.sqlite';
+  const db = new DB(dbPath);
+  try {
+    insertTx(db, {
+      id: 'pending-card',
+      date: '2024-10-08',
+      source: 'swisscard',
+      merchant: 'AMAZON',
+      chfAmount: 20,
+      category: 'Shopping/Purchases',
+      reviewed: false,
+      confidence: 0.9,
+      pending: true,
+    });
+    const summary = buildSummary(db, '2024-10');
+    assert.strictEqual(summary.flagged, 1);
+  } finally {
+    db.close();
+    unlinkSync(dbPath);
+  }
+});
+
 test('summary does not flag a reviewed new merchant after correct', () => {
   const dbPath = './test-output-flagged-reviewed.sqlite';
   const db = new DB(dbPath);

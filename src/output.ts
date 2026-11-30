@@ -290,7 +290,7 @@ function isLowConfidence(tx: Transaction): boolean {
 
 function isFlagged(tx: Transaction): boolean {
   if (!isPendingReview(tx)) return false;
-  return !!tx.fixedChanged || !!tx.fixedMissing || isLowConfidence(tx) || !!tx.newMerchant;
+  return !!tx.fixedChanged || !!tx.fixedMissing || isLowConfidence(tx) || !!tx.newMerchant || !!tx.pending;
 }
 
 export function buildSummary(db: DB, yearMonth: string): MonthSummary {
