@@ -135,6 +135,7 @@ export class DB {
     `);
     this.ensureColumn('transactions', 'exclude_override', 'TEXT');
     this.ensureColumn('transactions', 'fixed_override', 'TEXT');
+    this.ensureColumn('transactions', 'pending', 'INTEGER DEFAULT 0');
     this.migrateImportIds();
   }
 
@@ -386,7 +387,7 @@ export class DB {
         SET date = ?, source = ?, source_card = ?, merchant = ?, description = ?,
             original_amount = ?, original_currency = ?, chf_amount = ?,
             fx_rate = ?, fx_rate_date = ?, fx_conversion_failed = ?,
-            file_row_index = ?, imported_at = ?, kind = ?
+            file_row_index = ?, imported_at = ?, kind = ?, pending = ?
         WHERE id = ?
       `);
       
@@ -405,6 +406,7 @@ export class DB {
         tx.fileRowIndex,
         tx.importedAt,
         tx.kind || null,
+        tx.pending ? 1 : 0,
         tx.id
       );
     } else {
@@ -417,8 +419,8 @@ export class DB {
           category, confidence, explanation, categorization_source, reviewed,
           new_merchant, unusual_amount, possible_duplicate, unconverted_fx,
           fixed_missing, fixed_changed, covered_by_fixed_bill, kind, excluded,
-          exclude_override, fixed_override
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          exclude_override, fixed_override, pending
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
       insertStmt.run(
@@ -451,7 +453,8 @@ export class DB {
         tx.kind || null,
         tx.excluded ? 1 : 0,
         tx.excludeOverride || null,
-        tx.fixedOverride || null
+        tx.fixedOverride || null,
+        tx.pending ? 1 : 0
       );
     }
   }
@@ -480,7 +483,8 @@ export class DB {
         fixed_missing as fixedMissing, fixed_changed as fixedChanged,
         covered_by_fixed_bill as coveredByFixedBill, kind, excluded,
         exclude_override as excludeOverride,
-        fixed_override as fixedOverride
+        fixed_override as fixedOverride,
+        pending
       FROM transactions
       WHERE date LIKE ? || '%'
       ORDER BY date, file_row_index
@@ -521,7 +525,8 @@ export class DB {
         fixed_missing as fixedMissing, fixed_changed as fixedChanged,
         covered_by_fixed_bill as coveredByFixedBill, kind, excluded,
         exclude_override as excludeOverride,
-        fixed_override as fixedOverride
+        fixed_override as fixedOverride,
+        pending
       FROM transactions
       WHERE id = ?
     `);
@@ -623,7 +628,8 @@ export class DB {
         fixed_missing as fixedMissing, fixed_changed as fixedChanged,
         covered_by_fixed_bill as coveredByFixedBill, kind, excluded,
         exclude_override as excludeOverride,
-        fixed_override as fixedOverride
+        fixed_override as fixedOverride,
+        pending
       FROM transactions
       WHERE merchant = ?
       ORDER BY date DESC
@@ -647,7 +653,8 @@ export class DB {
         fixed_missing as fixedMissing, fixed_changed as fixedChanged,
         covered_by_fixed_bill as coveredByFixedBill, kind, excluded,
         exclude_override as excludeOverride,
-        fixed_override as fixedOverride
+        fixed_override as fixedOverride,
+        pending
       FROM transactions
       WHERE date >= ? AND date <= ?
       ORDER BY date, file_row_index
@@ -818,7 +825,8 @@ export class DB {
       fixedChanged: !!row.fixedChanged,
       excluded: !!row.excluded,
       excludeOverride: row.excludeOverride || undefined,
-      fixedOverride: row.fixedOverride || undefined
+      fixedOverride: row.fixedOverride || undefined,
+      pending: !!row.pending
     };
   }
 

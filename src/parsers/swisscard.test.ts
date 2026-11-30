@@ -65,7 +65,7 @@ describe('Swisscard parser', () => {
     }
   });
 
-  it('should filter out pending transactions', () => {
+  it('imports pending transactions marked pending', () => {
     const csv = `Transaction date,Description,Merchant,Card number,Currency,Amount,Debit/Credit,Status,Merchant Category,Registered Category
 01.10.2024,Purchase,MIGROS,5555,CHF,42.30,Debit,Posted,Groceries,
 02.10.2024,Online order,AMAZON,5555,CHF,89.50,Debit,Pending,Shopping,
@@ -73,9 +73,60 @@ describe('Swisscard parser', () => {
 
     const transactions = parseSwisscard(csv);
 
-    assert.strictEqual(transactions.length, 2);
-    assert.strictEqual(transactions[0].merchant, 'MIGROS');
-    assert.strictEqual(transactions[1].merchant, 'TIBITS');
+    assert.strictEqual(transactions.length, 3);
+    assert.strictEqual(transactions[1].merchant, 'AMAZON');
+    assert.strictEqual(transactions[1].pending, true);
+    assert.strictEqual(transactions[0].pending, false);
+    assert.strictEqual(transactions[2].pending, false);
+  });
+
+  it('stores pending Swisscard rows and replaces them when posted', async () => {
+    const dbPath = './test-swisscard-pending-replace.sqlite';
+    const db = new DB(dbPath);
+    try {
+      const pendingCsv = `Transaction date,Description,Merchant,Card number,Currency,Amount,Debit/Credit,Status,Merchant Category,Registered Category
+02.10.2024,Online order,AMAZON,5555,CHF,89.50,Debit,Pending,Shopping,`;
+      await importTransactions(db, parseSwisscard(pendingCsv));
+      const pendingRows = db.getTransactionsByMonth('2024-10');
+      assert.strictEqual(pendingRows.length, 1);
+      assert.strictEqual(pendingRows[0].pending, true);
+      assert.strictEqual(pendingRows[0].merchant, 'AMAZON');
+      const pendingId = pendingRows[0].id;
+
+      const postedCsv = `Transaction date,Description,Merchant,Card number,Currency,Amount,Debit/Credit,Status,Merchant Category,Registered Category
+04.10.2024,Online order,AMAZON,5555,CHF,89.50,Debit,Posted,Shopping,`;
+      await importTransactions(db, parseSwisscard(postedCsv));
+      const after = db.getTransactionsByMonth('2024-10');
+      assert.strictEqual(after.length, 1);
+      assert.strictEqual(after[0].pending, false);
+      assert.strictEqual(after[0].merchant, 'AMAZON');
+      assert.strictEqual(after[0].date, '2024-10-04');
+      assert.notStrictEqual(after[0].id, pendingId);
+      assert.strictEqual(db.getTransaction(pendingId), undefined);
+    } finally {
+      db.close();
+      unlinkSync(dbPath);
+    }
+  });
+
+  it('does not replace a pending Swisscard row when the date is too far apart', async () => {
+    const dbPath = './test-swisscard-pending-far.sqlite';
+    const db = new DB(dbPath);
+    try {
+      const pendingCsv = `Transaction date,Description,Merchant,Card number,Currency,Amount,Debit/Credit,Status,Merchant Category,Registered Category
+01.10.2024,Online order,AMAZON,5555,CHF,89.50,Debit,Pending,Shopping,`;
+      await importTransactions(db, parseSwisscard(pendingCsv));
+      const postedCsv = `Transaction date,Description,Merchant,Card number,Currency,Amount,Debit/Credit,Status,Merchant Category,Registered Category
+12.10.2024,Online order,AMAZON,5555,CHF,89.50,Debit,Posted,Shopping,`;
+      await importTransactions(db, parseSwisscard(postedCsv));
+      const rows = db.getTransactionsByMonth('2024-10');
+      assert.strictEqual(rows.length, 2);
+      assert.ok(rows.some(tx => tx.pending && tx.date === '2024-10-01'));
+      assert.ok(rows.some(tx => !tx.pending && tx.date === '2024-10-12'));
+    } finally {
+      db.close();
+      unlinkSync(dbPath);
+    }
   });
 
   it('should repair double-encoded UTF-8 (mojibake)', () => {

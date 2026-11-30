@@ -17,11 +17,9 @@ export function parseSwisscard(content: string): ParsedTransaction[] {
     const status = row['Status'] || '';
 
     if (!transactionDate) return;
-    
-    // Skip pending transactions
-    if (status.toLowerCase() === 'pending') return;
 
     const date = parseDate(transactionDate, 'DD.MM.YYYY');
+    const pending = status.toLowerCase() === 'pending';
     
     // Spending is positive, credits/refunds are negative.
     // Debit/Credit is the source of truth: some exports already sign Amount.
@@ -47,6 +45,7 @@ export function parseSwisscard(content: string): ParsedTransaction[] {
       sourceCard: cardNumber,
       fileRowIndex: index,
       kind,
+      pending,
     });
   });
 

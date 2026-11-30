@@ -195,6 +195,51 @@ test('WebServer: review queue in exceptions mode filters by confidence and flags
   }
 });
 
+test('WebServer: review queue in exceptions mode includes pending card rows', () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'finances-test-'));
+  const dbPath = join(tmpDir, 'test.db');
+  const configPath = join(tmpDir, 'config.json');
+
+  writeFileSync(configPath, JSON.stringify({
+    columns: [
+      { column: 'A', header: 'Year', role: 'year' },
+      { column: 'B', header: 'Month', role: 'month_date' },
+      { column: 'C', header: 'Food', group: 'Essentials', role: 'leaf_category' }
+    ],
+    tierGroups: { need: ['Essentials'] }
+  }));
+
+  process.env.CATEGORY_CONFIG = configPath;
+
+  try {
+    const db = new DB(dbPath);
+    const server = new WebServer(db);
+    db.insertTransaction({
+      id: 'pending-card',
+      date: '2024-10-15',
+      source: 'swisscard',
+      merchant: 'AMAZON',
+      originalAmount: 20,
+      originalCurrency: 'CHF',
+      chfAmount: 20,
+      fileRowIndex: 1,
+      importedAt: new Date().toISOString(),
+      category: 'Essentials/Food',
+      confidence: 0.95,
+      reviewed: false,
+      pending: true
+    });
+
+    const queue = server.getReviewQueue({ month: '2024-10', mode: 'exceptions' });
+    assert.strictEqual(queue.length, 1);
+    assert.strictEqual(queue[0].id, 'pending-card');
+    db.close();
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+    delete process.env.CATEGORY_CONFIG;
+  }
+});
+
 test('WebServer: review queue excludes transactions covered by fixed bills', () => {
   const tmpDir = mkdtempSync(join(tmpdir(), 'finances-test-'));
   const dbPath = join(tmpDir, 'test.db');
