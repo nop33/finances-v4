@@ -38,6 +38,53 @@ test('normalizeMerchant combines all transformations', () => {
   );
 });
 
+test('normalizeMerchant strips trailing dates', () => {
+  assert.strictEqual(normalizeMerchant('cleaner 14.10.'), 'cleaner');
+  assert.strictEqual(normalizeMerchant('cleaner 11.11.'), 'cleaner');
+  assert.strictEqual(normalizeMerchant('cleaner 25.11.2026'), 'cleaner');
+  assert.strictEqual(normalizeMerchant('cleaner 25/11'), 'cleaner');
+  assert.strictEqual(normalizeMerchant('Cleaner 25/11/2026'), 'cleaner');
+});
+
+test('merchant memory matches Splitwise rows that differ only by a trailing date', () => {
+  const dbPath = './test-categorize-trailing-date.sqlite';
+  const db = new DB(dbPath);
+  try {
+    const first: Transaction = {
+      id: 'sw-1',
+      date: '2024-10-14',
+      source: 'splitwise',
+      merchant: 'cleaner 14.10.',
+      originalAmount: 40,
+      originalCurrency: 'CHF',
+      chfAmount: 40,
+      fileRowIndex: 0,
+      importedAt: new Date().toISOString()
+    };
+    const second: Transaction = {
+      id: 'sw-2',
+      date: '2024-11-11',
+      source: 'splitwise',
+      merchant: 'cleaner 11.11.',
+      originalAmount: 40,
+      originalCurrency: 'CHF',
+      chfAmount: 40,
+      fileRowIndex: 1,
+      importedAt: new Date().toISOString()
+    };
+    db.insertTransaction(first);
+    db.insertTransaction(second);
+    correctTransaction(db, 'sw-1', 'Home/Cleaner');
+    categorizeMonth(db, '2024-11');
+    const later = db.getTransaction('sw-2');
+    assert.strictEqual(later?.category, 'Home/Cleaner');
+    assert.strictEqual(later?.categorizationSource, 'merchant_memory');
+  } finally {
+    db.close();
+    unlinkSync(dbPath);
+  }
+});
+
 test('categorizeTransaction uses merchant memory when available', () => {
   const dbPath = './test-categorize-memory.sqlite';
   const db = new DB(dbPath);

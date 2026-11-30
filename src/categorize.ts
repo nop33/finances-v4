@@ -48,6 +48,8 @@ export function normalizeMerchant(merchant: string): string {
   }
 
   normalized = normalized.replace(/\s+/g, ' ').trim();
+  normalized = normalized.replace(/\s+\d{1,2}[./]\d{1,2}(?:[./]\d{0,4})?\.?$/, '');
+  normalized = normalized.replace(/\s+/g, ' ').trim();
 
   return normalized;
 }
