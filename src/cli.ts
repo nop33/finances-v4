@@ -7,7 +7,7 @@ import { categorizeMonth, correctTransaction } from './categorize.js';
 import { applyFixedBills, unlinkFixedCharge, relinkFixedCharge } from './fixed.js';
 import { importSplitwiseExpenses, importSplitwiseCsvFiles } from './splitwise.js';
 import { parseSplitParts, splitTransaction, getCategoryTotals } from './split.js';
-import { applyExcludeRules, formatExcludeHit, listExcludeHits, setTransactionExcluded } from './exclude.js';
+import { applyExcludeRules, formatExcludeHit, formatExcludeDryRunSummary, listExcludeHits, setTransactionExcluded } from './exclude.js';
 import { startServer } from './web-server.js';
 import { writeLedger, writeExpencesRow, buildSummary, formatSummary } from './output.js';
 import { mkdirSync } from 'fs';
@@ -241,8 +241,7 @@ try {
       for (const hit of hits) {
         console.log(formatExcludeHit(hit));
       }
-      const would = hits.filter(hit => !hit.alreadyExcluded && !hit.includeOverride).length;
-      console.log(`Would exclude ${would} transaction(s) for ${month}`);
+      console.log(formatExcludeDryRunSummary(hits));
     } else {
       const applied = applyExcludeRules(db, month);
       console.log(`Excluded ${applied} transaction(s) for ${month}`);
