@@ -1,0 +1,14 @@
+node_modules
+dist
+data
+.git
+.env
+.env.*
+*.sqlite
+*.sqlite3
+*.db
+coverage
+uploads
+exports
+*.md
+!README.md

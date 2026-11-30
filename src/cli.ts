@@ -44,6 +44,8 @@ function printUsage() {
                                                 Write one Expences sheet row as JSON
   finances summary --month YYYY-MM              Print a month summary
   finances serve [--port 4321] [--host 127.0.0.1]  Start web review server (REVIEW_TOKEN required)
+                                                --help prints this usage and does not open a database
+                                                PORT/HOST env vars override the defaults
 `);
 }
 
@@ -86,7 +88,7 @@ function requireOut(argv: string[]): string {
   return outPath;
 }
 
-if (!command || command === '--help' || command === '-h') {
+if (!command || command === '--help' || command === '-h' || args.includes('--help') || args.includes('-h')) {
   printUsage();
   process.exit(0);
 }
@@ -422,14 +424,14 @@ try {
     console.log(`  Skipped: ${result.skipped} (payments/zero/wrong month)`);
   } else if (command === 'serve') {
     const portIndex = args.indexOf('--port');
-    const port = portIndex !== -1 && args[portIndex + 1] 
-      ? parseInt(args[portIndex + 1]) 
-      : 4321;
+    const port = portIndex !== -1 && args[portIndex + 1]
+      ? parseInt(args[portIndex + 1], 10)
+      : parseInt(process.env.PORT || '4321', 10);
 
     const hostIndex = args.indexOf('--host');
     const host = hostIndex !== -1 && args[hostIndex + 1]
       ? args[hostIndex + 1]
-      : '127.0.0.1';
+      : (process.env.HOST || '127.0.0.1');
 
     console.log(`Starting web server...`);
     // Don't close DB - server needs it

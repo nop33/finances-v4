@@ -310,6 +310,67 @@ test('WebServer: review queue excludes transactions covered by fixed bills', () 
   }
 });
 
+test('WebServer: review queue in all mode includes reviewed and covered rows', () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'finances-test-'));
+  const dbPath = join(tmpDir, 'test.db');
+  const configPath = join(tmpDir, 'config.json');
+  writeFileSync(configPath, testConfig());
+  process.env.CATEGORY_CONFIG = configPath;
+  try {
+    const db = new DB(dbPath);
+    const server = new WebServer(db);
+    db.insertTransactions([
+      {
+        id: 'open',
+        date: '2024-10-15',
+        source: 'test',
+        merchant: 'Open Shop',
+        originalAmount: 10,
+        originalCurrency: 'CHF',
+        chfAmount: 10,
+        fileRowIndex: 1,
+        importedAt: new Date().toISOString(),
+        reviewed: false
+      },
+      {
+        id: 'done',
+        date: '2024-10-16',
+        source: 'test',
+        merchant: 'Done Shop',
+        originalAmount: 20,
+        originalCurrency: 'CHF',
+        chfAmount: 20,
+        fileRowIndex: 2,
+        importedAt: new Date().toISOString(),
+        reviewed: true
+      },
+      {
+        id: 'bill',
+        date: '2024-10-17',
+        source: 'test',
+        merchant: 'Landlord',
+        originalAmount: 30,
+        originalCurrency: 'CHF',
+        chfAmount: 30,
+        fileRowIndex: 3,
+        importedAt: new Date().toISOString(),
+        reviewed: false,
+        coveredByFixedBill: 'Rent'
+      }
+    ]);
+
+    const queue = server.getReviewQueue({ month: '2024-10', mode: 'all' });
+    assert.strictEqual(queue.length, 3);
+    assert.ok(queue.find(t => t.id === 'open'));
+    assert.ok(queue.find(t => t.id === 'done'));
+    assert.ok(queue.find(t => t.id === 'bill'));
+    db.close();
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+    delete process.env.CATEGORY_CONFIG;
+  }
+});
+
 test('WebServer: accept marks transaction as reviewed', () => {
   const tmpDir = mkdtempSync(join(tmpdir(), 'finances-test-'));
   const dbPath = join(tmpDir, 'test.db');
@@ -1513,6 +1574,62 @@ test('WebServer: login sets a cookie that unlocks API routes', async () => {
   }
 });
 
+test('WebServer: review-queue ?all=1 returns the whole month', async () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'finances-test-'));
+  const dbPath = join(tmpDir, 'test.db');
+  const configPath = join(tmpDir, 'config.json');
+  writeFileSync(configPath, testConfig());
+  process.env.CATEGORY_CONFIG = configPath;
+  try {
+    const db = new DB(dbPath);
+    const server = new WebServer(db);
+    db.insertTransaction({
+      id: 'done',
+      date: '2024-10-16',
+      source: 'test',
+      merchant: 'Done Shop',
+      originalAmount: 20,
+      originalCurrency: 'CHF',
+      chfAmount: 20,
+      fileRowIndex: 1,
+      importedAt: new Date().toISOString(),
+      reviewed: true,
+      coveredByFixedBill: 'Rent'
+    });
+    const login = await request(server, { method: 'POST', url: '/login', body: { token: REVIEW_TOKEN }, headers: {} });
+    const cookie = login.headers['Set-Cookie'].split(';')[0];
+
+    const full = await request(server, {
+      method: 'POST',
+      url: '/api/review-queue',
+      body: { month: '2024-10', mode: 'full' },
+      headers: { cookie }
+    });
+    assert.strictEqual(JSON.parse(full.responseBody).length, 0);
+
+    const allPost = await request(server, {
+      method: 'POST',
+      url: '/api/review-queue',
+      body: { month: '2024-10', mode: 'all' },
+      headers: { cookie }
+    });
+    assert.strictEqual(JSON.parse(allPost.responseBody).length, 1);
+
+    const allGet = await request(server, {
+      url: '/api/review-queue?month=2024-10&all=1',
+      headers: { cookie }
+    });
+    assert.strictEqual(allGet.statusCode, 200);
+    assert.strictEqual(JSON.parse(allGet.responseBody).length, 1);
+    assert.strictEqual(JSON.parse(allGet.responseBody)[0].reviewed, true);
+
+    db.close();
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+    delete process.env.CATEGORY_CONFIG;
+  }
+});
+
 test('WebServer: review UI is mobile-first with keep/change/split/skip', () => {
   const tmpDir = mkdtempSync(join(tmpdir(), 'finances-test-'));
   const dbPath = join(tmpDir, 'test.db');
@@ -1527,6 +1644,9 @@ test('WebServer: review UI is mobile-first with keep/change/split/skip', () => {
     assert.ok(html.includes('>Change<'));
     assert.ok(html.includes('>Split<'));
     assert.ok(html.includes('>Skip<'));
+    assert.ok(html.includes('value="all"'));
+    assert.ok(html.includes("params.get('all') === '1'"));
+    assert.ok(html.includes("flags.push('Reviewed')"));
     assert.ok(html.includes('Search categories'));
     assert.ok(html.includes('escapeHtml(tx.explanation)'));
     const index = (server as any).getIndexPageHTML();
