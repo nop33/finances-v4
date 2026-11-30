@@ -108,6 +108,12 @@ export function formatExcludeHit(hit: ExcludeHit): string {
   return `${hit.id}  ${hit.merchant}  ${hit.reasons.join(', ')}${skip}`;
 }
 
+export function formatExcludeDryRunSummary(hits: ExcludeHit[]): string {
+  const already = hits.filter(hit => hit.alreadyExcluded).length;
+  const would = hits.filter(hit => !hit.alreadyExcluded && !hit.includeOverride).length;
+  return `${hits.length} match, already excluded: ${already}, would newly exclude: ${would}`;
+}
+
 export function applyExcludeRules(db: DB, yearMonth: string): number {
   const rules = loadExcludeRules();
   const transactions = db.getTransactionsByMonth(yearMonth);

@@ -4,7 +4,7 @@ import { writeFileSync, unlinkSync } from 'fs';
 import { DB } from './db.js';
 import { Transaction } from './types.js';
 import { importTransactions } from './import.js';
-import { applyExcludeRules, formatExcludeHit, listExcludeHits, loadExcludeRules, setTransactionExcluded, shouldExclude } from './exclude.js';
+import { applyExcludeRules, formatExcludeHit, formatExcludeDryRunSummary, listExcludeHits, loadExcludeRules, setTransactionExcluded, shouldExclude } from './exclude.js';
 import { categorizeMonth } from './categorize.js';
 
 function insertTx(db: DB, tx: Partial<Transaction> & { id: string; chfAmount: number }): void {
@@ -211,6 +211,51 @@ test('exclude-apply --dry-run lists every matching reason and does not write', (
     assert.strictEqual(db.getTransaction('out1')?.excluded, false);
     assert.strictEqual(db.getTransaction('own1')?.excluded, false);
     assert.strictEqual(db.getTransaction('shop1')?.excluded, false);
+    assert.strictEqual(formatExcludeDryRunSummary(hits), '2 match, already excluded: 0, would newly exclude: 2');
+  } finally {
+    if (prev === undefined) delete process.env.EXCLUDE_RULES_CONFIG;
+    else process.env.EXCLUDE_RULES_CONFIG = prev;
+    db.close();
+    unlinkSync(dbPath);
+    unlinkSync(path);
+  }
+});
+
+test('exclude-apply --dry-run counts matches already excluded at import', async () => {
+  const path = './test-exclude-rules-already.json';
+  const dbPath = './test-exclude-already.sqlite';
+  writeFileSync(path, JSON.stringify([{ pattern: 'broker-xyz', description: 'broker' }]));
+  const prev = process.env.EXCLUDE_RULES_CONFIG;
+  process.env.EXCLUDE_RULES_CONFIG = path;
+  const db = new DB(dbPath);
+  try {
+    await importTransactions(db, [
+      {
+        date: '2024-11-02',
+        merchant: 'Broker-XYZ Transfer',
+        originalAmount: 80,
+        originalCurrency: 'CHF',
+        source: 'neon',
+        fileRowIndex: 0,
+        kind: 'expense'
+      },
+      {
+        date: '2024-11-03',
+        merchant: 'COOP',
+        originalAmount: 12,
+        originalCurrency: 'CHF',
+        source: 'neon',
+        fileRowIndex: 1,
+        kind: 'expense'
+      }
+    ]);
+    const hits = listExcludeHits(db, '2024-11');
+    assert.strictEqual(hits.length, 1);
+    assert.strictEqual(hits[0].alreadyExcluded, true);
+    assert.strictEqual(
+      formatExcludeDryRunSummary(hits),
+      '1 match, already excluded: 1, would newly exclude: 0'
+    );
   } finally {
     if (prev === undefined) delete process.env.EXCLUDE_RULES_CONFIG;
     else process.env.EXCLUDE_RULES_CONFIG = prev;
