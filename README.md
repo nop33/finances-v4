@@ -218,6 +218,7 @@ Set environment variables to override defaults:
 - `CATEGORY_CONFIG`: Category configuration file (default: `./data/expences-columns.json`)
 - `FIXED_BILLS_CONFIG`: Fixed bills JSON (default: `./data/fixed-bills.json`)
 - `REVOLUT_FEE_CATEGORY`: Category for Revolut `Fee` rows (optional, e.g. `Banking/Fees`)
+- `SBB_TICKET_CATEGORY`: Category for `sbb` rows with no merchant memory (default: `Movement/SBB tickets`)
 - `OWN_ACCOUNTS_CONFIG`: JSON list of own-account names (default: `./.own-accounts.json`). A Revolut `Transfer` is an own-account transfer only when the counterparty matches a name (after stripping a leading `To`/`From`). Outgoing transfers to anyone else stay as expenses for review. Incoming person transfers stay `transfer` (auto-excluded).
 - `REVIEW_TOKEN`: Required for `serve`, at least 24 characters. Shared secret entered in the login form. A random session id is stored in the cookie, not the token. API routes return 401 without a session.
 
