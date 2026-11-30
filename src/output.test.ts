@@ -340,6 +340,41 @@ test('summary flags pending card rows', () => {
   }
 });
 
+test('summary does not flag a split new-merchant row', () => {
+  const dbPath = './test-output-split-reviewed.sqlite';
+  const db = new DB(dbPath);
+  try {
+    insertTx(db, {
+      id: 'split-new',
+      date: '2024-10-10',
+      merchant: 'New Shop',
+      chfAmount: 50,
+      category: 'Shopping/Purchases',
+      reviewed: false,
+      newMerchant: true,
+      confidence: 0.9,
+    });
+    const before = buildSummary(db, '2024-10');
+    assert.strictEqual(before.flagged, 1);
+    assert.strictEqual(before.flaggedBreakdown.newMerchant, 1);
+
+    splitTransaction(db, 'split-new', [
+      { category: 'Meals/Snacks', chfAmount: 20 },
+      { category: 'Shopping/Purchases', chfAmount: 30 },
+    ]);
+
+    const after = db.getTransaction('split-new');
+    assert.strictEqual(after?.reviewed, true);
+    assert.strictEqual(after?.newMerchant, true);
+    const summary = buildSummary(db, '2024-10');
+    assert.strictEqual(summary.flagged, 0);
+    assert.strictEqual(summary.flaggedBreakdown.newMerchant, 0);
+  } finally {
+    db.close();
+    unlinkSync(dbPath);
+  }
+});
+
 test('summary does not flag a reviewed new merchant after correct', () => {
   const dbPath = './test-output-flagged-reviewed.sqlite';
   const db = new DB(dbPath);
