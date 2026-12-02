@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#007AFF">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Finances Review</title>
+  <link rel="manifest" href="/ui/manifest.webmanifest">
+  <link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/ui/icon.svg">
+  <link rel="stylesheet" href="/ui/styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <nav class="nav">
+        <button type="button" data-view="review">Review</button>
+        <button type="button" data-view="list">List</button>
+        <button type="button" data-view="manual">Twint</button>
+      </nav>
+      <h1 id="title">Review</h1>
+      <div class="controls">
+        <select id="month" aria-label="Month"></select>
+        <select id="mode" aria-label="Review mode">
+          <option value="full">Full month</option>
+          <option value="open">Open only</option>
+        </select>
+      </div>
+      <div class="progress-row">
+        <div id="progress">Loading…</div>
+        <button type="button" id="undo" hidden>Undo</button>
+      </div>
+      <div id="closed" class="banner" hidden>This month is closed. Writes are disabled.</div>
+      <div id="message" class="banner" hidden></div>
+    </header>
+
+    <section id="review-view" class="view">
+      <div id="card-container" class="card-container"></div>
+      <div id="tx-actions" class="actions" hidden>
+        <label class="remember">
+          <input type="checkbox" id="just-one">
+          Just this one
+        </label>
+        <button type="button" class="btn btn-keep" id="btn-confirm">Confirm</button>
+        <button type="button" class="btn btn-change" id="btn-change">Change</button>
+        <button type="button" class="btn btn-split" id="btn-split">Split</button>
+        <button type="button" class="btn btn-exclude" id="btn-exclude">Exclude</button>
+        <button type="button" class="btn btn-note" id="btn-note">Note</button>
+        <button type="button" class="btn btn-skip" id="btn-skip">Skip</button>
+      </div>
+      <div id="flag-actions" class="actions" hidden>
+        <button type="button" class="btn btn-keep" id="btn-ack">Ack</button>
+        <button type="button" class="btn btn-skip" id="btn-flag-skip">Skip</button>
+      </div>
+    </section>
+
+    <section id="list-view" class="view" hidden>
+      <div class="list-tools">
+        <input type="search" id="search" placeholder="Search cards…" autocomplete="off">
+      </div>
+      <div id="list" class="list"></div>
+    </section>
+
+    <section id="manual-view" class="view" hidden>
+      <form id="manual-form" class="card form">
+        <label>Date <input type="date" id="manual-date" required></label>
+        <label>Merchant <input type="text" id="manual-merchant" required placeholder="Cafe Example"></label>
+        <label>Amount (CHF) <input type="text" id="manual-amount" inputmode="decimal" required placeholder="12.50"></label>
+        <label>Note <input type="text" id="manual-note" placeholder="optional"></label>
+        <button type="submit" class="btn btn-keep">Add Twint entry</button>
+      </form>
+    </section>
+  </div>
+
+  <div id="picker" class="modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="picker-title">Category</h2>
+        <button type="button" class="modal-close" id="picker-close" aria-label="Close">&times;</button>
+      </div>
+      <input type="search" id="picker-search" placeholder="Search categories…" autocomplete="off">
+      <div id="picker-list"></div>
+    </div>
+  </div>
+
+  <div id="split" class="modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Split</h2>
+        <button type="button" class="modal-close" id="split-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="split-modes">
+        <button type="button" id="split-even" class="btn btn-split">50/50</button>
+        <button type="button" id="split-custom" class="btn btn-change">Custom parts</button>
+      </div>
+      <div id="split-status" class="split-status"></div>
+      <div id="split-rows"></div>
+      <button type="button" id="split-add" class="btn btn-skip" hidden>Add part</button>
+      <button type="button" id="split-save" class="btn btn-keep">Save split</button>
+    </div>
+  </div>
+
+  <div id="note" class="modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Note</h2>
+        <button type="button" class="modal-close" id="note-close" aria-label="Close">&times;</button>
+      </div>
+      <textarea id="note-text" rows="4" placeholder="Optional note"></textarea>
+      <button type="button" id="note-save" class="btn btn-keep">Save with note</button>
+    </div>
+  </div>
+
+  <script type="module" src="/ui/app.js"></script>
+</body>
+</html>

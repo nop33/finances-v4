@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import type { Server } from 'node:http';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { buildLedger, ledgerHash } from '../domain/index.js';
@@ -162,7 +163,11 @@ function envelopeOf(json: unknown): Envelope['error'] {
 }
 
 test('one listener: source has a single createServer and listen; bind is 127.0.0.1', async () => {
-  const src = readFileSync(fileURLToPath(new URL('./server.js', import.meta.url)), 'utf8');
+  const dir = fileURLToPath(new URL('.', import.meta.url));
+  const src = readdirSync(dir)
+    .filter((name) => name.endsWith('.js') && !name.endsWith('.test.js'))
+    .map((name) => readFileSync(join(dir, name), 'utf8'))
+    .join('\n');
   assert.equal([...src.matchAll(/createServer\(/g)].length, 1);
   assert.equal([...src.matchAll(/\.listen\(/g)].length, 1);
   await withServer(async ({ origin, server }) => {

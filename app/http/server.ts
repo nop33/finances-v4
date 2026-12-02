@@ -40,6 +40,7 @@ import {
   type RawTransaction
 } from '../store/index.js';
 import { HttpError, sendError } from './errors.js';
+import { tryServeUi } from './static.js';
 import {
   parseAckBody,
   parseCloseBody,
@@ -699,7 +700,10 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, opts: HttpSer
     throw new HttpError(405, 'method_not_allowed', 'method not allowed');
   }
   const route = ROUTES.find((row) => row.method === method && row.pattern.test(pathname));
-  if (!route) throw new HttpError(404, 'not_found', 'not found');
+  if (!route) {
+    if (tryServeUi(req, res)) return;
+    throw new HttpError(404, 'not_found', 'not found');
+  }
   const match = route.pattern.exec(pathname);
   await route.handle({ req, res, url, params: match?.slice(1) ?? [], opts });
 }
