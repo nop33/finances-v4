@@ -13,6 +13,7 @@ const TABLES = [
   'fx_rate',
   'month',
   'import_batch',
+  'import_batch_date',
   'raw_transaction',
   'decision',
   'decision_split'

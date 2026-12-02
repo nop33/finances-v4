@@ -7,6 +7,20 @@ export type Tier = 'need' | 'want' | 'gifting' | 'savings';
 export type MonthKind = 'transactional' | 'aggregate';
 export type MonthState = 'open' | 'closed';
 
+export type FxRate = {
+  date: string;
+  currency: string;
+  rateFromChf: number;
+  fetchedAt: string;
+};
+
+export type Month = {
+  ym: string;
+  kind: MonthKind;
+  state: MonthState;
+  currentVersion: number;
+};
+
 export type FxApplied = {
   rate: number;
   asOf: string;

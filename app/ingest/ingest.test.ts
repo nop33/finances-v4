@@ -1,0 +1,555 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { openStore, type Db } from '../store/connection.js';
+import {
+  getDecision,
+  getFxRate,
+  getRawTransaction,
+  listFxMissing,
+  listImportBatchDates,
+  listRawTransactions,
+  saveDecision
+} from '../store/index.js';
+import { assignIds, assignTxId } from './ids.js';
+import { parseExport } from '../parsers/index.js';
+import { addManualEntry, fillMissingFx, ingestFile, ingestFiles, type FxPort, type IngestFile } from './service.js';
+
+const FAILING_FX: FxPort = { async getRate() { return null; } };
+const EUR_95: FxPort = {
+  async getRate(_date, currency) {
+    return currency === 'EUR' ? 0.95 : null;
+  }
+};
+
+function neon(rows: Array<[string, string, string]>): string {
+  const header =
+    '"Date";"Amount";"Original amount";"Original currency";"Exchange rate";"Description";"Subject";"Category"';
+  const body = rows.map(
+    ([date, amount, merchant]) => `${date};${amount};${amount};CHF;1.00;${merchant};item;Food`
+  );
+  return [header, ...body].join('\n');
+}
+
+function swisscard(
+  rows: Array<{
+    date: string;
+    merchant: string;
+    card?: string;
+    currency?: string;
+    amount: string;
+    dc?: string;
+    status?: string;
+  }>
+): string {
+  const header = 'Transaction date,Description,Merchant,Card number,Currency,Amount,Debit/Credit,Status';
+  const body = rows.map((row) =>
+    [
+      row.date,
+      'item',
+      row.merchant,
+      row.card ?? '5555',
+      row.currency ?? 'CHF',
+      row.amount,
+      row.dc ?? 'Debit',
+      row.status ?? 'Posted'
+    ].join(',')
+  );
+  return [header, ...body].join('\n');
+}
+
+function cembra(lines: string[]): string {
+  return [
+    'Account number,Credit Card,Booking date,Merchant,Description,Type,Amount (CHF)',
+    ...lines
+  ].join('\n');
+}
+
+function file(name: string, text: string): IngestFile {
+  return { name, bytes: Buffer.from(text) };
+}
+
+function closeMonth(db: Db, ym: string): void {
+  db.prepare(
+    `INSERT INTO month (ym, kind, state, current_version) VALUES (?, 'transactional', 'closed', 0)`
+  ).run(ym);
+}
+
+function seedCategory(db: Db): void {
+  db.prepare(
+    `INSERT INTO category (id, "group", leaf, tier, active, sheet_column)
+     VALUES ('coffee', 'Food', 'Coffee', 'want', 1, NULL)`
+  ).run();
+}
+
+function countRaw(db: Db): number {
+  return (db.prepare('SELECT COUNT(*) AS n FROM raw_transaction').get() as { n: number }).n;
+}
+
+function countBatches(db: Db): number {
+  return (db.prepare('SELECT COUNT(*) AS n FROM import_batch').get() as { n: number }).n;
+}
+
+test('same file twice is duplicate_batch with zero writes', async () => {
+  const db = openStore();
+  try {
+    const f = file('neon-a.csv', neon([['2024-10-15', '-12.34', 'Cafe Example']]));
+    const first = await ingestFiles(db, [f], FAILING_FX);
+    assert.equal(first[0]?.status, 'accepted');
+    if (first[0]?.status !== 'accepted') throw new Error('expected accepted');
+    assert.equal(first[0].new, 1);
+    const n = countRaw(db);
+    const b = countBatches(db);
+    const second = await ingestFiles(db, [f], FAILING_FX);
+    assert.equal(second[0]?.status, 'duplicate_batch');
+    assert.equal(countRaw(db), n);
+    assert.equal(countBatches(db), b);
+  } finally {
+    db.close();
+  }
+});
+
+test('overlapping exports upsert by TxId and keep decisions on unchanged ids', async () => {
+  const db = openStore();
+  try {
+    seedCategory(db);
+    const firstFile = file(
+      'neon-oct.csv',
+      neon([
+        ['2024-10-15', '-12.34', 'Cafe Example'],
+        ['2024-10-16', '-8.00', 'Shop Example']
+      ])
+    );
+    const first = await ingestFiles(db, [firstFile], FAILING_FX);
+    assert.equal(first[0]?.status, 'accepted');
+    if (first[0]?.status !== 'accepted') throw new Error('expected accepted');
+    const cafe = listRawTransactions(db).find((tx) => tx.merchantRaw === 'Cafe Example');
+    assert.ok(cafe);
+    const decision = saveDecision(db, {
+      txId: cafe.id,
+      verdict: { type: 'category', category: 'coffee' },
+      rememberMerchant: true,
+      decidedAt: '2024-10-20T08:00:00.000Z',
+      decidedBy: 'ui'
+    });
+    const overlap = file(
+      'neon-oct-plus.csv',
+      neon([
+        ['2024-10-15', '-12.34', 'Cafe Example'],
+        ['2024-10-16', '-8.00', 'Shop Example'],
+        ['2024-10-17', '-3.50', 'Book Example']
+      ])
+    );
+    const second = await ingestFiles(db, [overlap], FAILING_FX);
+    assert.equal(second[0]?.status, 'accepted');
+    if (second[0]?.status !== 'accepted') throw new Error('expected accepted');
+    assert.equal(second[0].new, 1);
+    assert.equal(second[0].unchanged, 2);
+    assert.equal(second[0].updated, 0);
+    assert.equal(getDecision(db, cafe.id)?.rev, decision.rev);
+    assert.deepEqual(getDecision(db, cafe.id)?.verdict, { type: 'category', category: 'coffee' });
+    assert.equal(countRaw(db), 3);
+  } finally {
+    db.close();
+  }
+});
+
+test('re-sorted export of the same rows keeps the same TxIds', async () => {
+  const db = openStore();
+  try {
+    const a = cembra([
+      '1234567890,1111,15-10-2024,Cafe Example,Coffee,Debit,12.34',
+      '1234567890,1111,16-10-2024,Shop Example,Tea,Debit,8.00'
+    ]);
+    const b = cembra([
+      '1234567890,1111,16-10-2024,Shop Example,Tea,Debit,8.00',
+      '1234567890,1111,15-10-2024,Cafe Example,Coffee,Debit,12.34'
+    ]);
+    await ingestFiles(db, [file('cembra-a.csv', a)], FAILING_FX);
+    const ids = listRawTransactions(db).map((tx) => tx.id).sort();
+    const parsedA = parseExport(a);
+    const parsedB = parseExport(b);
+    const idsA = (await assignIds(parsedA)).map((item) => item.id).sort();
+    const idsB = (await assignIds(parsedB)).map((item) => item.id).sort();
+    assert.deepEqual(idsA, idsB);
+    assert.deepEqual(ids, idsA);
+  } finally {
+    db.close();
+  }
+});
+
+test('two identical same-day purchases are both kept with distinct ids', async () => {
+  const db = openStore();
+  try {
+    const csv = cembra([
+      '1234567890,1111,15-10-2024,Cafe Example,Coffee,Debit,12.34',
+      '1234567890,1111,15-10-2024,Cafe Example,Coffee,Debit,12.34'
+    ]);
+    const result = await ingestFiles(db, [file('cembra-dup.csv', csv)], FAILING_FX);
+    assert.equal(result[0]?.status, 'accepted');
+    if (result[0]?.status !== 'accepted') throw new Error('expected accepted');
+    assert.equal(result[0].new, 2);
+    const rows = listRawTransactions(db);
+    assert.equal(rows.length, 2);
+    assert.notEqual(rows[0]?.id, rows[1]?.id);
+    const assigned = await assignIds(parseExport(csv));
+    assert.equal(assigned[0]?.ordinal, 1);
+    assert.equal(assigned[1]?.ordinal, 2);
+    assert.notEqual(assigned[0]?.id, assigned[0]?.row.fingerprint);
+    assert.notEqual(assigned[1]?.id, assigned[1]?.row.fingerprint);
+  } finally {
+    db.close();
+  }
+});
+
+test('FX failure stores fx_missing and fillMissingFx fills from the port', async () => {
+  const db = openStore();
+  try {
+    const csv = swisscard([
+      { date: '01.10.2024', merchant: 'Hotel Example', currency: 'EUR', amount: '95.00' }
+    ]);
+    const first = await ingestFile(db, file('swisscard-eur.csv', csv), FAILING_FX);
+    assert.equal(first.status, 'accepted');
+    const tx = listRawTransactions(db)[0];
+    assert.ok(tx);
+    assert.equal(tx.original.currency, 'EUR');
+    assert.equal(tx.original.amount, 9500);
+    assert.equal(tx.chf.status, 'fx_missing');
+    assert.equal(tx.chf.amount, 0);
+    assert.equal(listFxMissing(db).length, 1);
+
+    const filled = await fillMissingFx(db, EUR_95);
+    assert.equal(filled.filled, 1);
+    assert.equal(filled.stillMissing, 0);
+    const after = getRawTransaction(db, tx.id);
+    assert.equal(after?.chf.status, 'ok');
+    assert.equal(after?.chf.amount, 10000);
+    assert.equal(after?.chf.fx?.rate, 0.95);
+    assert.equal(after?.chf.fx?.asOf, '2024-10-01');
+    assert.equal(getFxRate(db, '2024-10-01', 'EUR')?.rateFromChf, 0.95);
+  } finally {
+    db.close();
+  }
+});
+
+test('fillMissingFx uses a cached rate without calling the port', async () => {
+  const db = openStore();
+  try {
+    const csv = swisscard([
+      { date: '01.10.2024', merchant: 'Hotel Example', currency: 'EUR', amount: '95.00' }
+    ]);
+    await ingestFile(db, file('swisscard-eur.csv', csv), FAILING_FX);
+    db.prepare(
+      `INSERT INTO fx_rate (date, currency, rate_from_chf, fetched_at)
+       VALUES ('2024-10-01', 'EUR', 0.95, '2024-10-02T00:00:00.000Z')`
+    ).run();
+    let called = 0;
+    const filled = await fillMissingFx(db, {
+      async getRate() {
+        called++;
+        return null;
+      }
+    });
+    assert.equal(called, 0);
+    assert.equal(filled.filled, 1);
+    assert.equal(listRawTransactions(db)[0]?.chf.amount, 10000);
+  } finally {
+    db.close();
+  }
+});
+
+test('a later ingestFiles of any file retries missing FX', async () => {
+  const db = openStore();
+  try {
+    const eur = file(
+      'swisscard-eur.csv',
+      swisscard([{ date: '01.10.2024', merchant: 'Hotel Example', currency: 'EUR', amount: '95.00' }])
+    );
+    await ingestFile(db, eur, FAILING_FX);
+    assert.equal(listFxMissing(db).length, 1);
+    const other = file('neon-b.csv', neon([['2024-11-01', '-4.00', 'Cafe Example']]));
+    await ingestFiles(db, [other], EUR_95);
+    assert.equal(listFxMissing(db).length, 0);
+    const hotel = listRawTransactions(db).find((tx) => tx.merchantRaw === 'Hotel Example');
+    assert.equal(hotel?.chf.amount, 10000);
+  } finally {
+    db.close();
+  }
+});
+
+test('a malformed file is rejected whole and writes no rows', async () => {
+  const db = openStore();
+  try {
+    const bad = file(
+      'neon-bad.csv',
+      neon([
+        ['2024-10-15', '-12.34', 'Cafe Example'],
+        ['2024-13-40', '-1.00', 'Shop Example']
+      ])
+    );
+    const result = await ingestFiles(db, [bad], FAILING_FX);
+    assert.equal(result[0]?.status, 'rejected');
+    if (result[0]?.status !== 'rejected') throw new Error('expected rejected');
+    assert.equal(result[0].error.row, 3);
+    assert.equal(countRaw(db), 0);
+    assert.equal(countBatches(db), 0);
+  } finally {
+    db.close();
+  }
+});
+
+test('closed-month rows are reported and not written', async () => {
+  const db = openStore();
+  try {
+    closeMonth(db, '2024-10');
+    const f = file(
+      'neon-mixed.csv',
+      neon([
+        ['2024-10-15', '-12.34', 'Cafe Example'],
+        ['2024-11-02', '-8.00', 'Shop Example']
+      ])
+    );
+    const result = await ingestFiles(db, [f], FAILING_FX);
+    assert.equal(result[0]?.status, 'accepted');
+    if (result[0]?.status !== 'accepted') throw new Error('expected accepted');
+    assert.equal(result[0].rejected_closed_month, 1);
+    assert.equal(result[0].new, 1);
+    const rows = listRawTransactions(db);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.merchantRaw, 'Shop Example');
+    assert.equal(listImportBatchDates(db, result[0].batchId).includes('2024-10-15'), true);
+  } finally {
+    db.close();
+  }
+});
+
+test('pending posted match moves the decision and removes the pending row', async () => {
+  const db = openStore();
+  try {
+    seedCategory(db);
+    const pending = file(
+      'swisscard-pending.csv',
+      swisscard([{ date: '02.10.2024', merchant: 'Cafe Example', amount: '12.50', status: 'Pending' }])
+    );
+    await ingestFiles(db, [pending], FAILING_FX);
+    const pendingTx = listRawTransactions(db)[0];
+    assert.ok(pendingTx?.pending);
+    saveDecision(db, {
+      txId: pendingTx.id,
+      verdict: { type: 'category', category: 'coffee' },
+      rememberMerchant: true,
+      decidedAt: '2024-10-03T08:00:00.000Z',
+      decidedBy: 'ui'
+    });
+    const posted = file(
+      'swisscard-posted.csv',
+      swisscard([{ date: '04.10.2024', merchant: 'Cafe Example', amount: '12.50', status: 'Posted' }])
+    );
+    await ingestFiles(db, [posted], FAILING_FX);
+    const rows = listRawTransactions(db);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.pending, false);
+    assert.equal(rows[0]?.bookedOn, '2024-10-04');
+    assert.notEqual(rows[0]?.id, pendingTx.id);
+    assert.equal(getDecision(db, pendingTx.id), undefined);
+    assert.deepEqual(getDecision(db, rows[0]!.id)?.verdict, { type: 'category', category: 'coffee' });
+  } finally {
+    db.close();
+  }
+});
+
+test('pending rows too far apart are not reconciled', async () => {
+  const db = openStore();
+  try {
+    await ingestFiles(
+      db,
+      [
+        file(
+          'swisscard-pending.csv',
+          swisscard([{ date: '01.10.2024', merchant: 'Cafe Example', amount: '12.50', status: 'Pending' }])
+        )
+      ],
+      FAILING_FX
+    );
+    await ingestFiles(
+      db,
+      [
+        file(
+          'swisscard-posted.csv',
+          swisscard([{ date: '12.10.2024', merchant: 'Cafe Example', amount: '12.50', status: 'Posted' }])
+        )
+      ],
+      FAILING_FX
+    );
+    const rows = listRawTransactions(db);
+    assert.equal(rows.length, 2);
+    assert.ok(rows.some((tx) => tx.pending && tx.bookedOn === '2024-10-01'));
+    assert.ok(rows.some((tx) => !tx.pending && tx.bookedOn === '2024-10-12'));
+  } finally {
+    db.close();
+  }
+});
+
+test('overlapping export reports rows that disappeared from the shared dates', async () => {
+  const db = openStore();
+  try {
+    await ingestFiles(
+      db,
+      [
+        file(
+          'neon-both.csv',
+          neon([
+            ['2024-10-15', '-12.34', 'Cafe Example'],
+            ['2024-10-15', '-8.00', 'Shop Example']
+          ])
+        )
+      ],
+      FAILING_FX
+    );
+    const second = await ingestFiles(
+      db,
+      [
+        file(
+          'neon-shop-only.csv',
+          neon([
+            ['2024-10-15', '-8.00', 'Shop Example'],
+            ['2024-10-16', '-3.00', 'Book Example']
+          ])
+        )
+      ],
+      FAILING_FX
+    );
+    assert.equal(second[0]?.status, 'accepted');
+    if (second[0]?.status !== 'accepted') throw new Error('expected accepted');
+    assert.equal(second[0].disappeared, 1);
+    assert.equal(second[0].new, 1);
+    assert.equal(second[0].unchanged, 1);
+    assert.ok(listRawTransactions(db).some((tx) => tx.merchantRaw === 'Cafe Example'));
+  } finally {
+    db.close();
+  }
+});
+
+test('addManualEntry writes a CHF fact with enteredBy manual and a stable id', async () => {
+  const db = openStore();
+  try {
+    const tx = await addManualEntry(
+      db,
+      {
+        source: 'twint',
+        account: 'twint',
+        bookedOn: '2024-10-15',
+        merchantRaw: 'Cafe Example',
+        description: 'coffee',
+        amount: 650
+      },
+      FAILING_FX
+    );
+    assert.equal(tx.enteredBy, 'manual');
+    assert.equal(tx.batchId, null);
+    assert.equal(tx.original.amount, 650);
+    assert.equal(tx.original.currency, 'CHF');
+    assert.equal(tx.chf.status, 'ok');
+    assert.equal(tx.chf.amount, 650);
+    const again = await assignTxId(
+      {
+        source: 'twint',
+        account: 'twint',
+        bookedOn: '2024-10-15',
+        merchantRaw: 'Cafe Example',
+        amount: 650,
+        currency: 'CHF'
+      },
+      1
+    );
+    assert.equal(tx.id, again);
+    const second = await addManualEntry(
+      db,
+      {
+        source: 'twint',
+        account: 'twint',
+        bookedOn: '2024-10-15',
+        merchantRaw: 'Cafe Example',
+        amount: 650
+      },
+      FAILING_FX
+    );
+    assert.notEqual(second.id, tx.id);
+  } finally {
+    db.close();
+  }
+});
+
+test('mojibake is repaired before id assignment', async () => {
+  const db = openStore();
+  try {
+    const merchant = Buffer.from('Café Example', 'utf8').toString('latin1');
+    const csv = neon([['2024-10-15', '-12.34', merchant]]);
+    await ingestFiles(db, [file('neon-mojibake.csv', csv)], FAILING_FX);
+    const tx = listRawTransactions(db)[0];
+    assert.equal(tx?.merchantRaw, 'Café Example');
+    const expected = await assignTxId(
+      {
+        source: 'neon',
+        account: '',
+        bookedOn: '2024-10-15',
+        merchantRaw: 'Café Example',
+        amount: 1234,
+        currency: 'CHF'
+      },
+      1
+    );
+    assert.equal(tx?.id, expected);
+  } finally {
+    db.close();
+  }
+});
+
+test('CHF rows are ok with no fx and do not call the port', async () => {
+  const db = openStore();
+  try {
+    let called = 0;
+    const fx: FxPort = {
+      async getRate() {
+        called++;
+        return 0.95;
+      }
+    };
+    await ingestFiles(db, [file('neon-chf.csv', neon([['2024-10-15', '-12.34', 'Cafe Example']]))], fx);
+    assert.equal(called, 0);
+    const tx = listRawTransactions(db)[0];
+    assert.equal(tx?.chf.status, 'ok');
+    assert.equal(tx?.chf.fx, null);
+    assert.equal(tx?.chf.amount, 1234);
+  } finally {
+    db.close();
+  }
+});
+
+test('existing filled FX is not overwritten on a no-change upsert', async () => {
+  const db = openStore();
+  try {
+    const csv = swisscard([
+      { date: '01.10.2024', merchant: 'Hotel Example', currency: 'EUR', amount: '95.00' }
+    ]);
+    await ingestFile(db, file('swisscard-eur.csv', csv), EUR_95);
+    const first = listRawTransactions(db)[0];
+    assert.equal(first?.chf.amount, 10000);
+    const other = swisscard([
+      { date: '01.10.2024', merchant: 'Hotel Example', currency: 'EUR', amount: '95.00' },
+      { date: '02.10.2024', merchant: 'Cafe Example', amount: '4.00' }
+    ]);
+    const fx: FxPort = {
+      async getRate(_date, currency) {
+        return currency === 'EUR' ? 0.5 : null;
+      }
+    };
+    const result = await ingestFile(db, file('swisscard-eur-2.csv', other), fx);
+    assert.equal(result.status, 'accepted');
+    if (result.status !== 'accepted') throw new Error('expected accepted');
+    assert.equal(result.unchanged, 1);
+    assert.equal(getRawTransaction(db, first!.id)?.chf.fx?.rate, 0.95);
+    assert.equal(getRawTransaction(db, first!.id)?.chf.amount, 10000);
+  } finally {
+    db.close();
+  }
+});

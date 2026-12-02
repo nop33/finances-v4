@@ -107,5 +107,16 @@ BEGIN
         != NEW.amount_cents;
 END;
 `
+  },
+  {
+    id: 2,
+    name: '0002_import_batch_date',
+    sql: `
+CREATE TABLE IF NOT EXISTS import_batch_date (
+  batch_id TEXT NOT NULL REFERENCES import_batch(id),
+  date TEXT NOT NULL,
+  PRIMARY KEY (batch_id, date)
+);
+`
   }
 ];

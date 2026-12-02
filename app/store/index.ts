@@ -2,18 +2,29 @@ export { openStore, runInTransaction, type Db } from './connection.js';
 export { migrate } from './migrate.js';
 export { MIGRATIONS } from './migrations.js';
 export {
+  deleteRawTransaction,
   getImportBatch,
   getImportBatchBySha256,
   getRawTransaction,
   insertImportBatch,
-  insertRawTransaction
+  insertImportBatchDates,
+  insertRawTransaction,
+  listFxMissing,
+  listImportBatchDates,
+  listRawBySourceAccount,
+  listRawTransactions,
+  updateRawTransaction
 } from './repos/raw.js';
-export { getDecision, saveDecision } from './repos/decision.js';
+export { deleteDecision, getDecision, saveDecision } from './repos/decision.js';
+export { getFxRate, saveFxRate } from './repos/fx.js';
+export { getMonth } from './repos/month.js';
 export {
   ConflictError,
   StaleRevisionError,
   type Decision,
+  type FxRate,
   type ImportBatch,
+  type Month,
   type RawTransaction,
   type Verdict
 } from './types.js';
