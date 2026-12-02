@@ -14,10 +14,12 @@
     "node": ">=20.0.0"
   },
   "dependencies": {
+    "better-sqlite3": "^11.5.0",
     "papaparse": "^5.4.1",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
     "@types/node": "^22.9.0",
     "@types/papaparse": "^5.3.15",
     "typescript": "^5.6.3"
