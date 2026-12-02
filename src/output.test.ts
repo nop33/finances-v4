@@ -824,3 +824,76 @@ test('expences-row fails on uncategorised amounts unless --allow-uncategorised',
     else process.env.CATEGORY_CONFIG = prev;
   }
 });
+
+test('summary flags pattern-less fixed bills and same-category charges as possible double counts', () => {
+  const dbPath = './test-output-no-pattern-flag.sqlite';
+  const billsPath = './test-output-no-pattern-bills.json';
+  const prevCat = process.env.CATEGORY_CONFIG;
+  const prevBills = process.env.FIXED_BILLS_CONFIG;
+  process.env.CATEGORY_CONFIG = './dist/test-fixtures/test-categories-fixed.json';
+  process.env.FIXED_BILLS_CONFIG = billsPath;
+  writeFileSync(billsPath, JSON.stringify({
+    bills: [{
+      id: 'phone-no-pattern',
+      label: 'Phone',
+      category: 'Tech/Phone',
+      monthlyAmount: 40
+    }]
+  }));
+  const db = new DB(dbPath);
+  try {
+    insertTx(db, {
+      id: 'same-cat',
+      date: '2024-10-05',
+      merchant: 'Carrier Co',
+      chfAmount: 40,
+      category: 'Tech/Phone',
+      reviewed: false,
+      confidence: 0.9,
+    });
+    insertTx(db, {
+      id: 'uncat',
+      date: '2024-10-06',
+      merchant: 'Unknown Shop',
+      chfAmount: 12,
+      reviewed: false,
+    });
+    insertTx(db, {
+      id: 'other-cat',
+      date: '2024-10-07',
+      merchant: 'Grocer',
+      chfAmount: 8,
+      category: 'Meals/Snacks',
+      reviewed: false,
+      confidence: 0.9,
+    });
+    insertTx(db, {
+      id: 'reviewed-same',
+      date: '2024-10-08',
+      merchant: 'Old Carrier',
+      chfAmount: 40,
+      category: 'Tech/Phone',
+      reviewed: true,
+      confidence: 1,
+    });
+
+    const summary = buildSummary(db, '2024-10');
+    assert.ok(summary.warnings.includes('fixed bill Phone has no pattern; a real charge may double count'));
+    assert.ok(summary.warnings.includes('possible double count: Carrier Co vs fixed bill Phone'));
+    assert.ok(summary.warnings.includes('possible double count: Unknown Shop vs fixed bill Phone'));
+    assert.ok(summary.warnings.includes('possible double count: Old Carrier vs fixed bill Phone'));
+    assert.ok(!summary.warnings.some(w => w.includes('Grocer')));
+    assert.ok(summary.flagged >= 2);
+    const text = formatSummary(summary);
+    assert.match(text, /fixed bill Phone has no pattern; a real charge may double count/);
+    assert.match(text, /possible double count: Carrier Co vs fixed bill Phone/);
+  } finally {
+    db.close();
+    unlinkSync(dbPath);
+    unlinkSync(billsPath);
+    if (prevCat === undefined) delete process.env.CATEGORY_CONFIG;
+    else process.env.CATEGORY_CONFIG = prevCat;
+    if (prevBills === undefined) delete process.env.FIXED_BILLS_CONFIG;
+    else process.env.FIXED_BILLS_CONFIG = prevBills;
+  }
+});

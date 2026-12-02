@@ -67,6 +67,10 @@ test('applyFixedBills creates synthetic transactions for active bills', () => {
     const phone = fixedTransactions.find(t => t.merchant === 'Test bill without patterns');
     assert.ok(phone);
     assert.strictEqual(phone.category, 'Tech/Phone');
+    assert.strictEqual(
+      phone.explanation,
+      'fixed bill: Test bill without patterns (no merchant pattern; a real charge may double count)'
+    );
   } finally {
     db.close();
     unlinkSync(dbPath);
@@ -845,4 +849,26 @@ test('month total excludes covered bank charges to prevent double-counting', () 
     db.close();
     unlinkSync(dbPath);
   }
+});
+
+test('applyFixedBills does not auto-cover charges for a pattern-less bill', () => {
+  const bill: FixedBill = {
+    id: 'phone-no-pattern',
+    label: 'Phone',
+    category: 'Tech/Phone',
+    monthlyAmount: 40
+  };
+  withBills('./test-fixed-no-pattern-cover.sqlite', [bill], db => {
+    db.insertTransaction({
+      ...charge('phone-charge', 'Carrier Co', 40),
+      category: 'Tech/Phone'
+    });
+    applyFixedBills(db, '2024-10');
+    const tx = db.getTransaction('phone-charge');
+    assert.ok(tx);
+    assert.strictEqual(tx.coveredByFixedBill, null);
+    const synthetic = db.getTransactionsByMonth('2024-10').find(t => t.source === 'fixed');
+    assert.ok(synthetic);
+    assert.match(synthetic.explanation || '', /no merchant pattern; a real charge may double count/);
+  });
 });

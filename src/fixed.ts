@@ -1,6 +1,6 @@
 import { DB } from './db.js';
 import { Transaction } from './types.js';
-import { loadFixedBills, isBillActive, isBillDue, getExpectedChargeAmount, matchesBillPattern, amountsMatchBill, FixedBill } from './fixed-bills.js';
+import { loadFixedBills, isBillActive, isBillDue, getExpectedChargeAmount, matchesBillPattern, amountsMatchBill, hasMerchantPattern, FixedBill } from './fixed-bills.js';
 
 function centsOff(amount: number, expected: number): number {
   return Math.abs(Math.round(amount * 100) - Math.round(expected * 100));
@@ -69,11 +69,13 @@ export function applyFixedBills(db: DB, yearMonth: string): void {
         importedAt: new Date().toISOString(),
         category: bill.category,
         confidence: 1,
-        explanation: `fixed bill: ${bill.label}`,
+        explanation: hasMerchantPattern(bill)
+          ? `fixed bill: ${bill.label}`
+          : `fixed bill: ${bill.label} (no merchant pattern; a real charge may double count)`,
         reviewed: existingTx?.reviewed || false
       };
 
-      if (bill.merchantPatterns && bill.merchantPatterns.length > 0) {
+      if (hasMerchantPattern(bill)) {
         const coverage = pickCoverage(bill, allTransactions, yearMonth);
         syntheticTx.fixedMissing = coverage.missing;
         syntheticTx.fixedChanged = coverage.changed;

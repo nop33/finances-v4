@@ -4,6 +4,7 @@ import { DB } from './db.js';
 import { Category, Transaction } from './types.js';
 import { loadCategories, columnIndex } from './categories.js';
 import { getCategoryTotals } from './split.js';
+import { tryLoadFixedBills, isBillActive, hasMerchantPattern } from './fixed-bills.js';
 
 export interface LedgerRow {
   date: string;
@@ -37,6 +38,7 @@ export interface MonthSummary {
   topCategories: Array<{ category: string; amount: number }>;
   flagged: number;
   flaggedBreakdown: FlaggedBreakdown;
+  warnings: string[];
   previousMonth?: string;
   delta?: number;
 }
@@ -328,12 +330,28 @@ export function buildSummary(db: DB, yearMonth: string): MonthSummary {
     lowConfidence: pending.filter(isLowConfidence).length,
     newMerchant: pending.filter(tx => !!tx.newMerchant).length,
   };
+  const warnings: string[] = [];
+  const flaggedIds = new Set(flaggedRows.map(tx => tx.id));
+  const counted = db.getTransactionsByMonth(yearMonth).filter(isReviewable);
+  for (const bill of tryLoadFixedBills().filter(b => isBillActive(b, yearMonth) && !hasMerchantPattern(b))) {
+    warnings.push(`fixed bill ${bill.label} has no pattern; a real charge may double count`);
+    for (const tx of counted) {
+      if (tx.source === 'fixed') continue;
+      const sameCategory = tx.category === bill.category;
+      const uncategorised = !tx.category;
+      if (!sameCategory && !uncategorised) continue;
+      if (!tx.reviewed) flaggedIds.add(tx.id);
+      warnings.push(`possible double count: ${tx.merchant} vs fixed bill ${bill.label}`);
+    }
+  }
+
   const summary: MonthSummary = {
     month: yearMonth,
     total: money(db.getMonthTotal(yearMonth)),
     topCategories,
-    flagged: flaggedRows.length,
+    flagged: flaggedIds.size,
     flaggedBreakdown,
+    warnings,
   };
 
   const prev = previousMonth(yearMonth);
@@ -367,6 +385,9 @@ export function formatSummary(summary: MonthSummary): string {
   lines.push(`  fixedMissing: ${summary.flaggedBreakdown.fixedMissing}`);
   lines.push(`  low confidence: ${summary.flaggedBreakdown.lowConfidence}`);
   lines.push(`  new merchant: ${summary.flaggedBreakdown.newMerchant}`);
+  for (const warning of summary.warnings) {
+    lines.push(warning);
+  }
   if (summary.delta !== undefined && summary.previousMonth) {
     const signed = summary.delta > 0 ? `+${formatDecimal(summary.delta)}` : formatDecimal(summary.delta);
     lines.push(`vs ${summary.previousMonth}: ${signed}`);

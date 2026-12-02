@@ -9,6 +9,8 @@ import {
   getExpectedChargeAmount,
   matchesBillPattern,
   amountsMatchBill,
+  hasMerchantPattern,
+  tryLoadFixedBills,
   FixedBill
 } from './fixed-bills.js';
 
@@ -242,6 +244,13 @@ test('matchesBillPattern returns false for bills without patterns', () => {
   };
 
   assert.strictEqual(matchesBillPattern('Any Merchant', bill), false);
+  assert.strictEqual(hasMerchantPattern(bill), false);
+  assert.strictEqual(hasMerchantPattern({ ...bill, merchantPatterns: [] }), false);
+  assert.strictEqual(hasMerchantPattern({ ...bill, merchantPatterns: ['landlord'] }), true);
+});
+
+test('tryLoadFixedBills returns empty when the config file is missing', () => {
+  assert.deepStrictEqual(tryLoadFixedBills('./dist/test-fixtures/no-such-fixed-bills.json'), []);
 });
 
 test('matchesBillPattern matches simple string patterns', () => {
