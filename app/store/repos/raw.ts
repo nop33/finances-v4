@@ -193,3 +193,76 @@ export function insertRawTransaction(db: Db, tx: RawTransaction): RawTransaction
   );
   return tx;
 }
+
+export function updateRawTransaction(db: Db, tx: RawTransaction): RawTransaction {
+  const result = db.prepare(
+    `UPDATE raw_transaction SET
+      source = ?, account = ?, booked_on = ?, merchant_raw = ?, merchant_key = ?,
+      merchant_key_version = ?, description = ?, original_amount_cents = ?,
+      original_currency = ?, chf_amount_cents = ?, fx_status = ?, fx_rate = ?,
+      fx_as_of = ?, kind_hint = ?, pending = ?, batch_id = ?, entered_by = ?
+    WHERE id = ?`
+  ).run(
+    tx.source,
+    tx.account,
+    tx.bookedOn,
+    tx.merchantRaw,
+    tx.merchantKey,
+    tx.merchantKeyVersion,
+    tx.description ?? null,
+    tx.original.amount,
+    tx.original.currency,
+    tx.chf.amount,
+    tx.chf.status,
+    tx.chf.fx?.rate ?? null,
+    tx.chf.fx?.asOf ?? null,
+    tx.kindHint ?? null,
+    tx.pending ? 1 : 0,
+    tx.batchId,
+    tx.enteredBy,
+    tx.id
+  );
+  if (result.changes === 0) {
+    throw new Error(`raw_transaction not found: ${tx.id}`);
+  }
+  return tx;
+}
+
+export function deleteRawTransaction(db: Db, id: string): void {
+  db.prepare('DELETE FROM raw_transaction WHERE id = ?').run(id);
+}
+
+export function listRawTransactions(db: Db): RawTransaction[] {
+  const rows = db.prepare('SELECT * FROM raw_transaction ORDER BY booked_on, id').all() as RawRow[];
+  return rows.map(mapRaw);
+}
+
+export function listRawBySourceAccount(db: Db, source: string, account: string): RawTransaction[] {
+  const rows = db.prepare(
+    'SELECT * FROM raw_transaction WHERE source = ? AND account = ? ORDER BY booked_on, id'
+  ).all(source, account) as RawRow[];
+  return rows.map(mapRaw);
+}
+
+export function listFxMissing(db: Db): RawTransaction[] {
+  const rows = db.prepare(
+    `SELECT * FROM raw_transaction WHERE fx_status = 'fx_missing' ORDER BY booked_on, id`
+  ).all() as RawRow[];
+  return rows.map(mapRaw);
+}
+
+export function insertImportBatchDates(db: Db, batchId: string, dates: readonly string[]): void {
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO import_batch_date (batch_id, date) VALUES (?, ?)'
+  );
+  for (const date of dates) {
+    insert.run(batchId, date);
+  }
+}
+
+export function listImportBatchDates(db: Db, batchId: string): string[] {
+  const rows = db.prepare(
+    'SELECT date FROM import_batch_date WHERE batch_id = ? ORDER BY date'
+  ).all(batchId) as Array<{ date: string }>;
+  return rows.map((row) => row.date);
+}

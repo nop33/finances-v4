@@ -90,6 +90,10 @@ export function getDecision(db: Db, txId: string): Decision | undefined {
   return mapDecision(row, loadSplits(db, txId));
 }
 
+export function deleteDecision(db: Db, txId: string): void {
+  db.prepare('DELETE FROM decision WHERE tx_id = ?').run(txId);
+}
+
 function writeSplits(db: Db, txId: string, verdict: Verdict): void {
   db.prepare('DELETE FROM decision_split WHERE decision_id = ?').run(txId);
   if (verdict.type !== 'split') return;
