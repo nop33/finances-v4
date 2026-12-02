@@ -30,6 +30,19 @@ export {
 export { getFxRate, saveFxRate } from './repos/fx.js';
 export { getMonth } from './repos/month.js';
 export {
+  listAcks,
+  listBillsAsOf,
+  listBillVersions,
+  listCurrentBills,
+  saveAck,
+  toFixedAcks,
+  toFixedBills,
+  upsertBill,
+  type BillInput,
+  type StoredAck,
+  type StoredFixedBill
+} from './repos/bill.js';
+export {
   ConflictError,
   StaleRevisionError,
   type Decision,

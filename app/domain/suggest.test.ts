@@ -4,6 +4,7 @@ import { categoryId, merchantKey } from './ids.js';
 import { explain } from './explain.js';
 import type { ExcludeRule } from './exclude.js';
 import { merchantKeyFromRaw, type MerchantMemory } from './merchant.js';
+import { cents } from './money.js';
 import { memoryConfidence, suggest, type CategorisationRule, type SuggestContext, type SuggestTx } from './suggest.js';
 import type { Suggestion, SuggestionVerdict } from './types.js';
 
@@ -192,4 +193,32 @@ test('memory reason includes uses', () => {
     assert.equal(got.reasons[0].uses, 4);
     assert.equal(got.reasons[0].merchantKey, merchantKey('cafe example'));
   }
+});
+
+test('fixed coverage adds a reason without changing exclude → memory → rule → none', () => {
+  const fixed = { billId: 'example-rent', expected: cents(80000), changed: true as const };
+  const excluded = suggest(
+    { merchantRaw: 'Example Broker Out', fixed },
+    ctx({ excludeRules: [EXCLUDE_BROKER] })
+  );
+  assert.deepEqual(excluded.verdict, { type: 'exclude', reason: 'transfer' });
+  assert.deepEqual(reasonTs(excluded), ['exclude_rule']);
+  assert.equal(excluded.flags.includes('fixed_changed'), false);
+
+  const none = suggest({ merchantRaw: 'Example Landlord Inc', fixed }, ctx());
+  assert.deepEqual(none.verdict, { type: 'none' });
+  assert.deepEqual(reasonTs(none), ['fixed_bill']);
+  assert.deepEqual(none.flags, ['new_merchant', 'fixed_changed']);
+  if (none.reasons[0]?.t === 'fixed_bill') {
+    assert.equal(none.reasons[0].billId, 'example-rent');
+    assert.equal(none.reasons[0].expected, 80000);
+  }
+
+  const remembered = suggest(
+    { merchantRaw: 'Cafe Example', fixed: { billId: 'example-rent', expected: cents(80000) } },
+    ctx({ memory: [memory({ uses: 2 })] })
+  );
+  assert.deepEqual(remembered.verdict, { type: 'category', category: COFFEE });
+  assert.deepEqual(reasonTs(remembered), ['memory', 'fixed_bill']);
+  assert.equal(remembered.flags.includes('fixed_changed'), false);
 });
