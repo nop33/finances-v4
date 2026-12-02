@@ -6,12 +6,13 @@ import type { ParsedRow } from '../parsers/types.js';
 import type { Db } from '../store/connection.js';
 import { runInTransaction } from '../store/connection.js';
 import {
+  assertMonthOpen,
   getImportBatchBySha256,
-  getMonth,
   getRawTransaction,
   insertImportBatch,
   insertImportBatchDates,
   insertRawTransaction,
+  isMonthClosed,
   listFxMissing,
   listRawBySourceAccount,
   updateRawTransaction
@@ -70,7 +71,7 @@ function monthOf(bookedOn: string): string {
 }
 
 function isClosedMonth(db: Db, bookedOn: string): boolean {
-  return getMonth(db, monthOf(bookedOn))?.state === 'closed';
+  return isMonthClosed(db, monthOf(bookedOn));
 }
 
 function sourceFromRows(rows: ParsedRow[], fileName: string, bytes: Buffer): string {
@@ -322,9 +323,7 @@ export async function addManualEntry(db: Db, input: ManualEntry, fx: FxPort): Pr
   const source = input.source ?? 'manual';
   const account = input.account ?? '';
   if (!merchantRaw) throw new Error('empty merchant');
-  if (isClosedMonth(db, bookedOn)) {
-    throw new Error(`closed month: ${monthOf(bookedOn)}`);
-  }
+  assertMonthOpen(db, monthOf(bookedOn));
   const ordinal =
     listRawBySourceAccount(db, source, account).filter(
       (tx) =>

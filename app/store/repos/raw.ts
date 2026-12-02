@@ -266,3 +266,24 @@ export function listImportBatchDates(db: Db, batchId: string): string[] {
   ).all(batchId) as Array<{ date: string }>;
   return rows.map((row) => row.date);
 }
+
+export function listFeedsMissingMonthCoverage(
+  db: Db,
+  ym: string
+): Array<{ source: string; account: string }> {
+  return db.prepare(
+    `SELECT f.source, f.account
+     FROM (
+       SELECT DISTINCT b.source AS source, b.account AS account
+       FROM import_batch b
+       INNER JOIN import_batch_date d ON d.batch_id = b.id
+     ) f
+     WHERE NOT EXISTS (
+       SELECT 1
+       FROM import_batch b2
+       INNER JOIN import_batch_date d2 ON d2.batch_id = b2.id
+       WHERE b2.source = f.source AND b2.account = f.account AND d2.date LIKE ?
+     )
+     ORDER BY f.source, f.account`
+  ).all(`${ym}-%`) as Array<{ source: string; account: string }>;
+}

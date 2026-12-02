@@ -1,4 +1,4 @@
-export { openStore, runInTransaction, type Db } from './connection.js';
+export { openStore, runInImmediateAsync, runInTransaction, type Db } from './connection.js';
 export { migrate } from './migrate.js';
 export { MIGRATIONS } from './migrations.js';
 export {
@@ -9,6 +9,7 @@ export {
   insertImportBatch,
   insertImportBatchDates,
   insertRawTransaction,
+  listFeedsMissingMonthCoverage,
   listFxMissing,
   listImportBatchDates,
   listRawBySourceAccount,
@@ -28,7 +29,18 @@ export {
   toExcludeRules
 } from './repos/rule.js';
 export { getFxRate, saveFxRate } from './repos/fx.js';
-export { getMonth, insertMonth, listMonths } from './repos/month.js';
+export {
+  assertMonthOpen,
+  getLatestMonthClose,
+  getMonth,
+  insertMonth,
+  insertMonthClose,
+  isMonthClosed,
+  listMonthCloses,
+  listMonths,
+  reopenLatestMonthClose,
+  setMonthState
+} from './repos/month.js';
 export { listAggregateMonths, saveAggregateMonth, type AggregateMonthRow } from './repos/aggregate.js';
 export {
   listCategories,
@@ -51,11 +63,13 @@ export {
 } from './repos/bill.js';
 export {
   ConflictError,
+  MonthClosedError,
   StaleRevisionError,
   type Decision,
   type FxRate,
   type ImportBatch,
   type Month,
+  type MonthClose,
   type MonthKind,
   type RawTransaction,
   type Verdict

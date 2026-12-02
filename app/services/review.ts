@@ -17,6 +17,7 @@ import {
 } from '../domain/index.js';
 import { addManualEntry, type FxPort, type ManualEntry } from '../ingest/index.js';
 import {
+  assertMonthOpen,
   deleteDecision,
   getDecision,
   getRawTransaction,
@@ -26,6 +27,7 @@ import {
   listExcludeRules,
   listMerchantMemory,
   listRawTransactions,
+  MonthClosedError,
   saveAck,
   saveDecision,
   StaleRevisionError,
@@ -39,7 +41,7 @@ import {
   type Verdict as StoredVerdict
 } from '../store/index.js';
 
-export { StaleRevisionError };
+export { MonthClosedError, StaleRevisionError };
 export type { Decision, Verdict, Suggestion, FixedAck, RawTransaction, ManualEntry, FxPort };
 
 export type QueueMode = 'full' | 'open';
@@ -145,10 +147,15 @@ export function progress(db: Db, ym: string): Progress {
   return { decided: full.length - open.length, total: full.length };
 }
 
+function monthOfTx(tx: RawTransaction): string {
+  return yearMonth(tx.bookedOn.slice(0, 7));
+}
+
 export function decide(db: Db, txIdValue: string, verdict: Verdict, opts: DecideOpts): Decision {
   const id = txId(txIdValue);
   const tx = getRawTransaction(db, id);
   if (!tx) throw new Error(`raw_transaction not found: ${id}`);
+  assertMonthOpen(db, monthOfTx(tx));
 
   const resolved = normalizeVerdict(verdict);
   if (resolved.type === 'split') {
@@ -180,6 +187,8 @@ export function decide(db: Db, txIdValue: string, verdict: Verdict, opts: Decide
 
 export function undo(db: Db, txIdValue: string, expectedRev: number): void {
   const id = txId(txIdValue);
+  const tx = getRawTransaction(db, id);
+  if (tx) assertMonthOpen(db, monthOfTx(tx));
   const existing = getDecision(db, id);
   if (!existing || existing.rev !== expectedRev) {
     throw new StaleRevisionError(id, expectedRev);
@@ -189,6 +198,7 @@ export function undo(db: Db, txIdValue: string, expectedRev: number): void {
 
 export function ackBill(db: Db, ym: string, billId: string, kind: FixedFlagKind): FixedAck {
   yearMonth(ym);
+  assertMonthOpen(db, ym);
   if (kind !== 'missing' && kind !== 'fixed_changed') {
     throw new Error(`invalid ack kind: ${kind}`);
   }

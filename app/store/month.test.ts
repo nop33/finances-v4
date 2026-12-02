@@ -2,8 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openStore, type Db } from './connection.js';
 import { listAggregateMonths, saveAggregateMonth } from './repos/aggregate.js';
-import { getMonth, insertMonth, listMonths } from './repos/month.js';
-import { ConflictError } from './types.js';
+import {
+  assertMonthOpen,
+  getLatestMonthClose,
+  getMonth,
+  insertMonth,
+  insertMonthClose,
+  listMonthCloses,
+  listMonths,
+  setMonthState
+} from './repos/month.js';
+import { ConflictError, MonthClosedError } from './types.js';
 
 function seedCategory(db: Db, id: string, leaf: string): void {
   db.prepare(
@@ -93,6 +102,44 @@ test('saveAggregateMonth inserts an aggregate month and rejects flipping it to t
       () => db.prepare(`UPDATE month SET kind = 'transactional' WHERE ym = '2024-09'`).run(),
       /month kind cannot change/
     );
+  } finally {
+    db.close();
+  }
+});
+
+test('month_close versions and assertMonthOpen follow month.state', () => {
+  const db = openStore();
+  try {
+    insertMonth(db, { ym: '2024-10', kind: 'transactional', state: 'open', currentVersion: 0 });
+    assertMonthOpen(db, '2024-10');
+    const first = insertMonthClose(db, {
+      ym: '2024-10',
+      version: 1,
+      closedAt: '2024-11-01T08:00:00.000Z',
+      ledgerHash: 'a'.repeat(64),
+      total: 1250,
+      lineCount: 1,
+      reopenedAt: null,
+      reopenReason: null
+    });
+    setMonthState(db, '2024-10', 'closed', 1);
+    assert.deepEqual(getLatestMonthClose(db, '2024-10'), first);
+    assert.throws(() => assertMonthOpen(db, '2024-10'), (err: unknown) => err instanceof MonthClosedError);
+    setMonthState(db, '2024-10', 'open', 1);
+    assertMonthOpen(db, '2024-10');
+    insertMonthClose(db, {
+      ym: '2024-10',
+      version: 2,
+      closedAt: '2024-11-02T08:00:00.000Z',
+      ledgerHash: 'b'.repeat(64),
+      total: 2000,
+      lineCount: 2,
+      reopenedAt: null,
+      reopenReason: null
+    });
+    assert.equal(listMonthCloses(db, '2024-10').map((row) => row.version).join(','), '1,2');
+    assert.equal(getLatestMonthClose(db, '2024-10')?.total, 2000);
+    assert.ok(Number.isInteger(getLatestMonthClose(db, '2024-10')!.total));
   } finally {
     db.close();
   }
