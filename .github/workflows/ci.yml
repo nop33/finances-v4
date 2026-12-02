@@ -17,14 +17,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            app/package-lock.json
-      - name: Old tree tests
-        run: npm ci && npm test
-      - name: App tests and domain lint
+          cache-dependency-path: app/package-lock.json
+      - name: App tests, domain lint, rehearsal
         working-directory: app
-        run: npm ci && npm test && npm run lint:domain
+        run: npm ci && npm test && npm run lint:domain && npm run rehearse
       - name: Leak scan
         run: node --test scripts/leak-scan.test.mjs && node scripts/leak-scan.mjs
       - name: Docker image

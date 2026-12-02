@@ -10,4 +10,3 @@ exports
 *.sqlite
 *.sqlite3
 *.db
-src

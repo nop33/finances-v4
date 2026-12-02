@@ -2,7 +2,7 @@
   "name": "finances-v4-app",
   "version": "0.1.0",
   "private": true,
-  "description": "Rebuilt finances app tree",
+  "description": "Monthly expense close app",
   "type": "module",
   "scripts": {
     "build": "tsc",

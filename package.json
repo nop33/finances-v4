@@ -1,38 +1,21 @@
 {
   "name": "finances-v4",
   "version": "0.1.0",
-  "description": "Personal monthly expense tracker for Zürich",
+  "private": true,
+  "description": "Monthly expense close app",
   "type": "module",
-  "main": "dist/index.js",
-  "bin": {
-    "finances": "./dist/cli.js"
-  },
   "scripts": {
-    "build": "tsc && mkdir -p dist/test-fixtures && cp src/test-fixtures/*.json dist/test-fixtures/",
-    "dev": "tsc --watch",
-    "pretest": "npm run build",
-    "test": "node --test dist/*.test.js dist/**/*.test.js",
-    "test:coverage": "node --test --experimental-test-coverage dist/*.test.js dist/**/*.test.js",
-    "test:app": "npm test --prefix app",
+    "test": "npm test --prefix app",
     "lint:domain": "npm run lint:domain --prefix app",
+    "rehearse": "npm run rehearse --prefix app",
     "scan:leaks": "node scripts/leak-scan.mjs",
-    "cli": "node dist/cli.js"
+    "start": "npm start --prefix app",
+    "restore": "npm run restore --prefix app --"
   },
   "keywords": ["finance", "expenses", "tracking"],
   "author": "Ilias Trichopoulos <hlias.nop@gmail.com>",
   "license": "MIT",
   "engines": {
     "node": ">=20.0.0"
-  },
-  "dependencies": {
-    "better-sqlite3": "^11.5.0",
-    "papaparse": "^5.4.1",
-    "xlsx": "^0.18.5"
-  },
-  "devDependencies": {
-    "@types/better-sqlite3": "^7.6.11",
-    "@types/node": "^22.9.0",
-    "@types/papaparse": "^5.3.15",
-    "typescript": "^5.6.3"
   }
 }

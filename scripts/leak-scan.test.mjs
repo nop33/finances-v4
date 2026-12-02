@@ -7,7 +7,7 @@ test('allows example configs and env template', () => {
   assert.equal(pathViolation('data/fixed-bills.example.json'), null);
   assert.equal(pathViolation('.exclude-rules.example.json'), null);
   assert.equal(pathViolation('.own-accounts.example.json'), null);
-  assert.equal(pathViolation('src/test-fixtures/synthetic-categories.json'), null);
+  assert.equal(pathViolation('docs/agent-runbook.md'), null);
 });
 
 test('rejects personal data, databases, and exports', () => {

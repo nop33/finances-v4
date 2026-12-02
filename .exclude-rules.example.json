@@ -1,26 +1,26 @@
 [
   {
-    "pattern": "interactive brokers",
+    "pattern": "example broker",
     "description": "Broker transfers",
     "kind": "transfer"
   },
   {
-    "pattern": "coinbase",
+    "pattern": "example exchange",
     "description": "Crypto exchange",
     "kind": "transfer"
   },
   {
-    "pattern": "savings space",
+    "pattern": "example savings",
     "description": "Internal savings transfers",
     "kind": "transfer"
   },
   {
-    "pattern": "salary",
+    "pattern": "example payroll",
     "description": "Income"
   },
   {
-    "pattern": "revolut",
-    "description": "Own-account top-up to Revolut",
+    "pattern": "example wallet",
+    "description": "Own-account top-up",
     "source": "neon",
     "direction": "out",
     "match": "exact"
