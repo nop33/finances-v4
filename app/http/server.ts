@@ -467,7 +467,11 @@ const ROUTES: Route[] = [
             computed
           });
         }
-        return { name: file.name, bytes: file.bytes };
+        return {
+          name: file.name,
+          bytes: file.bytes,
+          ...(file.me ? { me: file.me } : {})
+        };
       });
       const results = await ingestFiles(opts.db, prepared, opts.fx);
       sendJson(res, 200, { files: results.map(ingestResultJson) });
@@ -511,6 +515,18 @@ const ROUTES: Route[] = [
         }),
         warnings: pf.warnings
       });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^/agent/v1/months/${YM}/queue$`),
+    async handle({ res, url, params, opts }) {
+      const ym = yearMonth(params[0]!);
+      const mode = url.searchParams.get('mode') ?? 'full';
+      if (mode !== 'full' && mode !== 'open') {
+        throw new HttpError(400, 'invalid_request', 'mode must be full or open');
+      }
+      sendJson(res, 200, { cards: queue(opts.db, ym, mode).map(cardJson) });
     }
   },
   {

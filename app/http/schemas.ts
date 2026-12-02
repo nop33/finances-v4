@@ -74,6 +74,7 @@ const HASH = /^[a-fA-F0-9]{64}$/;
 export type IngestFileInput = {
   name: string;
   sourceHint?: string;
+  me?: string;
   bytes: Buffer;
   sha256: string;
 };
@@ -157,7 +158,7 @@ function parseDecisionFields(obj: Record<string, unknown>, path: string): Parsed
 
 function parseIngestFile(value: unknown, path: string): IngestFileInput {
   const obj = asObject(value, path);
-  rejectUnknown(obj, ['name', 'source_hint', 'content_text', 'content_base64', 'sha256'], path);
+  rejectUnknown(obj, ['name', 'source_hint', 'me', 'content_text', 'content_base64', 'sha256'], path);
   const name = requiredString(obj, 'name', path);
   if (name.length === 0) fail(`${path}.name is empty`);
   const sha256 = requiredString(obj, 'sha256', path);
@@ -169,8 +170,10 @@ function parseIngestFile(value: unknown, path: string): IngestFileInput {
     ? Buffer.from(requiredString(obj, 'content_text', path), 'utf8')
     : Buffer.from(requiredString(obj, 'content_base64', path), 'base64');
   const sourceHint = optionalString(obj, 'source_hint', path);
+  const me = optionalString(obj, 'me', path);
   const file: IngestFileInput = { name, bytes, sha256 };
   if (sourceHint !== undefined) file.sourceHint = sourceHint;
+  if (me !== undefined) file.me = me;
   return file;
 }
 
