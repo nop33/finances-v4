@@ -165,8 +165,41 @@ CREATE TABLE IF NOT EXISTS fixed_ack (
   bill_id TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('missing', 'fixed_changed')),
   decided_at TEXT NOT NULL,
-  PRIMARY KEY (month, bill_id, kind)
+      PRIMARY KEY (month, bill_id, kind)
 );
+`
+  },
+  {
+    id: 5,
+    name: '0005_aggregate',
+    sql: `
+CREATE TABLE IF NOT EXISTS aggregate_month (
+  ym TEXT NOT NULL REFERENCES month(ym),
+  category_id TEXT NOT NULL REFERENCES category(id),
+  amount_cents INTEGER NOT NULL,
+  PRIMARY KEY (ym, category_id)
+);
+
+CREATE TRIGGER IF NOT EXISTS aggregate_month_kind_insert
+BEFORE INSERT ON aggregate_month
+BEGIN
+  SELECT RAISE(ABORT, 'aggregate_month requires month.kind = aggregate')
+  WHERE (SELECT kind FROM month WHERE ym = NEW.ym) IS NOT 'aggregate';
+END;
+
+CREATE TRIGGER IF NOT EXISTS aggregate_month_kind_update
+BEFORE UPDATE ON aggregate_month
+BEGIN
+  SELECT RAISE(ABORT, 'aggregate_month requires month.kind = aggregate')
+  WHERE (SELECT kind FROM month WHERE ym = NEW.ym) IS NOT 'aggregate';
+END;
+
+CREATE TRIGGER IF NOT EXISTS month_kind_immutable
+BEFORE UPDATE OF kind ON month
+BEGIN
+  SELECT RAISE(ABORT, 'month kind cannot change')
+  WHERE OLD.kind != NEW.kind;
+END;
 `
   }
 ];

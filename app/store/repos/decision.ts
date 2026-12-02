@@ -90,6 +90,11 @@ export function getDecision(db: Db, txId: string): Decision | undefined {
   return mapDecision(row, loadSplits(db, txId));
 }
 
+export function listDecisions(db: Db): Decision[] {
+  const rows = db.prepare('SELECT * FROM decision ORDER BY tx_id').all() as DecisionRow[];
+  return rows.map((row) => mapDecision(row, loadSplits(db, row.tx_id)));
+}
+
 export function deleteDecision(db: Db, txId: string): void {
   db.prepare('DELETE FROM decision WHERE tx_id = ?').run(txId);
 }

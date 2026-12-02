@@ -7,14 +7,17 @@ export type { CategoryId, MerchantKey, TxId } from './ids.js';
 export { categoryId, merchantKey, txId } from './ids.js';
 export { ledgerHash } from './hash.js';
 export type {
+  Category,
   DecidedBy,
   Decision,
   ExcludeReason,
   Flag,
   FxStatus,
+  RawTransaction,
   Reason,
   Suggestion,
   SuggestionVerdict,
+  Tier,
   Verdict
 } from './types.js';
 export { merchantKeyFromRaw, normalizeMerchant, projectMerchantMemory } from './merchant.js';
@@ -51,3 +54,19 @@ export type {
   FixedLine,
   MatchBillsResult
 } from './fixed.js';
+export { countedLedger, buildLedger, merchantsMatch, roundToCentsSum, totalsFromLines, txLineId } from './ledger.js';
+export type { LedgerLine } from './ledger.js';
+export { resolveMonth } from './resolve.js';
+export type {
+  Blocker,
+  Card,
+  FlagCard,
+  FixedBillVersion,
+  MonthTotals,
+  MonthView,
+  ResolveMonthInput,
+  Rules,
+  TxCard
+} from './resolve.js';
+export { buildExpencesRow } from './expences.js';
+export type { ExpencesRow, SheetColumnMap } from './expences.js';
