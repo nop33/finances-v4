@@ -237,6 +237,13 @@ export function listRawTransactions(db: Db): RawTransaction[] {
   return rows.map(mapRaw);
 }
 
+export function countRawInMonth(db: Db, ym: string): number {
+  const row = db.prepare(
+    'SELECT COUNT(*) AS n FROM raw_transaction WHERE booked_on LIKE ?'
+  ).get(`${ym}-%`) as { n: number };
+  return row.n;
+}
+
 export function listRawBySourceAccount(db: Db, source: string, account: string): RawTransaction[] {
   const rows = db.prepare(
     'SELECT * FROM raw_transaction WHERE source = ? AND account = ? ORDER BY booked_on, id'

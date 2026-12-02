@@ -24,6 +24,7 @@ Placeholders only: `$APP_BASE`, `$AGENT_TOKEN`, `$DRIVE_FOLDER`, `$SPLITWISE_ME`
 - `POST /agent/v1/months/YYYY-MM/close` after a successful close: `already_closed` and the same version/hash if the ledger did not drift.
 - `PUT /agent/v1/months/YYYY-MM/mirror-ack` with the same `version` and `hash`: `noop`.
 - `PUT /agent/v1/snapshot/ack` with the same `sha256`: `noop`.
+- `PUT /agent/v1/aggregate/YYYY-MM` with the same `{ categories, note }`: `noop`.
 - All GETs except snapshot (see snapshot).
 
 Not safe to fire blindly:
@@ -124,6 +125,28 @@ Ack hash is `ledgerHash({ lines })`, the same 64-hex `hash` / `ledger_hash` the 
 3. `PUT /agent/v1/snapshot/ack` `{ "sha256": "<header digest>", "drive_ref": "<Drive ref>" }`. Same sha256 is `noop` and keeps the first ref.
 
 **Fail:** 401 stop. 5xx retry GET. Ack 400 invalid sha/ref: fix the body. Never ack a digest you did not verify. Never ask the app to talk to Drive.
+
+## History backfill (pre-October)
+
+Months before October 2026 are stored as monthly per-category totals, not as transactions. The agent reads the owner's existing month row from the sheet and pushes numbers. The app never calls Google. The agent never writes the owner's existing sheet tabs (only **v4 Ledger** and **v4 Expences**, and not for these history months).
+
+1. `GET /agent/v1/categories` - app-owned list. Map each sheet column letter to a `category` id via `sheet_column`. Do not invent ids.
+2. Read the owner's month row for `YYYY-MM`. Convert each cell to integer CHF cents.
+3. `PUT /agent/v1/aggregate/YYYY-MM`
+
+```
+{ "categories": { "<id>": 0 }, "note": "<optional>" }
+```
+
+Every key must be an id from that category list. An unknown id is 400 `unknown_category` with `details.unknown`; fix the mapping, do not drop the id. A category with spend and no `sheet_column` comes back in `unmapped` (do not drop it). Same body twice is `noop`. A different body `replaced` that month and records the change.
+
+A month that already has transactions, or is closed as transactional, is 409 `month_has_transactions`. A month with an aggregate rejects `POST /agent/v1/ingest` and `POST /agent/v1/manual-entries` with 409 `month_is_aggregate`. A month is never both. Nothing is written on those 409s.
+
+`GET /agent/v1/aggregate` lists aggregate months (`ym`, `total_cents`, `updated_at`, category totals, `unmapped`). No transaction rows.
+
+`GET /agent/v1/report?from=YYYY-MM&to=YYYY-MM` is one per-category series across that range. Each month has `origin` `aggregate` or `transactions` (from `resolveMonth`; a closed month uses that closed ledger) or `gap` when missing. Gaps are listed and are not zeros. Totals are integer cents. `unmapped` is present when an aggregate or a transaction has a category with no column.
+
+**Fail:** 401 stop. 400 unknown id or non-integer cents: fix the body. 409 `month_has_transactions` / `month_is_aggregate`: stop and tell the owner.
 
 ## Errors (all steps)
 

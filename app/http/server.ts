@@ -18,6 +18,7 @@ import {
   type Verdict
 } from '../domain/index.js';
 import { ingestFiles, type FxPort, type IngestFileResult } from '../ingest/index.js';
+import { combinedReport, listAggregates, putAggregate } from '../services/aggregate.js';
 import { close, preflight, reopen } from '../services/close.js';
 import { expencesRowForMonth, resolveStoredMonth } from '../services/resolve.js';
 import {
@@ -49,6 +50,7 @@ import { HttpError, sendError } from './errors.js';
 import { tryServeUi } from './static.js';
 import {
   parseAckBody,
+  parseAggregateBody,
   parseCloseBody,
   parseDecisionBatch,
   parseIngestBody,
@@ -644,6 +646,66 @@ const ROUTES: Route[] = [
         sha256: result.ack.sha256,
         drive_ref: result.ack.driveRef
       });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/agent\/v1\/categories$/,
+    async handle({ res, opts }) {
+      sendJson(res, 200, {
+        categories: listCategories(opts.db).map((row) => ({
+          id: row.id,
+          group: row.group,
+          leaf: row.leaf,
+          tier: row.tier,
+          active: row.active,
+          sheet_column: row.sheetColumn
+        }))
+      });
+    }
+  },
+  {
+    method: 'PUT',
+    pattern: new RegExp(`^/agent/v1/aggregate/${YM}$`),
+    async handle({ req, res, params, opts }) {
+      const ym = yearMonth(params[0]!);
+      const body = parseAggregateBody(await readJson(req));
+      const result = putAggregate(opts.db, ym, body);
+      sendJson(res, 200, {
+        status: result.status,
+        ym: result.ym,
+        total_cents: result.total_cents,
+        updated_at: result.updated_at,
+        note: result.note,
+        categories: result.categories,
+        unmapped: result.unmapped
+      });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/agent\/v1\/aggregate$/,
+    async handle({ res, opts }) {
+      sendJson(res, 200, {
+        months: listAggregates(opts.db).map((row) => ({
+          ym: row.ym,
+          total_cents: row.total_cents,
+          updated_at: row.updated_at,
+          note: row.note,
+          categories: row.categories,
+          unmapped: row.unmapped
+        }))
+      });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/agent\/v1\/report$/,
+    async handle({ res, url, opts }) {
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      if (!from || !to) throw new HttpError(400, 'invalid_request', 'from and to are required');
+      sendJson(res, 200, combinedReport(opts.db, from, to));
     }
   },
   {

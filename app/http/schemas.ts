@@ -263,6 +263,30 @@ export function parseSnapshotAckBody(value: unknown): { sha256: string; driveRef
   return { sha256: sha256.toLowerCase(), driveRef };
 }
 
+export type ParsedAggregateBody = {
+  categories: { [categoryId: string]: number };
+  note?: string;
+};
+
+export function parseAggregateBody(value: unknown): ParsedAggregateBody {
+  const obj = asObject(value, 'body');
+  rejectUnknown(obj, ['categories', 'note'], 'body');
+  if (obj.categories === null || typeof obj.categories !== 'object' || Array.isArray(obj.categories)) {
+    fail('body.categories must be an object');
+  }
+  const raw = obj.categories as Record<string, unknown>;
+  const categories: { [categoryId: string]: number } = {};
+  for (const key of Object.keys(raw)) {
+    const amount = raw[key];
+    if (typeof amount !== 'number' || !Number.isSafeInteger(amount)) {
+      fail(`body.categories.${key} must be an integer`);
+    }
+    categories[key] = amount;
+  }
+  const note = optionalString(obj, 'note', 'body');
+  return note === undefined ? { categories } : { categories, note };
+}
+
 export function parseAckBody(value: unknown): { month: string; billId: string; kind: 'missing' | 'fixed_changed' } {
   const obj = asObject(value, 'body');
   rejectUnknown(obj, ['month', 'bill_id', 'kind'], 'body');

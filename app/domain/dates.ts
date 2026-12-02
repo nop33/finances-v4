@@ -11,6 +11,27 @@ export function yearMonth(s: string): YearMonth {
   return s as YearMonth;
 }
 
+export function nextYearMonth(ym: YearMonth): YearMonth {
+  const year = Number(ym.slice(0, 4));
+  const month = Number(ym.slice(5, 7));
+  if (month === 12) return yearMonth(`${year + 1}-01`);
+  return yearMonth(`${year}-${String(month + 1).padStart(2, '0')}`);
+}
+
+export function monthsInRange(from: string, to: string): YearMonth[] {
+  const start = yearMonth(from);
+  const end = yearMonth(to);
+  if (start > end) throw new Error(`invalid YearMonth range: ${from}..${to}`);
+  const out: YearMonth[] = [];
+  let cur = start;
+  while (cur <= end) {
+    out.push(cur);
+    if (cur === end) break;
+    cur = nextYearMonth(cur);
+  }
+  return out;
+}
+
 export function isoDate(s: string): IsoDate {
   const m = ISO_DATE.exec(s);
   if (!m) throw new Error(`invalid IsoDate: ${s}`);

@@ -12,7 +12,14 @@ import {
   listMonths,
   setMonthState
 } from './repos/month.js';
-import { ConflictError, MonthClosedError } from './types.js';
+import { ConflictError, MonthClosedError, MonthHasTransactionsError } from './types.js';
+import {
+  insertImportBatch,
+  insertRawTransaction,
+  listRawTransactions,
+  type ImportBatch,
+  type RawTransaction
+} from './index.js';
 
 function seedCategory(db: Db, id: string, leaf: string): void {
   db.prepare(
@@ -102,6 +109,55 @@ test('saveAggregateMonth inserts an aggregate month and rejects flipping it to t
       () => db.prepare(`UPDATE month SET kind = 'transactional' WHERE ym = '2024-09'`).run(),
       /month kind cannot change/
     );
+  } finally {
+    db.close();
+  }
+});
+
+test('a month cannot be both aggregate and transactional', () => {
+  const db = openStore();
+  try {
+    seedCategory(db, 'coffee', 'Coffee');
+    const batch: ImportBatch = {
+      id: 'batch-both',
+      sha256: 'a'.repeat(64),
+      source: 'neon',
+      account: 'neon-chf',
+      fileName: 'neon-synthetic.csv',
+      receivedAt: '2024-10-15T12:00:00.000Z',
+      minDate: '2024-10-12',
+      maxDate: '2024-10-12',
+      rowCount: 1,
+      parseReport: null
+    };
+    const tx: RawTransaction = {
+      id: 'tx-cafe',
+      source: 'neon',
+      account: 'neon-chf',
+      bookedOn: '2024-10-12',
+      merchantRaw: 'Cafe Example',
+      merchantKey: 'cafe example',
+      merchantKeyVersion: 1,
+      original: { amount: 1250, currency: 'CHF' },
+      chf: { amount: 1250, fx: null, status: 'ok' },
+      pending: false,
+      batchId: 'batch-both',
+      enteredBy: 'import'
+    };
+    insertImportBatch(db, batch);
+    insertRawTransaction(db, tx);
+    assert.throws(
+      () => saveAggregateMonth(db, { ym: '2024-10', category: 'coffee', amount: 5000 }),
+      (err: unknown) => err instanceof MonthHasTransactionsError
+    );
+    assert.equal(listAggregateMonths(db).length, 0);
+
+    saveAggregateMonth(db, { ym: '2024-09', category: 'coffee', amount: 5000 });
+    assert.throws(
+      () => insertRawTransaction(db, { ...tx, id: 'tx-sep', bookedOn: '2024-09-12' }),
+      /month_is_aggregate/
+    );
+    assert.equal(listRawTransactions(db).filter((row) => row.bookedOn.startsWith('2024-09')).length, 0);
   } finally {
     db.close();
   }

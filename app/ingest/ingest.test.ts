@@ -8,6 +8,8 @@ import {
   listFxMissing,
   listImportBatchDates,
   listRawTransactions,
+  MonthIsAggregateError,
+  saveAggregateMonth,
   saveDecision
 } from '../store/index.js';
 import { assignIds, assignTxId } from './ids.js';
@@ -627,6 +629,22 @@ test('existing filled FX is not overwritten on a no-change upsert', async () => 
     assert.equal(result.unchanged, 1);
     assert.equal(getRawTransaction(db, first!.id)?.chf.fx?.rate, 0.95);
     assert.equal(getRawTransaction(db, first!.id)?.chf.amount, 10000);
+  } finally {
+    db.close();
+  }
+});
+
+test('ingest into an aggregate month is month_is_aggregate and writes nothing', async () => {
+  const db = openStore();
+  try {
+    seedCategory(db);
+    saveAggregateMonth(db, { ym: '2024-09', category: 'coffee', amount: 5000 });
+    await assert.rejects(
+      () => ingestFile(db, file('neon-sep.csv', neon([['2024-09-15', '-4.00', 'Cafe Example']])), FAILING_FX),
+      (err: unknown) => err instanceof MonthIsAggregateError && err.ym === '2024-09'
+    );
+    assert.equal(countRaw(db), 0);
+    assert.equal(countBatches(db), 0);
   } finally {
     db.close();
   }

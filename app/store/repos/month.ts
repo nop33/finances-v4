@@ -3,6 +3,7 @@ import type { Db } from '../connection.js';
 import {
   ConflictError,
   MonthClosedError,
+  MonthIsAggregateError,
   type Month,
   type MonthClose,
   type MonthKind,
@@ -94,6 +95,15 @@ export function isMonthClosed(db: Db, ym: string): boolean {
 export function assertMonthOpen(db: Db, ym: string): void {
   const month = yearMonth(ym);
   if (isMonthClosed(db, month)) throw new MonthClosedError(month);
+}
+
+export function isMonthAggregate(db: Db, ym: string): boolean {
+  return getMonth(db, yearMonth(ym))?.kind === 'aggregate';
+}
+
+export function assertMonthNotAggregate(db: Db, ym: string): void {
+  const month = yearMonth(ym);
+  if (isMonthAggregate(db, month)) throw new MonthIsAggregateError(month);
 }
 
 export function setMonthState(db: Db, ym: string, state: MonthState, currentVersion: number): Month {

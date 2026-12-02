@@ -2,6 +2,7 @@ export { openStore, runInImmediateAsync, runInTransaction, type Db } from './con
 export { migrate } from './migrate.js';
 export { MIGRATIONS, SCHEMA_VERSION } from './migrations.js';
 export {
+  countRawInMonth,
   deleteRawTransaction,
   getImportBatch,
   getImportBatchBySha256,
@@ -30,11 +31,13 @@ export {
 } from './repos/rule.js';
 export { getFxRate, saveFxRate } from './repos/fx.js';
 export {
+  assertMonthNotAggregate,
   assertMonthOpen,
   getLatestMonthClose,
   getMonth,
   insertMonth,
   insertMonthClose,
+  isMonthAggregate,
   isMonthClosed,
   listMonthCloses,
   listMonths,
@@ -51,7 +54,18 @@ export {
   type SnapshotKind,
   type SnapshotLogRow
 } from './repos/snapshot.js';
-export { listAggregateMonths, saveAggregateMonth, type AggregateMonthRow } from './repos/aggregate.js';
+export {
+  canonicalCategoriesJson,
+  getAggregateMeta,
+  listAggregateChanges,
+  listAggregateMeta,
+  listAggregateMonths,
+  replaceAggregateMonth,
+  saveAggregateMonth,
+  type AggregateChange,
+  type AggregateMeta,
+  type AggregateMonthRow
+} from './repos/aggregate.js';
 export {
   getCategory,
   listCategories,
@@ -76,7 +90,10 @@ export {
 export {
   ConflictError,
   MonthClosedError,
+  MonthHasTransactionsError,
+  MonthIsAggregateError,
   StaleRevisionError,
+  UnknownCategoryError,
   type Decision,
   type FxRate,
   type ImportBatch,
