@@ -16,7 +16,9 @@ const TABLES = [
   'import_batch_date',
   'raw_transaction',
   'decision',
-  'decision_split'
+  'decision_split',
+  'exclude_rule',
+  'categorisation_rule'
 ];
 
 function tableNames(db: ReturnType<typeof openStore>): string[] {

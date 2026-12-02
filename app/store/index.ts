@@ -16,6 +16,17 @@ export {
   updateRawTransaction
 } from './repos/raw.js';
 export { deleteDecision, getDecision, saveDecision } from './repos/decision.js';
+export { listMerchantMemory, listRememberedDecisions } from './repos/memory.js';
+export {
+  deleteCategorisationRule,
+  deleteExcludeRule,
+  listCategorisationRules,
+  listExcludeRules,
+  saveCategorisationRule,
+  saveExcludeRule,
+  toCategorisationRules,
+  toExcludeRules
+} from './repos/rule.js';
 export { getFxRate, saveFxRate } from './repos/fx.js';
 export { getMonth } from './repos/month.js';
 export {
