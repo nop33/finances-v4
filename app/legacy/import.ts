@@ -6,19 +6,30 @@ import {
   getRawTransaction,
   listBillVersions,
   listCategorisationRules,
+  listExcludeRules,
   listRawBySourceAccount,
   listRawTransactions,
   openStore,
   saveCategorisationRule,
   saveDecision,
+  saveExcludeRule,
   upsertBill,
   upsertCategory,
+  type BillInput,
   type Db,
   type RawTransaction,
   type StoredCategory,
+  type StoredFixedBill,
   type Verdict
 } from '../store/index.js';
 import { categoryLookup, loadCategoryConfig, resolveCategoryId } from './categories.js';
+import {
+  loadExcludeRulesFile,
+  loadFixedBillsFile,
+  loadOwnAccountsFile,
+  nextYearMonth,
+  type MappedExcludeRule
+} from './configs.js';
 import {
   openOldDb,
   toCents,
@@ -35,6 +46,8 @@ export type ImportResult = {
     categories: KindCounts;
     merchant_memory: KindCounts;
     rules: KindCounts;
+    exclude_rules: KindCounts;
+    own_accounts: KindCounts;
     bills: KindCounts;
     twint: KindCounts;
     splits: KindCounts;
@@ -51,6 +64,8 @@ const KIND_ORDER = [
   'categories',
   'merchant_memory',
   'rules',
+  'exclude_rules',
+  'own_accounts',
   'bills',
   'twint',
   'splits',
@@ -63,6 +78,8 @@ function emptyResult(): ImportResult {
       categories: { ...ZERO },
       merchant_memory: { ...ZERO },
       rules: { ...ZERO },
+      exclude_rules: { ...ZERO },
+      own_accounts: { ...ZERO },
       bills: { ...ZERO },
       twint: { ...ZERO },
       splits: { ...ZERO },
@@ -78,6 +95,14 @@ function bump(counts: KindCounts, field: keyof KindCounts): void {
 
 function ruleId(pattern: string): string {
   return createHash('sha256').update(`categorisation:${pattern}`).digest('hex').slice(0, 32);
+}
+
+function excludeId(rule: MappedExcludeRule): string {
+  return createHash('sha256').update(`exclude:${rule.pattern}:${rule.match}:${rule.reason}`).digest('hex').slice(0, 32);
+}
+
+function ownAccountId(name: string): string {
+  return createHash('sha256').update(`own-account:${name}`).digest('hex').slice(0, 32);
 }
 
 function excludeReasonOf(kind: string | null): ExcludeReason {
@@ -181,6 +206,119 @@ function importRules(
     });
     existing.add(rule.pattern);
     bump(counts, 'imported');
+  }
+}
+
+function importExcludeRules(newDb: Db, path: string, counts: KindCounts): void {
+  const existing = listExcludeRules(newDb);
+  const byId = new Map(existing.map((row) => [row.id, row]));
+  for (const rule of loadExcludeRulesFile(path)) {
+    const id = excludeId(rule);
+    const current = byId.get(id);
+    if (
+      current &&
+      current.pattern === rule.pattern &&
+      current.label === rule.label &&
+      current.reason === rule.reason &&
+      current.match === rule.match
+    ) {
+      bump(counts, 'skipped');
+      continue;
+    }
+    saveExcludeRule(newDb, { id, ...rule });
+    byId.set(id, { id, ...rule });
+    bump(counts, 'imported');
+  }
+}
+
+function importOwnAccounts(newDb: Db, path: string, counts: KindCounts): void {
+  const existing = listExcludeRules(newDb);
+  const byId = new Map(existing.map((row) => [row.id, row]));
+  for (const name of loadOwnAccountsFile(path)) {
+    const id = ownAccountId(name);
+    const rule: MappedExcludeRule = {
+      pattern: name,
+      label: 'own-account',
+      reason: 'transfer',
+      match: 'exact'
+    };
+    const current = byId.get(id);
+    if (
+      current &&
+      current.pattern === rule.pattern &&
+      current.label === rule.label &&
+      current.reason === rule.reason &&
+      current.match === rule.match
+    ) {
+      bump(counts, 'skipped');
+      continue;
+    }
+    saveExcludeRule(newDb, { id, ...rule });
+    byId.set(id, { id, ...rule });
+    bump(counts, 'imported');
+  }
+}
+
+function billMatches(stored: StoredFixedBill, input: BillInput): boolean {
+  const periodMonths = input.periodMonths ?? (input.renewalMonth ? 12 : 1);
+  return (
+    stored.effectiveFrom === input.effectiveFrom &&
+    stored.amount === input.amount &&
+    stored.category === input.category &&
+    stored.label === input.label &&
+    stored.periodMonths === periodMonths &&
+    (stored.renewalMonth ?? null) === (input.renewalMonth ?? null) &&
+    JSON.stringify(stored.merchantPatterns) === JSON.stringify(input.merchantPatterns ?? []) &&
+    stored.coverAnyAmount === !!input.coverAnyAmount &&
+    stored.shareOf === !!input.shareOf &&
+    stored.ended === !!input.ended
+  );
+}
+
+function ensureBill(newDb: Db, input: BillInput): 'imported' | 'skipped' {
+  const before = listBillVersions(newDb, input.billId);
+  if (before.some((row) => billMatches(row, input))) return 'skipped';
+  const stored = upsertBill(newDb, input);
+  if (before.some((row) => row.version === stored.version)) return 'skipped';
+  return 'imported';
+}
+
+function importBillsFromConfig(
+  newDb: Db,
+  path: string,
+  lookup: ReturnType<typeof categoryLookup>,
+  counts: KindCounts
+): void {
+  for (const bill of loadFixedBillsFile(path)) {
+    const category = resolveCategoryId(bill.category, lookup);
+    if (!category) {
+      bump(counts, 'unmatched');
+      continue;
+    }
+    const live: BillInput = {
+      billId: bill.id,
+      effectiveFrom: bill.activeFrom ?? '1970-01',
+      amount: toCents(bill.monthlyAmount),
+      category,
+      label: bill.label,
+      merchantPatterns: bill.merchantPatterns ?? [],
+      coverAnyAmount: !!bill.coverAnyAmount,
+      shareOf: !!bill.shareOf,
+      ended: false
+    };
+    if (bill.periodMonths != null) live.periodMonths = bill.periodMonths;
+    else if (bill.renewalMonth != null) live.periodMonths = 12;
+    if (bill.renewalMonth != null) live.renewalMonth = bill.renewalMonth;
+    const liveResult = ensureBill(newDb, live);
+    let endedResult: 'imported' | 'skipped' = 'skipped';
+    if (bill.activeUntil) {
+      endedResult = ensureBill(newDb, {
+        ...live,
+        effectiveFrom: nextYearMonth(bill.activeUntil),
+        ended: true
+      });
+    }
+    bump(counts, liveResult === 'imported' || endedResult === 'imported' ? 'imported' : 'skipped');
   }
 }
 
@@ -426,6 +564,9 @@ export async function runLegacyImport(opts: {
   oldPath: string;
   newPath: string;
   categoriesPath: string;
+  excludeRulesPath?: string;
+  ownAccountsPath?: string;
+  fixedBillsPath?: string;
   fx?: FxPort;
 }): Promise<ImportResult> {
   const old = openOldDb(opts.oldPath);
@@ -436,8 +577,18 @@ export async function runLegacyImport(opts: {
     importCategories(newDb, categories, result.counts.categories);
     const lookup = categoryLookup(categories);
     importRules(newDb, old, lookup, result.counts.rules);
+    if (opts.excludeRulesPath) {
+      importExcludeRules(newDb, opts.excludeRulesPath, result.counts.exclude_rules);
+    }
+    if (opts.ownAccountsPath) {
+      importOwnAccounts(newDb, opts.ownAccountsPath, result.counts.own_accounts);
+    }
     const txs = old.listTransactions();
-    importBills(newDb, txs, lookup, result.counts.bills);
+    if (opts.fixedBillsPath) {
+      importBillsFromConfig(newDb, opts.fixedBillsPath, lookup, result.counts.bills);
+    } else {
+      importBills(newDb, txs, lookup, result.counts.bills);
+    }
     const twintIds = await importTwint(newDb, txs, opts.fx ?? NO_FX, result.counts.twint);
     const matched = await matchMap(txs, newDb);
     for (const [oldId, newId] of twintIds) matched.set(oldId, newId);

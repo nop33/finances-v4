@@ -3,8 +3,26 @@ import { fileURLToPath } from 'node:url';
 import { formatImportSummary, runLegacyImport } from './import.js';
 import { formatParityReport, runParity } from './parity.js';
 
-export type LegacyImportArgs = { old: string; new: string; categories: string };
+export type LegacyImportArgs = {
+  old: string;
+  new: string;
+  categories: string;
+  excludeRules?: string;
+  ownAccounts?: string;
+  fixedBills?: string;
+};
 export type ParityArgs = { old: string; new: string; months: string[] };
+
+const IMPORT_USAGE =
+  'usage: legacy-import --old <old.sqlite> --new <new.sqlite> --categories <config.json> [--exclude-rules <file>] [--own-accounts <file>] [--fixed-bills <file>]';
+const PARITY_USAGE =
+  'usage: parity --old <old.sqlite> --new <new.sqlite> --month YYYY-MM [--month ...]';
+
+function takeValue(argv: string[], i: number, flag: string): { value: string; next: number } {
+  const value = argv[i + 1];
+  if (!value || value.startsWith('--')) throw new Error(`${flag} requires a path`);
+  return { value, next: i + 1 };
+}
 
 export function parseLegacyArgs(
   argv: string[]
@@ -14,26 +32,43 @@ export function parseLegacyArgs(
     let oldPath: string | undefined;
     let newPath: string | undefined;
     let categories: string | undefined;
+    let excludeRules: string | undefined;
+    let ownAccounts: string | undefined;
+    let fixedBills: string | undefined;
     for (let i = 1; i < argv.length; i++) {
       const arg = argv[i];
       if (arg === '--old') {
-        oldPath = argv[++i];
+        ({ value: oldPath, next: i } = takeValue(argv, i, arg));
         continue;
       }
       if (arg === '--new') {
-        newPath = argv[++i];
+        ({ value: newPath, next: i } = takeValue(argv, i, arg));
         continue;
       }
       if (arg === '--categories') {
-        categories = argv[++i];
+        ({ value: categories, next: i } = takeValue(argv, i, arg));
+        continue;
+      }
+      if (arg === '--exclude-rules') {
+        ({ value: excludeRules, next: i } = takeValue(argv, i, arg));
+        continue;
+      }
+      if (arg === '--own-accounts') {
+        ({ value: ownAccounts, next: i } = takeValue(argv, i, arg));
+        continue;
+      }
+      if (arg === '--fixed-bills') {
+        ({ value: fixedBills, next: i } = takeValue(argv, i, arg));
         continue;
       }
       throw new Error(`unknown argument: ${arg}`);
     }
-    if (!oldPath || !newPath || !categories) {
-      throw new Error('usage: legacy-import --old <old.sqlite> --new <new.sqlite> --categories <config.json>');
-    }
-    return { cmd, args: { old: oldPath, new: newPath, categories } };
+    if (!oldPath || !newPath || !categories) throw new Error(IMPORT_USAGE);
+    const args: LegacyImportArgs = { old: oldPath, new: newPath, categories };
+    if (excludeRules) args.excludeRules = excludeRules;
+    if (ownAccounts) args.ownAccounts = ownAccounts;
+    if (fixedBills) args.fixedBills = fixedBills;
+    return { cmd, args };
   }
   if (cmd === 'parity') {
     let oldPath: string | undefined;
@@ -42,11 +77,11 @@ export function parseLegacyArgs(
     for (let i = 1; i < argv.length; i++) {
       const arg = argv[i];
       if (arg === '--old') {
-        oldPath = argv[++i];
+        ({ value: oldPath, next: i } = takeValue(argv, i, arg));
         continue;
       }
       if (arg === '--new') {
-        newPath = argv[++i];
+        ({ value: newPath, next: i } = takeValue(argv, i, arg));
         continue;
       }
       if (arg === '--month') {
@@ -57,14 +92,12 @@ export function parseLegacyArgs(
       }
       throw new Error(`unknown argument: ${arg}`);
     }
-    if (!oldPath || !newPath || months.length === 0) {
-      throw new Error('usage: parity --old <old.sqlite> --new <new.sqlite> --month YYYY-MM [--month ...]');
-    }
+    if (!oldPath || !newPath || months.length === 0) throw new Error(PARITY_USAGE);
     return { cmd, args: { old: oldPath, new: newPath, months } };
   }
   throw new Error(
-    'usage: node dist/legacy/cli.js legacy-import --old <old.sqlite> --new <new.sqlite> --categories <config.json>\n' +
-      '       node dist/legacy/cli.js parity --old <old.sqlite> --new <new.sqlite> --month YYYY-MM [--month ...]'
+    `usage: node dist/legacy/cli.js ${IMPORT_USAGE.replace('usage: ', '')}\n` +
+      `       node dist/legacy/cli.js ${PARITY_USAGE.replace('usage: ', '')}`
   );
 }
 
@@ -74,7 +107,10 @@ export async function runCli(argv: string[]): Promise<number> {
     const result = await runLegacyImport({
       oldPath: parsed.args.old,
       newPath: parsed.args.new,
-      categoriesPath: parsed.args.categories
+      categoriesPath: parsed.args.categories,
+      excludeRulesPath: parsed.args.excludeRules,
+      ownAccountsPath: parsed.args.ownAccounts,
+      fixedBillsPath: parsed.args.fixedBills
     });
     process.stdout.write(formatImportSummary(result));
     return 0;

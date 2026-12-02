@@ -10,7 +10,20 @@ export const SYNTHETIC_MERCHANTS = [
   'Shop Example',
   'Example Landlord',
   'Example Wallet',
-  'Missing Example Shop'
+  'Missing Example Shop',
+  'Example Space',
+  'Example Family Plan',
+  'Example Insurer',
+  'Example Carrier'
+] as const;
+
+export const SYNTHETIC_PATTERNS = [
+  'example wallet',
+  'Example Space',
+  'Example Landlord',
+  'Example Insurer',
+  'Example Carrier',
+  'Example Family Plan'
 ] as const;
 
 export const SYNTHETIC_CATEGORY_CONFIG = {
@@ -19,14 +32,61 @@ export const SYNTHETIC_CATEGORY_CONFIG = {
     { column: 'B', header: 'Date', group: null, role: 'month_date' },
     { column: 'C', header: 'Snacks', group: 'Meals', role: 'leaf_category' },
     { column: 'D', header: 'Purchases', group: 'Shopping', role: 'leaf_category' },
-    { column: 'E', header: 'Rent', group: 'Living', role: 'leaf_category' }
+    { column: 'E', header: 'Rent', group: 'Living', role: 'leaf_category' },
+    { column: 'F', header: 'Coverage', group: 'Protection', role: 'leaf_category' },
+    { column: 'G', header: 'Mobile', group: 'Devices', role: 'leaf_category' },
+    { column: 'H', header: 'Events', group: 'Fun', role: 'leaf_category' }
   ],
   tierGroups: {
-    need: ['Meals', 'Living'],
-    want: ['Shopping'],
+    need: ['Meals', 'Living', 'Protection', 'Devices'],
+    want: ['Shopping', 'Fun'],
     gifting: [],
     savings: []
   }
+};
+
+export const SYNTHETIC_EXCLUDE_RULES = [
+  { pattern: 'example wallet', description: 'Synthetic wallet transfer', kind: 'transfer' }
+];
+
+export const SYNTHETIC_OWN_ACCOUNTS = ['Example Space'];
+
+export const SYNTHETIC_FIXED_BILLS = {
+  bills: [
+    {
+      id: 'example-rent',
+      label: 'Example Rent',
+      category: 'Living/Rent',
+      monthlyAmount: 1000,
+      merchantPatterns: ['Example Landlord']
+    },
+    {
+      id: 'example-insurance',
+      label: 'Example Insurance',
+      category: 'Protection/Coverage',
+      monthlyAmount: 10,
+      renewalMonth: 3,
+      periodMonths: 12,
+      merchantPatterns: ['Example Insurer']
+    },
+    {
+      id: 'example-phone',
+      label: 'Example Phone',
+      category: 'Devices/Mobile',
+      monthlyAmount: 20,
+      activeFrom: '2023-01',
+      activeUntil: '2024-05',
+      merchantPatterns: ['Example Carrier']
+    },
+    {
+      id: 'example-family',
+      label: 'Example Family Plan',
+      category: 'Fun/Events',
+      monthlyAmount: 15,
+      shareOf: true,
+      merchantPatterns: ['Example Family Plan']
+    }
+  ]
 };
 
 export type SyntheticFixture = {
@@ -35,6 +95,9 @@ export type SyntheticFixture = {
   newDb: string;
   categories: string;
   neonCsv: string;
+  excludeRules: string;
+  ownAccounts: string;
+  fixedBills: string;
   month: string;
   merchants: readonly string[];
 };
@@ -46,7 +109,9 @@ function neonCsv(): string {
     ['2024-10-15', '-12.34', 'Cafe Example'],
     ['2024-10-16', '-20.00', 'Shop Example'],
     ['2024-10-17', '-50.00', 'Example Wallet'],
-    ['2024-10-01', '-1000.00', 'Example Landlord']
+    ['2024-10-01', '-1000.00', 'Example Landlord'],
+    ['2024-10-20', '-40.00', 'Example Space'],
+    ['2024-10-12', '-60.00', 'Example Family Plan']
   ];
   const body = rows.map(
     ([date, amount, merchant]) => `${date};${amount};${amount};CHF;1.00;${merchant};item;Food`
@@ -99,9 +164,15 @@ export function buildSyntheticLegacy(dir: string): SyntheticFixture {
   const newDb = join(dir, 'new.sqlite');
   const categories = join(dir, 'synthetic-legacy-categories.json');
   const neonPath = join(dir, 'neon-synthetic.csv');
+  const excludeRules = join(dir, 'synthetic-exclude-rules.json');
+  const ownAccounts = join(dir, 'synthetic-own-accounts.json');
+  const fixedBills = join(dir, 'synthetic-fixed-bills.json');
 
   writeFileSync(categories, `${JSON.stringify(SYNTHETIC_CATEGORY_CONFIG, null, 2)}\n`);
   writeFileSync(neonPath, `${neonCsv()}\n`);
+  writeFileSync(excludeRules, `${JSON.stringify(SYNTHETIC_EXCLUDE_RULES, null, 2)}\n`);
+  writeFileSync(ownAccounts, `${JSON.stringify(SYNTHETIC_OWN_ACCOUNTS, null, 2)}\n`);
+  writeFileSync(fixedBills, `${JSON.stringify(SYNTHETIC_FIXED_BILLS, null, 2)}\n`);
 
   const db = new Database(oldDb);
   db.pragma('foreign_keys = ON');
@@ -154,12 +225,52 @@ export function buildSyntheticLegacy(dir: string): SyntheticFixture {
     fileRowIndex: 4
   });
   insertTx(db, {
+    id: 'neo-aabbcc06',
+    date: '2024-10-20',
+    source: 'neon',
+    merchant: 'Example Space',
+    amount: 40,
+    kind: 'transfer',
+    excluded: 1,
+    fileRowIndex: 5
+  });
+  insertTx(db, {
+    id: 'neo-aabbcc07',
+    date: '2024-10-12',
+    source: 'neon',
+    merchant: 'Example Family Plan',
+    amount: 60,
+    category: 'Fun/Events',
+    covered: 'Example Family Plan',
+    fileRowIndex: 6
+  });
+  insertTx(db, {
     id: 'fixed:example-rent:2024-10',
     date: '2024-10-15',
     source: 'fixed',
     merchant: 'Example Rent',
     amount: 1000,
     category: 'Living/Rent',
+    reviewed: 1,
+    fileRowIndex: 0
+  });
+  insertTx(db, {
+    id: 'fixed:example-insurance:2024-10',
+    date: '2024-10-15',
+    source: 'fixed',
+    merchant: 'Example Insurance',
+    amount: 10,
+    category: 'Protection/Coverage',
+    reviewed: 1,
+    fileRowIndex: 0
+  });
+  insertTx(db, {
+    id: 'fixed:example-family:2024-10',
+    date: '2024-10-15',
+    source: 'fixed',
+    merchant: 'Example Family Plan',
+    amount: 15,
+    category: 'Fun/Events',
     reviewed: 1,
     fileRowIndex: 0
   });
@@ -201,6 +312,9 @@ export function buildSyntheticLegacy(dir: string): SyntheticFixture {
     newDb,
     categories,
     neonCsv: neonPath,
+    excludeRules,
+    ownAccounts,
+    fixedBills,
     month: SYNTHETIC_MONTH,
     merchants: SYNTHETIC_MERCHANTS
   };
