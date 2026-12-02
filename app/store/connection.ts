@@ -1,0 +1,21 @@
+import Database from 'better-sqlite3';
+import { migrate } from './migrate.js';
+
+export type Db = Database.Database;
+
+export function openStore(path: string = ':memory:'): Db {
+  const db = new Database(path);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+  try {
+    migrate(db);
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+  return db;
+}
+
+export function runInTransaction<T>(db: Db, fn: () => T): T {
+  return db.transaction(fn)();
+}

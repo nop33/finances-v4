@@ -1,0 +1,77 @@
+export type Cents = number;
+export type FxStatus = 'ok' | 'fx_missing';
+export type EnteredBy = 'import' | 'manual';
+export type DecidedBy = 'ui' | 'agent';
+export type ExcludeReason = 'transfer' | 'card-payment' | 'top-up' | 'other';
+export type Tier = 'need' | 'want' | 'gifting' | 'savings';
+export type MonthKind = 'transactional' | 'aggregate';
+export type MonthState = 'open' | 'closed';
+
+export type FxApplied = {
+  rate: number;
+  asOf: string;
+};
+
+export type RawTransaction = {
+  id: string;
+  source: string;
+  account: string;
+  bookedOn: string;
+  merchantRaw: string;
+  merchantKey: string;
+  merchantKeyVersion: number;
+  description?: string;
+  original: { amount: Cents; currency: string };
+  chf: { amount: Cents; fx: FxApplied | null; status: FxStatus };
+  kindHint?: string;
+  pending: boolean;
+  batchId: string | null;
+  enteredBy: EnteredBy;
+};
+
+export type ImportBatch = {
+  id: string;
+  sha256: string;
+  source: string;
+  account: string;
+  fileName: string;
+  receivedAt: string;
+  minDate: string | null;
+  maxDate: string | null;
+  rowCount: number;
+  parseReport: string | null;
+};
+
+export type Verdict =
+  | { type: 'category'; category: string }
+  | { type: 'split'; parts: Array<{ category: string; amount: Cents }> }
+  | { type: 'exclude'; reason: ExcludeReason };
+
+export type Decision = {
+  txId: string;
+  verdict: Verdict;
+  note?: string;
+  rememberMerchant: boolean;
+  decidedAt: string;
+  decidedBy: DecidedBy;
+  rev: number;
+};
+
+export class StaleRevisionError extends Error {
+  readonly txId: string;
+  readonly expectedRev: number;
+
+  constructor(txId: string, expectedRev: number) {
+    super(`stale rev for ${txId}: expected ${expectedRev}`);
+    this.name = 'StaleRevisionError';
+    this.txId = txId;
+    this.expectedRev = expectedRev;
+  }
+}
+
+export class ConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConflictError';
+  }
+}

@@ -1,0 +1,111 @@
+export type Migration = { id: number; name: string; sql: string };
+
+export const MIGRATIONS: Migration[] = [
+  {
+    id: 1,
+    name: '0001_init',
+    sql: `
+CREATE TABLE IF NOT EXISTS category (
+  id TEXT PRIMARY KEY,
+  "group" TEXT NOT NULL,
+  leaf TEXT NOT NULL,
+  tier TEXT NOT NULL CHECK (tier IN ('need', 'want', 'gifting', 'savings')),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  sheet_column TEXT
+);
+
+CREATE TABLE IF NOT EXISTS fx_rate (
+  date TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  rate_from_chf REAL NOT NULL,
+  fetched_at TEXT NOT NULL,
+  PRIMARY KEY (date, currency)
+);
+
+CREATE TABLE IF NOT EXISTS month (
+  ym TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('transactional', 'aggregate')),
+  state TEXT NOT NULL CHECK (state IN ('open', 'closed')),
+  current_version INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS import_batch (
+  id TEXT PRIMARY KEY,
+  sha256 TEXT NOT NULL UNIQUE,
+  source TEXT NOT NULL,
+  account TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  min_date TEXT,
+  max_date TEXT,
+  row_count INTEGER NOT NULL,
+  parse_report TEXT
+);
+
+CREATE TABLE IF NOT EXISTS raw_transaction (
+  id TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  account TEXT NOT NULL,
+  booked_on TEXT NOT NULL,
+  merchant_raw TEXT NOT NULL,
+  merchant_key TEXT NOT NULL,
+  merchant_key_version INTEGER NOT NULL DEFAULT 1,
+  description TEXT,
+  original_amount_cents INTEGER NOT NULL,
+  original_currency TEXT NOT NULL,
+  chf_amount_cents INTEGER NOT NULL,
+  fx_status TEXT NOT NULL CHECK (fx_status IN ('ok', 'fx_missing')),
+  fx_rate REAL,
+  fx_as_of TEXT,
+  kind_hint TEXT,
+  pending INTEGER NOT NULL DEFAULT 0 CHECK (pending IN (0, 1)),
+  batch_id TEXT REFERENCES import_batch(id),
+  entered_by TEXT NOT NULL CHECK (entered_by IN ('import', 'manual'))
+);
+
+CREATE TABLE IF NOT EXISTS decision (
+  tx_id TEXT PRIMARY KEY REFERENCES raw_transaction(id),
+  amount_cents INTEGER NOT NULL,
+  verdict_type TEXT NOT NULL CHECK (verdict_type IN ('category', 'split', 'exclude')),
+  category_id TEXT REFERENCES category(id),
+  exclude_reason TEXT CHECK (exclude_reason IS NULL OR exclude_reason IN ('transfer', 'card-payment', 'top-up', 'other')),
+  note TEXT,
+  remember_merchant INTEGER NOT NULL DEFAULT 1 CHECK (remember_merchant IN (0, 1)),
+  decided_at TEXT NOT NULL,
+  decided_by TEXT NOT NULL CHECK (decided_by IN ('ui', 'agent')),
+  rev INTEGER NOT NULL DEFAULT 0,
+  CHECK (
+    (verdict_type = 'category' AND category_id IS NOT NULL AND exclude_reason IS NULL)
+    OR (verdict_type = 'split' AND category_id IS NULL AND exclude_reason IS NULL)
+    OR (verdict_type = 'exclude' AND category_id IS NULL AND exclude_reason IS NOT NULL)
+  )
+);
+
+CREATE TABLE IF NOT EXISTS decision_split (
+  decision_id TEXT NOT NULL REFERENCES decision(tx_id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  category_id TEXT NOT NULL REFERENCES category(id),
+  amount_cents INTEGER NOT NULL,
+  PRIMARY KEY (decision_id, position)
+);
+
+CREATE TRIGGER IF NOT EXISTS decision_split_sum_insert
+AFTER INSERT ON decision
+WHEN NEW.verdict_type = 'split'
+BEGIN
+  SELECT RAISE(ABORT, 'decision_split sum must equal decision amount')
+  WHERE COALESCE((SELECT SUM(amount_cents) FROM decision_split WHERE decision_id = NEW.tx_id), 0)
+        != NEW.amount_cents;
+END;
+
+CREATE TRIGGER IF NOT EXISTS decision_split_sum_update
+AFTER UPDATE ON decision
+WHEN NEW.verdict_type = 'split'
+BEGIN
+  SELECT RAISE(ABORT, 'decision_split sum must equal decision amount')
+  WHERE COALESCE((SELECT SUM(amount_cents) FROM decision_split WHERE decision_id = NEW.tx_id), 0)
+        != NEW.amount_cents;
+END;
+`
+  }
+];
