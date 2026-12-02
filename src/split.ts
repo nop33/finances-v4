@@ -25,6 +25,7 @@ export function parseSplitParts(args: string[]): TransactionSplit[] {
 
 export function splitTransaction(db: DB, txId: string, parts: TransactionSplit[]): void {
   db.setSplits(txId, parts);
+  db.markAsReviewed(txId);
 }
 
 export function getCategoryTotals(db: DB, yearMonth: string): Record<string, number> {

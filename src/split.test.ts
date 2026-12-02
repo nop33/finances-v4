@@ -47,6 +47,7 @@ test('split rejects parts that do not sum to the original amount', () => {
       /must sum to transaction amount/
     );
     assert.strictEqual(db.getSplits('tx1').length, 0);
+    assert.strictEqual(db.getTransaction('tx1')?.reviewed, false);
   } finally {
     db.close();
     unlinkSync(dbPath);
@@ -65,6 +66,7 @@ test('split stores parts that sum exactly to the original amount', () => {
 
     const tx = db.getTransaction('tx1');
     assert.strictEqual(tx?.chfAmount, 51);
+    assert.strictEqual(tx?.reviewed, true);
     assert.strictEqual(tx?.splits?.length, 2);
     assert.strictEqual(tx?.splits?.[0].category, 'Shopping');
     assert.strictEqual(tx?.splits?.[0].chfAmount, 25.50);
