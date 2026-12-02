@@ -1,0 +1,410 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import type { Server } from 'node:http';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { categoryId } from '../domain/index.js';
+import { openStore, type Db } from '../store/connection.js';
+import {
+  getDecision,
+  insertImportBatch,
+  insertMonth,
+  insertRawTransaction,
+  saveCategorisationRule,
+  upsertBill,
+  type ImportBatch,
+  type RawTransaction
+} from '../store/index.js';
+import { createFinancesServer, startServer } from './server.js';
+import { uiRoots } from './static.js';
+
+const TOKEN = 't'.repeat(32);
+const FAILING_FX = {
+  async getRate() {
+    return null;
+  }
+};
+
+function seedCategory(db: Db, id: string, leaf: string, group = 'Food'): void {
+  db.prepare(
+    `INSERT INTO category (id, "group", leaf, tier, active, sheet_column)
+     VALUES (?, ?, ?, 'want', 1, NULL)`
+  ).run(id, group, leaf);
+}
+
+function sampleBatch(): ImportBatch {
+  return {
+    id: 'batch-ui',
+    sha256: 'e'.repeat(64),
+    source: 'neon',
+    account: 'neon-chf',
+    fileName: 'neon-synthetic.csv',
+    receivedAt: '2024-10-15T12:00:00.000Z',
+    minDate: '2024-10-01',
+    maxDate: '2024-10-28',
+    rowCount: 6,
+    parseReport: '{"rows":6}'
+  };
+}
+
+function sampleRaw(over: Partial<RawTransaction> = {}): RawTransaction {
+  return {
+    id: 'tx-cafe',
+    source: 'neon',
+    account: 'neon-chf',
+    bookedOn: '2024-10-12',
+    merchantRaw: 'Cafe Example',
+    merchantKey: 'cafe example',
+    merchantKeyVersion: 1,
+    original: { amount: 1250, currency: 'CHF' },
+    chf: { amount: 1250, fx: null, status: 'ok' },
+    pending: false,
+    batchId: 'batch-ui',
+    enteredBy: 'import',
+    ...over
+  };
+}
+
+function seedUiFixture(db: Db): void {
+  insertImportBatch(db, sampleBatch());
+  seedCategory(db, 'coffee', 'Coffee');
+  seedCategory(db, 'snacks', 'Snacks');
+  seedCategory(db, 'living-rent', 'Rent', 'Living');
+  saveCategorisationRule(db, {
+    id: 'rule-cafe',
+    pattern: 'Cafe Example',
+    category: categoryId('coffee')
+  });
+  const rows: Array<[string, string, string, number]> = [
+    ['tx-cafe', '2024-10-12', 'Cafe Example', 1250],
+    ['tx-shop', '2024-10-13', 'Shop Example', 2000],
+    ['tx-deli', '2024-10-14', 'Deli Example', 1001],
+    ['tx-market', '2024-10-15', 'Market Example', 1500],
+    ['tx-transfer', '2024-10-16', 'Transfer Example', 5000],
+    ['tx-bakery', '2024-10-17', 'Bakery Example', 400]
+  ];
+  for (const [id, bookedOn, merchantRaw, amount] of rows) {
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id,
+        bookedOn,
+        merchantRaw,
+        merchantKey: merchantRaw.toLowerCase(),
+        original: { amount, currency: 'CHF' },
+        chf: { amount, fx: null, status: 'ok' }
+      })
+    );
+  }
+  upsertBill(db, {
+    billId: 'example-rent',
+    effectiveFrom: '2024-01',
+    amount: 80000,
+    category: 'living-rent',
+    label: 'Example Rent',
+    merchantPatterns: ['example landlord']
+  });
+}
+
+function closeHttp(server: Server): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.close((err) => (err ? reject(err) : resolve()));
+    server.closeAllConnections();
+  });
+}
+
+async function withServer(
+  fn: (ctx: { db: Db; origin: string; server: Server }) => Promise<void>
+): Promise<void> {
+  const db = openStore();
+  const server = await startServer({
+    db,
+    token: TOKEN,
+    host: '127.0.0.1',
+    port: 0,
+    fx: FAILING_FX
+  });
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('missing listen address');
+    await fn({ db, origin: `http://127.0.0.1:${addr.port}`, server });
+  } finally {
+    await closeHttp(server);
+    db.close();
+  }
+}
+
+async function call(
+  origin: string,
+  path: string,
+  opts: { method?: string; body?: unknown } = {}
+): Promise<{ status: number; headers: Headers; text: string; json: unknown }> {
+  const headers = new Headers({ connection: 'close' });
+  let body: string | undefined;
+  if (opts.body !== undefined) {
+    body = JSON.stringify(opts.body);
+    headers.set('content-type', 'application/json');
+  }
+  const res = await fetch(`${origin}${path}`, {
+    method: opts.method ?? 'GET',
+    headers,
+    body
+  });
+  const text = await res.text();
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { status: res.status, headers: res.headers, text, json };
+}
+
+test('GET / and static assets load from the same listener; UI v1 is not shadowed', async () => {
+  const roots = uiRoots();
+  assert.equal(existsSync(join(roots.src, 'index.html')), true);
+  assert.equal(existsSync(join(roots.src, 'manifest.webmanifest')), true);
+  assert.equal(existsSync(join(roots.js, 'app.js')), true);
+
+  await withServer(async ({ origin, db }) => {
+    seedUiFixture(db);
+    const page = await call(origin, '/');
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-type') ?? '', /text\/html/);
+    assert.match(page.text, /\/ui\/app\.js/);
+    assert.match(page.text, /manifest\.webmanifest/);
+    assert.doesNotMatch(page.text, /REVIEW_TOKEN|login|cookie/i);
+
+    const appJs = await call(origin, '/ui/app.js');
+    assert.equal(appJs.status, 200);
+    assert.match(appJs.headers.get('content-type') ?? '', /javascript/);
+    assert.match(appJs.text, /from '\.\/api\.js'/);
+    assert.match(appJs.text, /expected_rev/);
+    assert.match(appJs.text, /remember/);
+
+    const apiJs = await call(origin, '/ui/api.js');
+    assert.equal(apiJs.status, 200);
+    assert.match(apiJs.text, /\/ui\/v1\/decisions/);
+    assert.match(apiJs.text, /\/ui\/v1\/manual-entries/);
+    assert.match(apiJs.text, /mode=/);
+
+    const css = await call(origin, '/ui/styles.css');
+    assert.equal(css.status, 200);
+    assert.match(css.headers.get('content-type') ?? '', /text\/css/);
+    assert.match(css.text, /\[hidden\]/);
+
+    const manifest = await call(origin, '/ui/manifest.webmanifest');
+    assert.equal(manifest.status, 200);
+    assert.match(manifest.text, /standalone/);
+
+    const icon = await call(origin, '/ui/icon.svg');
+    assert.equal(icon.status, 200);
+
+    const money = await call(origin, '/ui/money.js');
+    assert.equal(money.status, 200);
+    assert.match(money.text, /formatChf/);
+
+    const months = await call(origin, '/ui/v1/months');
+    assert.equal(months.status, 200);
+    const monthBody = months.json as { months: Array<{ ym: string }> };
+    assert.ok(monthBody.months.some((row) => row.ym === '2024-10'));
+
+    const traversal = await call(origin, '/ui/%2e%2e/http/server.js');
+    assert.equal(traversal.status, 404);
+
+    const source = await call(origin, '/ui/app.ts');
+    assert.equal(source.status, 404);
+
+    const missing = await call(origin, '/ui/does-not-exist.js');
+    assert.equal(missing.status, 404);
+  });
+});
+
+test('smoke: the client /ui/v1 calls on a synthetic month move progress', async () => {
+  await withServer(async ({ origin, db }) => {
+    seedUiFixture(db);
+
+    const months = await call(origin, '/ui/v1/months');
+    assert.equal(months.status, 200);
+    const monthBody = months.json as { months: Array<{ ym: string; state: string }> };
+    assert.equal(monthBody.months.find((row) => row.ym === '2024-10')?.state, 'open');
+
+    const queue = await call(origin, '/ui/v1/months/2024-10/queue?mode=full');
+    assert.equal(queue.status, 200);
+    const cards = (queue.json as { cards: Array<{ kind: string; tx?: { id: string }; bill_id?: string }> }).cards;
+    assert.ok(cards.some((card) => card.kind === 'tx' && card.tx?.id === 'tx-cafe'));
+    assert.ok(cards.some((card) => card.kind === 'fixed_flag' && card.bill_id === 'example-rent'));
+    const ids = cards.filter((card) => card.kind === 'tx').map((card) => card.tx!.id);
+    assert.deepEqual(ids, ['tx-cafe', 'tx-shop', 'tx-deli', 'tx-market', 'tx-transfer', 'tx-bakery']);
+
+    const cats = await call(origin, '/ui/v1/categories');
+    assert.equal(cats.status, 200);
+
+    const before = await call(origin, '/ui/v1/months/2024-10/progress');
+    assert.equal(before.status, 200);
+    const beforeProg = before.json as { decided: number; total: number };
+    assert.equal(beforeProg.decided, 0);
+    assert.ok(beforeProg.total >= 7);
+
+    const confirm = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-cafe',
+        expected_rev: 0,
+        verdict: { type: 'category', category: 'coffee' },
+        remember: true
+      }
+    });
+    assert.equal(confirm.status, 200);
+    assert.equal((confirm.json as { decision: { decided_by: string; rev: number } }).decision.decided_by, 'ui');
+
+    const afterConfirm = await call(origin, '/ui/v1/months/2024-10/progress');
+    const afterConfirmProg = afterConfirm.json as { decided: number; total: number };
+    assert.equal(afterConfirmProg.decided, beforeProg.decided + 1);
+
+    const change = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-shop',
+        expected_rev: 0,
+        verdict: { type: 'category', category: 'snacks' },
+        remember: true
+      }
+    });
+    assert.equal(change.status, 200);
+
+    const even = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-deli',
+        expected_rev: 0,
+        verdict: { type: 'split', even: { a: 'coffee', b: 'snacks' } },
+        remember: true
+      }
+    });
+    assert.equal(even.status, 200);
+    const evenParts = (even.json as { decision: { verdict: { parts: Array<{ amount_cents: number }> } } }).decision
+      .verdict.parts;
+    assert.equal(
+      evenParts.reduce((sum, part) => sum + part.amount_cents, 0),
+      1001
+    );
+
+    const custom = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-market',
+        expected_rev: 0,
+        verdict: {
+          type: 'split',
+          parts: [
+            { category: 'coffee', amount_cents: 900 },
+            { category: 'snacks', amount_cents: 600 }
+          ]
+        },
+        remember: true
+      }
+    });
+    assert.equal(custom.status, 200);
+
+    const exclude = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-transfer',
+        expected_rev: 0,
+        verdict: { type: 'exclude', reason: 'transfer' },
+        remember: true
+      }
+    });
+    assert.equal(exclude.status, 200);
+
+    const noted = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-bakery',
+        expected_rev: 0,
+        verdict: { type: 'category', category: 'snacks' },
+        note: 'synthetic note',
+        remember: false
+      }
+    });
+    assert.equal(noted.status, 200);
+    assert.equal(getDecision(db, 'tx-bakery')?.rememberMerchant, false);
+    assert.equal(getDecision(db, 'tx-bakery')?.note, 'synthetic note');
+
+    const undone = await call(origin, '/ui/v1/decisions/tx-bakery/undo', {
+      method: 'POST',
+      body: { expected_rev: 0 }
+    });
+    assert.equal(undone.status, 200);
+    assert.equal(getDecision(db, 'tx-bakery'), undefined);
+
+    const firstManual = await call(origin, '/ui/v1/manual-entries', {
+      method: 'POST',
+      body: {
+        booked_on: '2024-10-21',
+        merchant_raw: 'Twint Example',
+        amount_cents: 350,
+        source: 'twint'
+      }
+    });
+    const secondManual = await call(origin, '/ui/v1/manual-entries', {
+      method: 'POST',
+      body: {
+        booked_on: '2024-10-21',
+        merchant_raw: 'Twint Example',
+        amount_cents: 350,
+        source: 'twint'
+      }
+    });
+    assert.equal(firstManual.status, 200);
+    assert.equal(secondManual.status, 200);
+    const id1 = (firstManual.json as { transaction: { id: string } }).transaction.id;
+    const id2 = (secondManual.json as { transaction: { id: string } }).transaction.id;
+    assert.notEqual(id1, id2);
+
+    const ack = await call(origin, '/ui/v1/acks', {
+      method: 'POST',
+      body: { month: '2024-10', bill_id: 'example-rent', kind: 'missing' }
+    });
+    assert.equal(ack.status, 200);
+
+    const after = await call(origin, '/ui/v1/months/2024-10/progress');
+    const afterProg = after.json as { decided: number; total: number };
+    assert.ok(afterProg.decided > afterConfirmProg.decided);
+    assert.ok(afterProg.total > beforeProg.total);
+
+    insertMonth(db, { ym: '2024-11', kind: 'transactional', state: 'closed', currentVersion: 1 });
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-closed',
+        bookedOn: '2024-11-02',
+        merchantRaw: 'Closed Example',
+        merchantKey: 'closed example',
+        batchId: 'batch-ui'
+      })
+    );
+    const closedWrite = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-closed',
+        expected_rev: 0,
+        verdict: { type: 'category', category: 'coffee' }
+      }
+    });
+    assert.equal(closedWrite.status, 409);
+    assert.equal(
+      (closedWrite.json as { error: { code: string } }).error.code,
+      'month_closed'
+    );
+    assert.equal(getDecision(db, 'tx-closed'), undefined);
+  });
+});
+
+test('the UI listener is still createFinancesServer on one port', () => {
+  const src = readFileSync(fileURLToPath(new URL('./server.js', import.meta.url)), 'utf8');
+  assert.match(src, /tryServeUi/);
+  assert.equal(typeof createFinancesServer, 'function');
+});
