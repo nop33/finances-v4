@@ -25,10 +25,11 @@ test('Docker image is multi-stage, packages app/, and compose publishes one port
   assert.doesNotMatch(compose, /REVIEW_TOKEN|SNAPSHOT_KEY|4322/);
   assert.match(compose, /AGENT_TOKEN/);
   assert.match(compose, /BIND_IP:-127\.0\.0\.1/);
-  assert.match(compose, /\.\/data:\/data/);
+  assert.match(compose, /\$\{DATA_DIR:-\.\/data\}:\/data/);
   assert.match(compose, /HOST:\s*"0\.0\.0\.0"/);
 
   assert.match(envExample, /AGENT_TOKEN=/);
   assert.match(envExample, /replace-with-a-long-random-token/);
+  assert.match(envExample, /DATA_DIR=/);
   assert.doesNotMatch(envExample, /REVIEW_TOKEN|SNAPSHOT_KEY|GOOGLE|AES/i);
 });

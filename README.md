@@ -62,6 +62,8 @@ Default bind is `127.0.0.1:4321`. Open `http://127.0.0.1:4321`.
 
 The image builds `app/` and runs `dist/http/serve.js` on one port. Mount `./data` for the SQLite file and nightly snapshots. Nothing personal is baked into the image.
 
+To keep that host folder on a network or persistent disk, set `DATA_DIR` in `.env` (for example `DATA_DIR=/dionysus/finances-v4`). Create it first with `mkdir -p`; the bind mount needs the directory to exist. The app creates `finances.sqlite` and `snapshots/` under the mount on first start.
+
 ```bash
 cp .env.example .env
 # Set AGENT_TOKEN (≥32 chars). BIND_IP defaults to 127.0.0.1.

@@ -28,4 +28,6 @@ jobs:
       - name: Compose config
         env:
           AGENT_TOKEN: tttttttttttttttttttttttttttttttt
-        run: docker compose config
+        run: |
+          docker compose config
+          DATA_DIR=/tmp/x docker compose config

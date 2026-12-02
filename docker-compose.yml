@@ -9,5 +9,5 @@ services:
       DB_PATH: /data/finances.sqlite
       AGENT_TOKEN: ${AGENT_TOKEN:?AGENT_TOKEN is required}
     volumes:
-      - ./data:/data
+      - ${DATA_DIR:-./data}:/data
     restart: unless-stopped
