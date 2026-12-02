@@ -1,5 +1,9 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { createReadStream, existsSync, unlinkSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import {
   buildLedger,
   categoryId,
@@ -26,8 +30,9 @@ import {
   undo,
   type Card
 } from '../services/review.js';
+import { exportAgentSnapshot } from '../snapshot/export.js';
 import {
-  MIGRATIONS,
+  SCHEMA_VERSION,
   getLatestMonthClose,
   getMonth,
   getRawTransaction,
@@ -35,6 +40,7 @@ import {
   listMonths,
   listRawTransactions,
   putMirrorAck,
+  putSnapshotAck,
   runInTransaction,
   type Db,
   type RawTransaction
@@ -49,6 +55,7 @@ import {
   parseManualEntryBody,
   parseMirrorAckBody,
   parseReopenBody,
+  parseSnapshotAckBody,
   parseUiDecision,
   parseUndoBody,
   type ParsedDecision,
@@ -56,7 +63,7 @@ import {
 } from './schemas.js';
 
 export const APP_VERSION = '0.1.0';
-export const SCHEMA_VERSION = MIGRATIONS.reduce((max, row) => Math.max(max, row.id), 0);
+export { SCHEMA_VERSION };
 export const MIN_AGENT_TOKEN_LENGTH = 32;
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
 
@@ -66,6 +73,7 @@ export type HttpServerOpts = {
   host: string;
   port: number;
   fx: FxPort;
+  snapshotDir?: string;
 };
 
 export function requireAgentToken(token: string | undefined): string {
@@ -587,6 +595,38 @@ const ROUTES: Route[] = [
         status: result.noop ? 'noop' : 'acked',
         version: result.ack.version,
         hash: result.ack.hash
+      });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/agent\/v1\/snapshot$/,
+    async handle({ res, opts }) {
+      const dir = opts.snapshotDir ?? join(tmpdir(), 'finances-snapshots');
+      const snap = await exportAgentSnapshot(opts.db, dir);
+      res.writeHead(200, {
+        'content-type': 'application/vnd.sqlite3',
+        'content-length': snap.size,
+        'x-snapshot-sha256': snap.sha256,
+        'content-disposition': 'attachment; filename="finances.sqlite"'
+      });
+      try {
+        await pipeline(createReadStream(snap.path), res);
+      } finally {
+        if (existsSync(snap.path)) unlinkSync(snap.path);
+      }
+    }
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/agent\/v1\/snapshot\/ack$/,
+    async handle({ req, res, opts }) {
+      const body = parseSnapshotAckBody(await readJson(req));
+      const result = putSnapshotAck(opts.db, body.sha256, body.driveRef);
+      sendJson(res, 200, {
+        status: result.noop ? 'noop' : 'acked',
+        sha256: result.ack.sha256,
+        drive_ref: result.ack.driveRef
       });
     }
   },

@@ -27,3 +27,9 @@ jobs:
         run: npm ci && npm test && npm run lint:domain
       - name: Leak scan
         run: node --test scripts/leak-scan.test.mjs && node scripts/leak-scan.mjs
+      - name: Docker image
+        run: docker build -t finances-v4:ci .
+      - name: Compose config
+        env:
+          AGENT_TOKEN: tttttttttttttttttttttttttttttttt
+        run: docker compose config

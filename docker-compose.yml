@@ -1,17 +1,13 @@
 services:
-  review:
+  finances:
     build: .
-    # Publish only on BIND_IP (the server's Tailscale IP). Do not set BIND_IP=0.0.0.0.
     ports:
-      - "${BIND_IP:?Set BIND_IP to your Tailscale IP, not 0.0.0.0}:${PORT:-4321}:4321"
-    env_file: .env
+      - "${BIND_IP:-127.0.0.1}:${PORT:-4321}:4321"
     environment:
       HOST: "0.0.0.0"
       PORT: "4321"
       DB_PATH: /data/finances.sqlite
-      CATEGORY_CONFIG: /data/expences-columns.json
-      FIXED_BILLS_CONFIG: /data/fixed-bills.json
-      REVIEW_TOKEN: ${REVIEW_TOKEN:?REVIEW_TOKEN is required}
+      AGENT_TOKEN: ${AGENT_TOKEN:?AGENT_TOKEN is required}
     volumes:
       - ./data:/data
     restart: unless-stopped

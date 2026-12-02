@@ -250,6 +250,16 @@ export function parseMirrorAckBody(value: unknown): { version: number; hash: str
   return { version: requiredInt(obj, 'version', 'body'), hash: hash.toLowerCase() };
 }
 
+export function parseSnapshotAckBody(value: unknown): { sha256: string; driveRef: string } {
+  const obj = asObject(value, 'body');
+  rejectUnknown(obj, ['sha256', 'drive_ref'], 'body');
+  const sha256 = requiredString(obj, 'sha256', 'body');
+  if (!SHA256.test(sha256)) fail('body.sha256 must be 64 hex characters');
+  const driveRef = requiredString(obj, 'drive_ref', 'body');
+  if (driveRef.length === 0) fail('body.drive_ref is empty');
+  return { sha256: sha256.toLowerCase(), driveRef };
+}
+
 export function parseAckBody(value: unknown): { month: string; billId: string; kind: 'missing' | 'fixed_changed' } {
   const obj = asObject(value, 'body');
   rejectUnknown(obj, ['month', 'bill_id', 'kind'], 'body');

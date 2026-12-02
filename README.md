@@ -126,18 +126,29 @@ node dist/cli.js summary --month 2024-10
 
 ### Self-host with Docker (home server)
 
-The image does not include a database or category file. Mount `./data` from the host.
+The image runs the rebuilt app HTTP server (`app/http/serve.ts`) on one port. Mount `./data` for the SQLite file and nightly snapshots. Nothing personal is baked into the image.
 
 ```bash
 git pull
 cp .env.example .env
-# Set REVIEW_TOKEN (≥24 chars) and BIND_IP to this machine's Tailscale IP. Do not use 0.0.0.0.
+# Set AGENT_TOKEN (≥32 chars). BIND_IP defaults to 127.0.0.1.
 mkdir -p data
-# Put finances.sqlite and expences-columns.json in ./data
 docker compose up -d
 ```
 
-Open `http://<tailscale-ip>:4321` on the phone, sign in with `REVIEW_TOKEN`, then review. Use **Whole month** (or `/review?all=1`) to confirm every row in a month.
+Open `http://<bind-ip>:4321` for the phone UI. `/` and `/ui/*` have no login. Agent routes under `/agent/v1/*` require `Authorization: Bearer $AGENT_TOKEN`.
+
+Nightly snapshots are plain SQLite copies at `data/snapshots/finances-YYYYMMDD.sqlite` (same-day overwrite; newest 14 dated files kept). `GET /agent/v1/snapshot` streams a consistent copy with `X-Snapshot-Sha256`. After uploading that file elsewhere, `PUT /agent/v1/snapshot/ack` with `{ "sha256", "drive_ref" }` (same sha is a no-op). The server does not hold Google credentials.
+
+Restore only when the container is stopped:
+
+```bash
+docker compose stop
+docker compose run --rm finances node dist/snapshot/cli.js restore \
+  --from /data/snapshots/finances-20241015.sqlite \
+  --to /data/finances.sqlite
+docker compose up -d
+```
 
 ## Schema
 
@@ -235,7 +246,11 @@ Set environment variables to override defaults:
 - `REVOLUT_FEE_CATEGORY`: Category for Revolut `Fee` rows (optional, e.g. `Banking/Fees`)
 - `SBB_TICKET_CATEGORY`: Category for `sbb` rows with no merchant memory (default: `Movement/SBB tickets`)
 - `OWN_ACCOUNTS_CONFIG`: JSON list of own-account names (default: `./.own-accounts.json`). A Revolut `Transfer` is an own-account transfer only when the counterparty matches a name (after stripping a leading `To`/`From`). Outgoing transfers to anyone else stay as expenses for review. Incoming person transfers stay `transfer` (auto-excluded).
-- `REVIEW_TOKEN`: Required for `serve`, at least 24 characters. Shared secret entered in the login form. A random session id is stored in the cookie, not the token. API routes return 401 without a session.
+- `REVIEW_TOKEN`: Required for the legacy `src/` `serve` command, at least 24 characters.
+- `AGENT_TOKEN`: Required for `app/http/serve.ts` and the Docker image, at least 32 characters. Used only on `/agent/v1/*`.
+- `HOST`: Bind address for the app HTTP server (default `127.0.0.1`; the image sets `0.0.0.0`).
+- `BIND_IP`: Host address compose publishes on (default `127.0.0.1`).
+- `SNAPSHOT_DIR`: Nightly and agent snapshot directory (default `<dir of DB_PATH>/snapshots`).
 
 ## Fixed bills
 

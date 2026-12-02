@@ -230,5 +230,26 @@ CREATE TABLE IF NOT EXISTS mirror_ack (
   acked_at TEXT NOT NULL
 );
 `
+  },
+  {
+    id: 8,
+    name: '0008_snapshot',
+    sql: `
+CREATE TABLE IF NOT EXISTS snapshot_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('nightly', 'agent')),
+  path TEXT
+);
+
+CREATE TABLE IF NOT EXISTS snapshot_ack (
+  sha256 TEXT PRIMARY KEY,
+  drive_ref TEXT NOT NULL,
+  acked_at TEXT NOT NULL
+);
+`
   }
 ];
+
+export const SCHEMA_VERSION = MIGRATIONS.reduce((max, row) => Math.max(max, row.id), 0);
