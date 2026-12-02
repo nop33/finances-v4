@@ -4,6 +4,7 @@ import { openStore, type Db } from '../store/connection.js';
 import {
   getDecision,
   getFxRate,
+  getImportBatch,
   getRawTransaction,
   listFxMissing,
   listImportBatchDates,
@@ -15,6 +16,8 @@ import {
 import { assignIds, assignTxId } from './ids.js';
 import { parseExport } from '../parsers/index.js';
 import { addManualEntry, fillMissingFx, ingestFile, ingestFiles, type FxPort, type IngestFile } from './service.js';
+
+process.env.HISTORY_START = '2000-01';
 
 const FAILING_FX: FxPort = { async getRate() { return null; } };
 const EUR_95: FxPort = {
@@ -648,4 +651,133 @@ test('ingest into an aggregate month is month_is_aggregate and writes nothing', 
   } finally {
     db.close();
   }
+});
+
+function splitwiseRows(rows: Array<[string, string, string]>): string {
+  const header = 'Date,Description,Category,Cost,Currency,Alex Example,Friend Example';
+  const body = rows.map(([date, desc, me]) => `${date},${desc},Food,10.00,CHF,${me},-${me}`);
+  return [header, ...body].join('\n');
+}
+
+async function withHistoryStart<T>(ym: string, fn: () => Promise<T>): Promise<T> {
+  const prev = process.env.HISTORY_START;
+  process.env.HISTORY_START = ym;
+  try {
+    return await fn();
+  } finally {
+    process.env.HISTORY_START = prev;
+  }
+}
+
+test('ingest skips rows before HISTORY_START and counts them', async () => {
+  await withHistoryStart('2026-10', async () => {
+    const db = openStore();
+    try {
+      const f = file(
+        'neon-mixed.csv',
+        neon([
+          ['2019-06-15', '-12.34', 'Cafe Example'],
+          ['2026-09-30', '-8.00', 'Shop Example'],
+          ['2026-10-01', '-4.00', 'Book Example']
+        ])
+      );
+      const result = await ingestFile(db, f, FAILING_FX);
+      assert.equal(result.status, 'accepted');
+      if (result.status !== 'accepted') throw new Error('expected accepted');
+      assert.equal(result.skipped_before_history, 2);
+      assert.equal(result.new, 1);
+      const rows = listRawTransactions(db);
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0]?.merchantRaw, 'Book Example');
+      assert.equal(rows[0]?.bookedOn, '2026-10-01');
+      const batch = getImportBatch(db, result.batchId);
+      assert.ok(batch?.parseReport);
+      const report = JSON.parse(batch.parseReport) as { skipped_before_history: number; new: number };
+      assert.equal(report.skipped_before_history, 2);
+      assert.equal(report.new, 1);
+      assert.equal(listImportBatchDates(db, result.batchId).includes('2019-06-15'), false);
+      assert.deepEqual(listImportBatchDates(db, result.batchId), ['2026-10-01']);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+test('Splitwise all-time CSV skips rows before HISTORY_START at ingest, not in the parser', async () => {
+  await withHistoryStart('2026-10', async () => {
+    const db = openStore();
+    try {
+      const csv = splitwiseRows([
+        ['2019-06-04', 'Dinner Example', '5.00'],
+        ['2026-10-12', 'Lunch Example', '8.00']
+      ]);
+      const result = await ingestFile(
+        db,
+        { name: 'splitwise-synthetic.csv', bytes: Buffer.from(csv), me: 'Alex Example' },
+        FAILING_FX
+      );
+      assert.equal(result.status, 'accepted');
+      if (result.status !== 'accepted') throw new Error('expected accepted');
+      assert.equal(result.skipped_before_history, 1);
+      assert.equal(result.new, 1);
+      const rows = listRawTransactions(db);
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0]?.source, 'splitwise');
+      assert.equal(rows[0]?.merchantRaw, 'Lunch Example');
+    } finally {
+      db.close();
+    }
+  });
+});
+
+test('manual entries before HISTORY_START are still written', async () => {
+  await withHistoryStart('2026-10', async () => {
+    const db = openStore();
+    try {
+      const tx = await addManualEntry(
+        db,
+        {
+          source: 'twint',
+          account: 'twint',
+          bookedOn: '2019-06-15',
+          merchantRaw: 'Cafe Example',
+          amount: 650
+        },
+        FAILING_FX
+      );
+      assert.equal(tx.bookedOn, '2019-06-15');
+      assert.equal(tx.enteredBy, 'manual');
+      assert.equal(countRaw(db), 1);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+test('HISTORY_START skip happens before the aggregate-month check', async () => {
+  await withHistoryStart('2026-10', async () => {
+    const db = openStore();
+    try {
+      seedCategory(db);
+      saveAggregateMonth(db, { ym: '2019-06', category: 'coffee', amount: 5000 });
+      const result = await ingestFile(
+        db,
+        file(
+          'neon-old.csv',
+          neon([
+            ['2019-06-15', '-4.00', 'Cafe Example'],
+            ['2026-10-02', '-8.00', 'Shop Example']
+          ])
+        ),
+        FAILING_FX
+      );
+      assert.equal(result.status, 'accepted');
+      if (result.status !== 'accepted') throw new Error('expected accepted');
+      assert.equal(result.skipped_before_history, 1);
+      assert.equal(result.new, 1);
+      assert.equal(listRawTransactions(db)[0]?.merchantRaw, 'Shop Example');
+    } finally {
+      db.close();
+    }
+  });
 });

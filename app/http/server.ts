@@ -321,7 +321,8 @@ function ingestResultJson(result: IngestFileResult): unknown {
     unchanged: result.unchanged,
     updated: result.updated,
     rejected_closed_month: result.rejected_closed_month,
-    disappeared: result.disappeared
+    disappeared: result.disappeared,
+    skipped_before_history: result.skipped_before_history
   };
 }
 

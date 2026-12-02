@@ -10,7 +10,8 @@
     "rehearse": "npm run rehearse --prefix app",
     "scan:leaks": "node scripts/leak-scan.mjs",
     "start": "npm start --prefix app",
-    "restore": "npm run restore --prefix app --"
+    "restore": "npm run restore --prefix app --",
+    "prune": "npm run prune --prefix app --"
   },
   "keywords": ["finance", "expenses", "tracking"],
   "author": "Ilias Trichopoulos <hlias.nop@gmail.com>",

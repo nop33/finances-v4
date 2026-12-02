@@ -20,6 +20,7 @@ import {
 } from '../store/index.js';
 import type { FxRate, ImportBatch, RawTransaction } from '../store/types.js';
 import { applyRateWrites, convertOriginal, resolveRate, withChf, type FxPort } from './fx.js';
+import { isBeforeHistoryStart } from './history.js';
 import { MERCHANT_KEY_VERSION, assignIds, assignTxId, merchantKeyOf, repairRow } from './ids.js';
 import { reconcilePending } from './reconcile.js';
 
@@ -46,6 +47,7 @@ export type IngestFileResult =
       updated: number;
       rejected_closed_month: number;
       disappeared: number;
+      skipped_before_history: number;
     };
 
 export type ManualEntry = {
@@ -213,7 +215,9 @@ export async function ingestFile(db: Db, file: IngestFile, fx: FxPort): Promise<
     return { fileName: file.name, status: 'rejected', error: { row: 1, message } };
   }
 
-  const assigned = await assignIds(parsed);
+  const skipped_before_history = parsed.filter((row) => isBeforeHistoryStart(row.date)).length;
+  const kept = parsed.filter((row) => !isBeforeHistoryStart(row.date));
+  const assigned = await assignIds(kept);
   const presentIds = new Set(assigned.map((item) => item.id));
   const memo = new Map<string, FxRate | null>();
   const pendingRates: FxRate[] = [];
@@ -236,10 +240,17 @@ export async function ingestFile(db: Db, file: IngestFile, fx: FxPort): Promise<
     });
   }
 
-  const dates = [...new Set(parsed.map((row) => row.date))].sort();
+  const dates = [...new Set(kept.map((row) => row.date))].sort();
   const months = [...new Set(dates.map((date) => monthOf(date)))].sort();
   for (const ym of months) assertMonthNotAggregate(db, ym);
-  const stats = { new: 0, unchanged: 0, updated: 0, rejected_closed_month: 0, disappeared: 0 };
+  const stats = {
+    new: 0,
+    unchanged: 0,
+    updated: 0,
+    rejected_closed_month: 0,
+    disappeared: 0,
+    skipped_before_history
+  };
 
   runInTransaction(db, () => {
     if (getImportBatchBySha256(db, digest)) return;
