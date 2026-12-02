@@ -598,3 +598,53 @@ test('mapError keeps the JSON envelope shape for schema failures', () => {
   assert.equal(mapped.body.error.code, 'invalid_body');
   assert.deepEqual(mapped.body.error.details, { issues: ['body.extra is not allowed'] });
 });
+
+test('GET /agent/v1/months/:ym/queue requires a token and lists cards', async () => {
+  await withServer(async ({ origin, token, db }) => {
+    seedCloseable(db);
+    const missing = await call(origin, '/agent/v1/months/2024-10/queue');
+    assert.equal(missing.status, 401);
+    const ok = await call(origin, '/agent/v1/months/2024-10/queue', { token });
+    assert.equal(ok.status, 200);
+    const cards = (ok.json as { cards: Array<{ kind: string; tx?: { id: string } }> }).cards;
+    assert.equal(cards[0]?.kind, 'tx');
+    assert.equal(cards[0]?.tx?.id, 'tx-cafe');
+  });
+});
+
+test('ingest Splitwise needs me and is duplicate_batch on the same bytes', async () => {
+  await withServer(async ({ origin, token, db }) => {
+    const text =
+      'Date,Description,Category,Cost,Currency,Alex Example,Friend Example\n' +
+      '2024-10-15,Dinner Example,Food,40.00,CHF,-20.00,20.00';
+    const digest = sha256(text);
+    const body = {
+      files: [
+        { name: 'splitwise-synthetic.csv', content_text: text, sha256: digest, me: 'Alex Example' }
+      ]
+    };
+    const missingMe = await call(origin, '/agent/v1/ingest', {
+      method: 'POST',
+      token,
+      body: {
+        files: [{ name: 'splitwise-synthetic.csv', content_text: text, sha256: digest }]
+      }
+    });
+    assert.equal(missingMe.status, 200);
+    assert.equal(
+      (missingMe.json as { files: Array<{ status: string }> }).files[0]?.status,
+      'rejected'
+    );
+
+    const first = await call(origin, '/agent/v1/ingest', { method: 'POST', token, body });
+    assert.equal(first.status, 200);
+    assert.equal((first.json as { files: Array<{ status: string }> }).files[0]?.status, 'accepted');
+    assert.equal(listRawTransactions(db)[0]?.source, 'splitwise');
+    const second = await call(origin, '/agent/v1/ingest', { method: 'POST', token, body });
+    assert.equal(
+      (second.json as { files: Array<{ status: string }> }).files[0]?.status,
+      'duplicate_batch'
+    );
+    assert.equal(listRawTransactions(db).length, 1);
+  });
+});
