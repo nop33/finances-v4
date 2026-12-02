@@ -15,7 +15,7 @@ export {
   listRawTransactions,
   updateRawTransaction
 } from './repos/raw.js';
-export { deleteDecision, getDecision, saveDecision } from './repos/decision.js';
+export { deleteDecision, getDecision, listDecisions, saveDecision } from './repos/decision.js';
 export { listMerchantMemory, listRememberedDecisions } from './repos/memory.js';
 export {
   deleteCategorisationRule,
@@ -28,7 +28,14 @@ export {
   toExcludeRules
 } from './repos/rule.js';
 export { getFxRate, saveFxRate } from './repos/fx.js';
-export { getMonth } from './repos/month.js';
+export { getMonth, insertMonth, listMonths } from './repos/month.js';
+export { listAggregateMonths, saveAggregateMonth, type AggregateMonthRow } from './repos/aggregate.js';
+export {
+  listCategories,
+  sheetColumnMap,
+  toDomainCategories,
+  type StoredCategory
+} from './repos/category.js';
 export {
   listAcks,
   listBillsAsOf,
@@ -49,6 +56,7 @@ export {
   type FxRate,
   type ImportBatch,
   type Month,
+  type MonthKind,
   type RawTransaction,
   type Verdict
 } from './types.js';

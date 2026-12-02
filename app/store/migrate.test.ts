@@ -20,7 +20,8 @@ const TABLES = [
   'exclude_rule',
   'categorisation_rule',
   'fixed_bill',
-  'fixed_ack'
+  'fixed_ack',
+  'aggregate_month'
 ];
 
 function tableNames(db: ReturnType<typeof openStore>): string[] {

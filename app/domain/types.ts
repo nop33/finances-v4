@@ -1,9 +1,34 @@
-import type { Cents } from './money.js';
+import type { IsoDate } from './dates.js';
 import type { CategoryId, MerchantKey, TxId } from './ids.js';
+import type { Cents } from './money.js';
 
 export type ExcludeReason = 'transfer' | 'card-payment' | 'top-up' | 'other';
 export type DecidedBy = 'ui' | 'agent';
 export type FxStatus = 'ok' | 'fx_missing';
+export type Tier = 'need' | 'want' | 'gifting' | 'savings';
+
+export type Category = {
+  id: CategoryId;
+  group: string;
+  leaf: string;
+  tier: Tier;
+  active: boolean;
+};
+
+export type RawTransaction = {
+  id: TxId;
+  source: string;
+  account: string;
+  bookedOn: IsoDate;
+  merchantRaw: string;
+  merchantKey: MerchantKey;
+  merchantKeyVersion: number;
+  description?: string;
+  original: { amount: Cents; currency: string };
+  chf: { amount: Cents; fx: { rate: number; asOf: string } | null; status: FxStatus };
+  kindHint?: string;
+  pending: boolean;
+};
 
 export type Verdict =
   | { type: 'category'; category: CategoryId }
