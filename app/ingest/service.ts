@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { cents, isoDate, yearMonth } from '../domain/index.js';
 import { ParseError, detectFormat, parseExport } from '../parsers/index.js';
-import { stripBom } from '../parsers/text.js';
+import { collapseMerchantWhitespace, stripBom } from '../parsers/text.js';
 import type { ParsedRow } from '../parsers/types.js';
 import type { Db } from '../store/connection.js';
 import { runInTransaction } from '../store/connection.js';
@@ -318,7 +318,7 @@ export async function fillMissingFx(
 export async function addManualEntry(db: Db, input: ManualEntry, fx: FxPort): Promise<RawTransaction> {
   const bookedOn = isoDate(input.bookedOn);
   const amount = cents(input.amount);
-  const merchantRaw = input.merchantRaw.trim();
+  const merchantRaw = collapseMerchantWhitespace(input.merchantRaw);
   const currency = (input.currency ?? 'CHF').toUpperCase();
   const source = input.source ?? 'manual';
   const account = input.account ?? '';

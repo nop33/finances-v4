@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ParseError } from './error.js';
 import { parseCurrency, parseIsoDate } from './money.js';
+import { collapseMerchantWhitespace } from './text.js';
 import { DraftRow, ParsedRow, Source } from './types.js';
 
 const SOURCES = new Set<Source>(['cembra', 'swisscard', 'neon', 'revolut', 'sbb', 'splitwise']);
@@ -31,7 +32,7 @@ export function toParsedRows(drafts: DraftRow[], expectedSource?: Source): Parse
     }
     const date = parseIsoDate(draft.date);
     if (!date) throw new ParseError(draft.row, `invalid date ${draft.date}`);
-    const merchantRaw = draft.merchantRaw.trim();
+    const merchantRaw = collapseMerchantWhitespace(draft.merchantRaw);
     if (!merchantRaw) throw new ParseError(draft.row, 'empty merchant');
     if (!Number.isInteger(draft.originalAmountCents)) {
       throw new ParseError(draft.row, 'amount is not integer cents');

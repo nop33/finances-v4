@@ -4,6 +4,9 @@ import Database from 'better-sqlite3';
 import { OLD_SCHEMA_SQL } from './old-db.js';
 
 export const SYNTHETIC_MONTH = '2024-10';
+export const SYNTHETIC_LATER_MONTH = '2024-11';
+export const SYNTHETIC_INSURANCE_OLD_CHF = 8;
+export const SYNTHETIC_INSURANCE_CONFIG_CHF = 10;
 
 export const SYNTHETIC_MERCHANTS = [
   'Cafe Example',
@@ -64,7 +67,7 @@ export const SYNTHETIC_FIXED_BILLS = {
       id: 'example-insurance',
       label: 'Example Insurance',
       category: 'Protection/Coverage',
-      monthlyAmount: 10,
+      monthlyAmount: SYNTHETIC_INSURANCE_CONFIG_CHF,
       renewalMonth: 3,
       periodMonths: 12,
       merchantPatterns: ['Example Insurer']
@@ -95,18 +98,21 @@ export type SyntheticFixture = {
   newDb: string;
   categories: string;
   neonCsv: string;
+  neonFlatCsv: string;
+  splitwiseCsv: string;
   excludeRules: string;
   ownAccounts: string;
   fixedBills: string;
   month: string;
+  laterMonth: string;
   merchants: readonly string[];
 };
 
-function neonCsv(): string {
+function neonCsv(cafeMerchant: string): string {
   const header =
     '"Date";"Amount";"Original amount";"Original currency";"Exchange rate";"Description";"Subject";"Category"';
   const rows = [
-    ['2024-10-15', '-12.34', 'Cafe Example'],
+    ['2024-10-15', '-12.34', cafeMerchant],
     ['2024-10-16', '-20.00', 'Shop Example'],
     ['2024-10-17', '-50.00', 'Example Wallet'],
     ['2024-10-01', '-1000.00', 'Example Landlord'],
@@ -117,6 +123,14 @@ function neonCsv(): string {
     ([date, amount, merchant]) => `${date};${amount};${amount};CHF;1.00;${merchant};item;Food`
   );
   return [header, ...body].join('\n');
+}
+
+function splitwiseNewlineCsv(): string {
+  return [
+    'Date,Description,Category,Cost,Currency,Alex Example,Friend Example',
+    '2024-10-15,"Cafe',
+    'Example",Food,10.00,CHF,5.00,-5.00'
+  ].join('\n');
 }
 
 function insertTx(
@@ -164,12 +178,16 @@ export function buildSyntheticLegacy(dir: string): SyntheticFixture {
   const newDb = join(dir, 'new.sqlite');
   const categories = join(dir, 'synthetic-legacy-categories.json');
   const neonPath = join(dir, 'neon-synthetic.csv');
+  const neonFlatPath = join(dir, 'neon-synthetic-flat.csv');
+  const splitwisePath = join(dir, 'splitwise-synthetic.csv');
   const excludeRules = join(dir, 'synthetic-exclude-rules.json');
   const ownAccounts = join(dir, 'synthetic-own-accounts.json');
   const fixedBills = join(dir, 'synthetic-fixed-bills.json');
 
   writeFileSync(categories, `${JSON.stringify(SYNTHETIC_CATEGORY_CONFIG, null, 2)}\n`);
-  writeFileSync(neonPath, `${neonCsv()}\n`);
+  writeFileSync(neonPath, `${neonCsv('"Cafe\nExample"')}\n`);
+  writeFileSync(neonFlatPath, `${neonCsv('Cafe Example')}\n`);
+  writeFileSync(splitwisePath, `${splitwiseNewlineCsv()}\n`);
   writeFileSync(excludeRules, `${JSON.stringify(SYNTHETIC_EXCLUDE_RULES, null, 2)}\n`);
   writeFileSync(ownAccounts, `${JSON.stringify(SYNTHETIC_OWN_ACCOUNTS, null, 2)}\n`);
   writeFileSync(fixedBills, `${JSON.stringify(SYNTHETIC_FIXED_BILLS, null, 2)}\n`);
@@ -259,7 +277,7 @@ export function buildSyntheticLegacy(dir: string): SyntheticFixture {
     date: '2024-10-15',
     source: 'fixed',
     merchant: 'Example Insurance',
-    amount: 10,
+    amount: SYNTHETIC_INSURANCE_OLD_CHF,
     category: 'Protection/Coverage',
     reviewed: 1,
     fileRowIndex: 0
@@ -312,10 +330,13 @@ export function buildSyntheticLegacy(dir: string): SyntheticFixture {
     newDb,
     categories,
     neonCsv: neonPath,
+    neonFlatCsv: neonFlatPath,
+    splitwiseCsv: splitwisePath,
     excludeRules,
     ownAccounts,
     fixedBills,
     month: SYNTHETIC_MONTH,
+    laterMonth: SYNTHETIC_LATER_MONTH,
     merchants: SYNTHETIC_MERCHANTS
   };
 }

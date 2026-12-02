@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { repairMojibake, stripBom } from './text.js';
+import { collapseMerchantWhitespace, repairMojibake, stripBom } from './text.js';
 
 test('stripBom removes a leading UTF-8 BOM', () => {
   assert.equal(stripBom('\uFEFFDate,Amount'), 'Date,Amount');
+});
+
+test('collapseMerchantWhitespace folds newlines, tabs, and repeated spaces', () => {
+  assert.equal(collapseMerchantWhitespace('Cafe\nExample'), 'Cafe Example');
+  assert.equal(collapseMerchantWhitespace('Cafe\tExample'), 'Cafe Example');
+  assert.equal(collapseMerchantWhitespace('Cafe  Example'), 'Cafe Example');
+  assert.equal(collapseMerchantWhitespace('  Cafe Example  '), 'Cafe Example');
+  assert.equal(collapseMerchantWhitespace('Cafe Example'), 'Cafe Example');
 });
 
 test('repairMojibake restores latin1-misread UTF-8', () => {

@@ -94,3 +94,57 @@ export function nextYearMonth(ym: string): string {
   if (month === 12) return `${year + 1}-01`;
   return `${year}-${String(month + 1).padStart(2, '0')}`;
 }
+
+export type OldFixedAmountRow = { month: string; amount: number };
+
+export type BillAmountVersion = {
+  effectiveFrom: string;
+  amount: number;
+  ended: boolean;
+};
+
+export function distinctAmountStarts(
+  rows: readonly OldFixedAmountRow[]
+): OldFixedAmountRow[] {
+  const byMonth = new Map<string, number>();
+  for (const row of rows) byMonth.set(row.month, row.amount);
+  const starts: OldFixedAmountRow[] = [];
+  for (const month of [...byMonth.keys()].sort()) {
+    const amount = byMonth.get(month)!;
+    const last = starts.at(-1);
+    if (!last || last.amount !== amount) starts.push({ month, amount });
+  }
+  return starts;
+}
+
+export function configBillSchedule(opts: {
+  configAmount: number;
+  configFrom: string;
+  activeUntil?: string;
+  oldRows: readonly OldFixedAmountRow[];
+}): BillAmountVersion[] {
+  const starts = distinctAmountStarts(opts.oldRows);
+  const out: BillAmountVersion[] = [];
+  if (starts.length === 0) {
+    out.push({ effectiveFrom: opts.configFrom, amount: opts.configAmount, ended: false });
+  } else {
+    for (const step of starts) {
+      out.push({ effectiveFrom: step.month, amount: step.amount, ended: false });
+    }
+    const lastStart = starts.at(-1)!;
+    if (lastStart.amount !== opts.configAmount) {
+      const lastOldMonth = [...opts.oldRows.map((row) => row.month)].sort().at(-1)!;
+      const afterOld = nextYearMonth(lastOldMonth);
+      const from = opts.configFrom > lastOldMonth ? opts.configFrom : afterOld;
+      out.push({ effectiveFrom: from, amount: opts.configAmount, ended: false });
+    }
+  }
+  if (opts.activeUntil) {
+    out.push({
+      effectiveFrom: nextYearMonth(opts.activeUntil),
+      amount: opts.configAmount,
+      ended: true
+    });
+  }
+  return out;
+}

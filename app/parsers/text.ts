@@ -32,6 +32,10 @@ export function stripBom(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
+export function collapseMerchantWhitespace(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
 function bytesFromMisdecoded(text: string): Buffer | null {
   const bytes: number[] = [];
   for (const ch of text) {
