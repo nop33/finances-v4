@@ -218,5 +218,17 @@ CREATE TABLE IF NOT EXISTS month_close (
   PRIMARY KEY (ym, version)
 );
 `
+  },
+  {
+    id: 7,
+    name: '0007_mirror_ack',
+    sql: `
+CREATE TABLE IF NOT EXISTS mirror_ack (
+  ym TEXT PRIMARY KEY REFERENCES month(ym),
+  version INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  acked_at TEXT NOT NULL
+);
+`
   }
 ];

@@ -22,7 +22,8 @@ const TABLES = [
   'fixed_bill',
   'fixed_ack',
   'aggregate_month',
-  'month_close'
+  'month_close',
+  'mirror_ack'
 ];
 
 function tableNames(db: ReturnType<typeof openStore>): string[] {

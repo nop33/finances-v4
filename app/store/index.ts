@@ -41,6 +41,7 @@ export {
   reopenLatestMonthClose,
   setMonthState
 } from './repos/month.js';
+export { getMirrorAck, putMirrorAck, type MirrorAck } from './repos/mirror.js';
 export { listAggregateMonths, saveAggregateMonth, type AggregateMonthRow } from './repos/aggregate.js';
 export {
   listCategories,

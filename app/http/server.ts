@@ -1,0 +1,725 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import {
+  buildLedger,
+  categoryId,
+  cents,
+  ledgerHash,
+  yearMonth,
+  type Decision,
+  type LedgerLine,
+  type Reason,
+  type Suggestion,
+  type SuggestionVerdict,
+  type Verdict
+} from '../domain/index.js';
+import { ingestFiles, type FxPort, type IngestFileResult } from '../ingest/index.js';
+import { close, preflight, reopen } from '../services/close.js';
+import { expencesRowForMonth, resolveStoredMonth } from '../services/resolve.js';
+import {
+  ackBill,
+  addManual,
+  decide,
+  evenSplit,
+  progress,
+  queue,
+  undo,
+  type Card
+} from '../services/review.js';
+import {
+  MIGRATIONS,
+  getLatestMonthClose,
+  getMonth,
+  getRawTransaction,
+  listCategories,
+  listMonths,
+  listRawTransactions,
+  putMirrorAck,
+  runInTransaction,
+  type Db,
+  type RawTransaction
+} from '../store/index.js';
+import { HttpError, sendError } from './errors.js';
+import {
+  parseAckBody,
+  parseCloseBody,
+  parseDecisionBatch,
+  parseIngestBody,
+  parseManualEntryBody,
+  parseMirrorAckBody,
+  parseReopenBody,
+  parseUiDecision,
+  parseUndoBody,
+  type ParsedDecision,
+  type ParsedVerdict
+} from './schemas.js';
+
+export const APP_VERSION = '0.1.0';
+export const SCHEMA_VERSION = MIGRATIONS.reduce((max, row) => Math.max(max, row.id), 0);
+export const MIN_AGENT_TOKEN_LENGTH = 32;
+const MAX_BODY_BYTES = 20 * 1024 * 1024;
+
+export type HttpServerOpts = {
+  db: Db;
+  token: string;
+  host: string;
+  port: number;
+  fx: FxPort;
+};
+
+export function requireAgentToken(token: string | undefined): string {
+  if (!token || token.length < MIN_AGENT_TOKEN_LENGTH) {
+    throw new Error('AGENT_TOKEN is required and must be at least 32 characters');
+  }
+  return token;
+}
+
+function tokenEquals(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) {
+    timingSafeEqual(b, b);
+    return false;
+  }
+  return timingSafeEqual(a, b);
+}
+
+function bearerToken(req: IncomingMessage): string | undefined {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string') return undefined;
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  return match?.[1];
+}
+
+function authorize(req: IncomingMessage, expected: string): void {
+  const provided = bearerToken(req);
+  if (!provided || !tokenEquals(provided, expected)) {
+    throw new HttpError(401, 'unauthorized', 'unauthorized');
+  }
+}
+
+function sha256Hex(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(payload)
+  });
+  res.end(payload);
+}
+
+function sendCsv(res: ServerResponse, csv: string, ledgerHashValue: string): void {
+  const payload = csv.endsWith('\n') ? csv : `${csv}\n`;
+  res.writeHead(200, {
+    'content-type': 'text/csv; charset=utf-8',
+    'content-length': Buffer.byteLength(payload),
+    'ledger-hash': ledgerHashValue
+  });
+  res.end(payload);
+}
+
+function csvCell(value: string | number | boolean | null): string {
+  const text = value == null ? '' : String(value);
+  if (/[",\n\r]/.test(text)) return `"${text.replaceAll('"', '""')}"`;
+  return text;
+}
+
+function money(amount: number, currency: string): { amount_cents: number; currency: string } {
+  return { amount_cents: amount, currency };
+}
+
+function verdictJson(verdict: Verdict | SuggestionVerdict): unknown {
+  if (verdict.type === 'none') return { type: 'none' };
+  if (verdict.type === 'category') return { type: 'category', category: verdict.category };
+  if (verdict.type === 'exclude') return { type: 'exclude', reason: verdict.reason };
+  return {
+    type: 'split',
+    parts: verdict.parts.map((part) => ({
+      category: part.category,
+      ...money(part.amount, 'CHF')
+    }))
+  };
+}
+
+function reasonJson(reason: Reason): unknown {
+  switch (reason.t) {
+    case 'memory':
+      return 'exclude' in reason
+        ? {
+            t: 'memory',
+            merchant_key: reason.merchantKey,
+            uses: reason.uses,
+            exclude: reason.exclude
+          }
+        : {
+            t: 'memory',
+            merchant_key: reason.merchantKey,
+            uses: reason.uses,
+            category: reason.category
+          };
+    case 'rule':
+      return { t: 'rule', pattern: reason.pattern, category: reason.category };
+    case 'exclude_rule':
+      return { t: 'exclude_rule', label: reason.label };
+    case 'fixed_bill':
+      return { t: 'fixed_bill', bill_id: reason.billId, ...money(reason.expected, 'CHF') };
+    case 'splitwise_link':
+      return { t: 'splitwise_link', tx_id: reason.txId };
+    case 'none':
+      return { t: 'none' };
+  }
+}
+
+function suggestionJson(suggestion: Suggestion): unknown {
+  return {
+    verdict: verdictJson(suggestion.verdict),
+    confidence: suggestion.confidence,
+    reasons: suggestion.reasons.map(reasonJson),
+    flags: suggestion.flags
+  };
+}
+
+function txJson(tx: RawTransaction): unknown {
+  return {
+    id: tx.id,
+    source: tx.source,
+    account: tx.account,
+    booked_on: tx.bookedOn,
+    merchant_raw: tx.merchantRaw,
+    merchant_key: tx.merchantKey,
+    merchant_key_version: tx.merchantKeyVersion,
+    description: tx.description ?? null,
+    original: money(tx.original.amount, tx.original.currency),
+    chf: {
+      ...money(tx.chf.amount, 'CHF'),
+      fx: tx.chf.fx,
+      status: tx.chf.status
+    },
+    kind_hint: tx.kindHint ?? null,
+    pending: tx.pending,
+    entered_by: tx.enteredBy,
+    batch_id: tx.batchId
+  };
+}
+
+function decisionJson(decision: Decision): unknown {
+  return {
+    tx_id: decision.txId,
+    verdict: verdictJson(decision.verdict),
+    note: decision.note ?? null,
+    remember_merchant: decision.rememberMerchant,
+    decided_at: decision.decidedAt,
+    decided_by: decision.decidedBy,
+    rev: decision.rev
+  };
+}
+
+function cardJson(card: Card): unknown {
+  if (card.kind === 'fixed_flag') {
+    return {
+      kind: 'fixed_flag',
+      month: card.month,
+      bill_id: card.billId,
+      flag_kind: card.flagKind,
+      ack: card.ack
+        ? {
+            month: card.ack.month,
+            bill_id: card.ack.billId,
+            kind: card.ack.kind,
+            decided_at: card.ack.decidedAt ?? null
+          }
+        : null
+    };
+  }
+  return {
+    kind: 'tx',
+    tx: txJson(card.tx),
+    suggestion: suggestionJson(card.suggestion),
+    decision: card.decision ? decisionJson(card.decision) : null,
+    explanation: card.explanation
+  };
+}
+
+function ledgerLineJson(line: LedgerLine): unknown {
+  return {
+    line_id: line.lineId,
+    month: line.month,
+    date: line.date,
+    source: line.source,
+    merchant: line.merchant,
+    category: line.category,
+    ...money(line.amount, 'CHF'),
+    tx_id: line.txId,
+    reviewed: line.reviewed,
+    splitwise_adjustment: line.splitwiseAdjustment
+  };
+}
+
+function ledgerCsv(lines: readonly LedgerLine[]): string {
+  const header = [
+    'line_id',
+    'month',
+    'date',
+    'source',
+    'merchant',
+    'category',
+    'amount_cents',
+    'currency',
+    'tx_id',
+    'reviewed',
+    'splitwise_adjustment'
+  ].join(',');
+  const rows = lines.map((line) =>
+    [
+      csvCell(line.lineId),
+      csvCell(line.month),
+      csvCell(line.date),
+      csvCell(line.source),
+      csvCell(line.merchant),
+      csvCell(line.category),
+      csvCell(line.amount),
+      csvCell('CHF'),
+      csvCell(line.txId),
+      csvCell(line.reviewed),
+      csvCell(line.splitwiseAdjustment)
+    ].join(',')
+  );
+  return [header, ...rows].join('\n');
+}
+
+function ingestResultJson(result: IngestFileResult): unknown {
+  if (result.status === 'duplicate_batch') {
+    return { file_name: result.fileName, status: result.status, sha256: result.sha256 };
+  }
+  if (result.status === 'rejected') {
+    return {
+      file_name: result.fileName,
+      status: result.status,
+      error: result.error
+    };
+  }
+  return {
+    file_name: result.fileName,
+    status: result.status,
+    sha256: result.sha256,
+    batch_id: result.batchId,
+    new: result.new,
+    unchanged: result.unchanged,
+    updated: result.updated,
+    rejected_closed_month: result.rejected_closed_month,
+    disappeared: result.disappeared
+  };
+}
+
+function knownMonths(db: Db): string[] {
+  const found = new Set<string>();
+  for (const month of listMonths(db)) found.add(month.ym);
+  for (const tx of listRawTransactions(db)) found.add(tx.bookedOn.slice(0, 7));
+  return [...found].sort();
+}
+
+function toVerdict(db: Db, txIdValue: string, parsed: ParsedVerdict): Verdict {
+  if (parsed.type === 'category') {
+    return { type: 'category', category: categoryId(parsed.category) };
+  }
+  if (parsed.type === 'exclude') return parsed;
+  if ('even' in parsed) {
+    const tx = getRawTransaction(db, txIdValue);
+    if (!tx) throw new HttpError(404, 'not_found', `raw_transaction not found: ${txIdValue}`);
+    return evenSplit(tx.chf.amount, parsed.even.a, parsed.even.b);
+  }
+  return {
+    type: 'split',
+    parts: parsed.parts.map((part) => ({
+      category: categoryId(part.category),
+      amount: cents(part.amount)
+    }))
+  };
+}
+
+function decideOpts(item: ParsedDecision, by: 'ui' | 'agent') {
+  return {
+    by,
+    expectedRev: item.expectedRev,
+    ...(item.remember !== undefined ? { remember: item.remember } : {}),
+    ...(item.note !== undefined ? { note: item.note } : {})
+  };
+}
+
+function applyDecision(db: Db, item: ParsedDecision, by: 'ui' | 'agent'): Decision {
+  return decide(db, item.txId, toVerdict(db, item.txId, item.verdict), decideOpts(item, by));
+}
+
+function pathnameOf(req: IncomingMessage): { pathname: string; url: URL } {
+  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
+  return { pathname: url.pathname, url };
+}
+
+function isAgentPath(pathname: string): boolean {
+  return pathname === '/agent/v1' || pathname.startsWith('/agent/v1/');
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        req.destroy();
+        reject(new HttpError(413, 'payload_too_large', 'payload too large'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const text = await readBody(req);
+  if (text.trim() === '') return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpError(400, 'invalid_json', 'invalid json');
+  }
+}
+
+type Route = {
+  method: string;
+  pattern: RegExp;
+  handle: (ctx: {
+    req: IncomingMessage;
+    res: ServerResponse;
+    url: URL;
+    params: string[];
+    opts: HttpServerOpts;
+  }) => Promise<void>;
+};
+
+const YM = '(\\d{4}-\\d{2})';
+const TX = '([^/]+)';
+
+const ROUTES: Route[] = [
+  {
+    method: 'GET',
+    pattern: /^\/healthz$/,
+    async handle({ res }) {
+      sendJson(res, 200, { ok: true });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/agent\/v1\/status$/,
+    async handle({ res, url, opts }) {
+      const monthParam = url.searchParams.get('month');
+      if (!monthParam) throw new HttpError(400, 'invalid_request', 'month is required');
+      const ym = yearMonth(monthParam);
+      const month = getMonth(opts.db, ym);
+      const prog = progress(opts.db, ym);
+      const pf = preflight(opts.db, ym);
+      const latest = getLatestMonthClose(opts.db, ym);
+      sendJson(res, 200, {
+        app_version: APP_VERSION,
+        schema_version: SCHEMA_VERSION,
+        month: ym,
+        state: month?.state ?? 'open',
+        kind: month?.kind ?? null,
+        current_version: month?.currentVersion ?? 0,
+        counts: {
+          cards: prog.total,
+          decided: prog.decided,
+          undecided: prog.total - prog.decided,
+          blockers: pf.blockers.length
+        },
+        last_close:
+          month?.state === 'closed' && latest
+            ? { version: latest.version, ledger_hash: latest.ledgerHash }
+            : null
+      });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/agent\/v1\/ingest$/,
+    async handle({ req, res, opts }) {
+      const files = parseIngestBody(await readJson(req));
+      const prepared = files.map((file) => {
+        const computed = sha256Hex(file.bytes);
+        if (file.sha256.toLowerCase() !== computed) {
+          throw new HttpError(400, 'sha256_mismatch', 'sha256 mismatch', {
+            name: file.name,
+            provided: file.sha256.toLowerCase(),
+            computed
+          });
+        }
+        return { name: file.name, bytes: file.bytes };
+      });
+      const results = await ingestFiles(opts.db, prepared, opts.fx);
+      sendJson(res, 200, { files: results.map(ingestResultJson) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/agent\/v1\/manual-entries$/,
+    async handle({ req, res, opts }) {
+      const input = parseManualEntryBody(await readJson(req));
+      const tx = await addManual(opts.db, input, opts.fx);
+      sendJson(res, 200, { transaction: txJson(tx) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/agent\/v1\/decisions$/,
+    async handle({ req, res, opts }) {
+      const items = parseDecisionBatch(await readJson(req));
+      const decisions = runInTransaction(opts.db, () =>
+        items.map((item) => applyDecision(opts.db, item, 'agent'))
+      );
+      sendJson(res, 200, { decisions: decisions.map(decisionJson) });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^/agent/v1/months/${YM}/preflight$`),
+    async handle({ res, params, opts }) {
+      const ym = yearMonth(params[0]!);
+      const pf = preflight(opts.db, ym);
+      sendJson(res, 200, {
+        blockers: pf.blockers.map((blocker) => {
+          if (blocker.kind === 'no_coverage') {
+            return { kind: blocker.kind, source: blocker.source, account: blocker.account };
+          }
+          if (blocker.kind === 'fixed_flag') {
+            return { kind: blocker.kind, bill_id: blocker.billId, flag_kind: blocker.flagKind };
+          }
+          return { kind: blocker.kind, tx_id: blocker.txId };
+        }),
+        warnings: pf.warnings
+      });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/agent/v1/months/${YM}/close$`),
+    async handle({ req, res, params, opts }) {
+      const ym = yearMonth(params[0]!);
+      const body = parseCloseBody(await readJson(req));
+      const result = await close(
+        opts.db,
+        ym,
+        body.expectVersion !== undefined ? { expectVersion: body.expectVersion } : undefined
+      );
+      sendJson(res, 200, {
+        status: result.status,
+        version: result.version,
+        ledger_hash: result.ledgerHash
+      });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/agent/v1/months/${YM}/reopen$`),
+    async handle({ req, res, params, opts }) {
+      const ym = yearMonth(params[0]!);
+      const body = parseReopenBody(await readJson(req));
+      reopen(opts.db, ym, body.reason);
+      sendJson(res, 200, { ok: true });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^/agent/v1/months/${YM}/ledger$`),
+    async handle({ res, url, params, opts }) {
+      const ym = yearMonth(params[0]!);
+      const format = url.searchParams.get('format') ?? 'json';
+      if (format !== 'json' && format !== 'csv') {
+        throw new HttpError(400, 'invalid_request', 'format must be json or csv');
+      }
+      const lines = buildLedger(resolveStoredMonth(opts.db, ym));
+      const hash = await ledgerHash({ lines });
+      if (format === 'csv') {
+        sendCsv(res, ledgerCsv(lines), hash);
+        return;
+      }
+      sendJson(res, 200, {
+        ledger_hash: hash,
+        lines: lines.map(ledgerLineJson)
+      });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^/agent/v1/months/${YM}/mirror$`),
+    async handle({ res, params, opts }) {
+      const ym = yearMonth(params[0]!);
+      const view = resolveStoredMonth(opts.db, ym);
+      const lines = buildLedger(view);
+      const hash = await ledgerHash({ lines });
+      const exp = expencesRowForMonth(opts.db, ym);
+      const ledgerRows: Record<string, unknown> = {};
+      for (const line of lines) ledgerRows[line.lineId] = ledgerLineJson(line);
+      sendJson(res, 200, {
+        hash,
+        ledger_rows: ledgerRows,
+        expences_row: exp.cells,
+        unmapped: exp.unmapped.map((row) => ({
+          category: row.category,
+          ...money(row.amount, 'CHF')
+        }))
+      });
+    }
+  },
+  {
+    method: 'PUT',
+    pattern: new RegExp(`^/agent/v1/months/${YM}/mirror-ack$`),
+    async handle({ req, res, params, opts }) {
+      const ym = yearMonth(params[0]!);
+      const body = parseMirrorAckBody(await readJson(req));
+      const result = putMirrorAck(opts.db, ym, body.version, body.hash);
+      sendJson(res, 200, {
+        status: result.noop ? 'noop' : 'acked',
+        version: result.ack.version,
+        hash: result.ack.hash
+      });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/ui\/v1\/months$/,
+    async handle({ res, opts }) {
+      sendJson(res, 200, {
+        months: knownMonths(opts.db).map((ym) => {
+          const month = getMonth(opts.db, ym);
+          const prog = progress(opts.db, ym);
+          return {
+            ym,
+            state: month?.state ?? 'open',
+            kind: month?.kind ?? null,
+            decided: prog.decided,
+            total: prog.total
+          };
+        })
+      });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^/ui/v1/months/${YM}/queue$`),
+    async handle({ res, url, params, opts }) {
+      const ym = yearMonth(params[0]!);
+      const mode = url.searchParams.get('mode') ?? 'full';
+      if (mode !== 'full' && mode !== 'open') {
+        throw new HttpError(400, 'invalid_request', 'mode must be full or open');
+      }
+      sendJson(res, 200, { cards: queue(opts.db, ym, mode).map(cardJson) });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^/ui/v1/months/${YM}/progress$`),
+    async handle({ res, params, opts }) {
+      const ym = yearMonth(params[0]!);
+      sendJson(res, 200, progress(opts.db, ym));
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/ui\/v1\/categories$/,
+    async handle({ res, opts }) {
+      sendJson(res, 200, {
+        categories: listCategories(opts.db).map((row) => ({
+          id: row.id,
+          group: row.group,
+          leaf: row.leaf,
+          tier: row.tier,
+          active: row.active,
+          sheet_column: row.sheetColumn
+        }))
+      });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/ui\/v1\/decisions$/,
+    async handle({ req, res, opts }) {
+      const item = parseUiDecision(await readJson(req));
+      const decision = applyDecision(opts.db, item, 'ui');
+      sendJson(res, 200, { decision: decisionJson(decision) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/ui/v1/decisions/${TX}/undo$`),
+    async handle({ req, res, params, opts }) {
+      const body = parseUndoBody(await readJson(req));
+      undo(opts.db, decodeURIComponent(params[0]!), body.expectedRev);
+      sendJson(res, 200, { ok: true });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/ui\/v1\/manual-entries$/,
+    async handle({ req, res, opts }) {
+      const input = parseManualEntryBody(await readJson(req));
+      const tx = await addManual(opts.db, input, opts.fx);
+      sendJson(res, 200, { transaction: txJson(tx) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/ui\/v1\/acks$/,
+    async handle({ req, res, opts }) {
+      const body = parseAckBody(await readJson(req));
+      const ack = ackBill(opts.db, body.month, body.billId, body.kind);
+      sendJson(res, 200, {
+        ack: {
+          month: ack.month,
+          bill_id: ack.billId,
+          kind: ack.kind,
+          decided_at: ack.decidedAt ?? null
+        }
+      });
+    }
+  }
+];
+
+async function dispatch(req: IncomingMessage, res: ServerResponse, opts: HttpServerOpts): Promise<void> {
+  const method = req.method ?? 'GET';
+  const { pathname, url } = pathnameOf(req);
+  if (isAgentPath(pathname)) authorize(req, opts.token);
+
+  const pathMatches = ROUTES.filter((route) => route.pattern.test(pathname));
+  if (pathMatches.length > 0 && !pathMatches.some((route) => route.method === method)) {
+    throw new HttpError(405, 'method_not_allowed', 'method not allowed');
+  }
+  const route = ROUTES.find((row) => row.method === method && row.pattern.test(pathname));
+  if (!route) throw new HttpError(404, 'not_found', 'not found');
+  const match = route.pattern.exec(pathname);
+  await route.handle({ req, res, url, params: match?.slice(1) ?? [], opts });
+}
+
+export function createFinancesServer(opts: HttpServerOpts): Server {
+  const token = requireAgentToken(opts.token);
+  const resolved = { ...opts, token };
+  return createServer((req, res) => {
+    dispatch(req, res, resolved).catch((err) => sendError(res, err));
+  });
+}
+
+export function startServer(opts: HttpServerOpts): Promise<Server> {
+  const server = createFinancesServer(opts);
+  return new Promise((resolve, reject) => {
+    const onError = (err: Error) => reject(err);
+    server.once('error', onError);
+    server.listen(opts.port, opts.host, () => {
+      server.off('error', onError);
+      resolve(server);
+    });
+  });
+}
