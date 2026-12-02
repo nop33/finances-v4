@@ -118,5 +118,25 @@ CREATE TABLE IF NOT EXISTS import_batch_date (
   PRIMARY KEY (batch_id, date)
 );
 `
+  },
+  {
+    id: 3,
+    name: '0003_rules',
+    sql: `
+CREATE TABLE IF NOT EXISTS exclude_rule (
+  id TEXT PRIMARY KEY,
+  pattern TEXT NOT NULL,
+  label TEXT NOT NULL,
+  reason TEXT NOT NULL CHECK (reason IN ('transfer', 'card-payment', 'top-up', 'other')),
+  match_mode TEXT NOT NULL DEFAULT 'contains' CHECK (match_mode IN ('contains', 'exact'))
+);
+
+CREATE TABLE IF NOT EXISTS categorisation_rule (
+  id TEXT PRIMARY KEY,
+  pattern TEXT NOT NULL UNIQUE,
+  category_id TEXT NOT NULL REFERENCES category(id),
+  description TEXT
+);
+`
   }
 ];
