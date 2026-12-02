@@ -22,8 +22,10 @@ test('CategoryId rejects empty and whitespace', () => {
 test('MerchantKey rejects empty, padded, and control characters', () => {
   assert.equal(merchantKey('Corner Shop'), 'Corner Shop');
   assert.equal(merchantKey('City Cafe'), 'City Cafe');
+  assert.equal(merchantKey('Cafe Example'), 'Cafe Example');
   assert.throws(() => merchantKey(''));
   assert.throws(() => merchantKey('  Corner Shop'));
   assert.throws(() => merchantKey('Corner Shop '));
   assert.throws(() => merchantKey('Corner\nShop'));
+  assert.throws(() => merchantKey('Cafe\nExample'));
 });

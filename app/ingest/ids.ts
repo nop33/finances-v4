@@ -1,6 +1,6 @@
 import { ledgerHash, merchantKey, txId } from '../domain/index.js';
 import type { ParsedRow } from '../parsers/types.js';
-import { repairMojibake } from '../parsers/text.js';
+import { collapseMerchantWhitespace, repairMojibake } from '../parsers/text.js';
 
 export const MERCHANT_KEY_VERSION = 1;
 
@@ -14,9 +14,12 @@ export type NaturalKey = {
 };
 
 export function repairRow(row: ParsedRow): ParsedRow {
+  const merchantRaw =
+    collapseMerchantWhitespace(repairMojibake(row.merchantRaw)) ||
+    collapseMerchantWhitespace(row.merchantRaw);
   return {
     ...row,
-    merchantRaw: repairMojibake(row.merchantRaw).trim() || row.merchantRaw,
+    merchantRaw,
     description: repairMojibake(row.description)
   };
 }
@@ -76,5 +79,5 @@ export async function assignIds(rows: ParsedRow[]): Promise<Array<{ row: ParsedR
 }
 
 export function merchantKeyOf(merchantRaw: string): string {
-  return merchantKey(merchantRaw);
+  return merchantKey(collapseMerchantWhitespace(merchantRaw));
 }

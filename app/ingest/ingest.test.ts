@@ -21,13 +21,26 @@ const EUR_95: FxPort = {
   }
 };
 
+function neonCell(merchant: string): string {
+  if (/[\n";]/.test(merchant)) return `"${merchant.replace(/"/g, '""')}"`;
+  return merchant;
+}
+
 function neon(rows: Array<[string, string, string]>): string {
   const header =
     '"Date";"Amount";"Original amount";"Original currency";"Exchange rate";"Description";"Subject";"Category"';
   const body = rows.map(
-    ([date, amount, merchant]) => `${date};${amount};${amount};CHF;1.00;${merchant};item;Food`
+    ([date, amount, merchant]) =>
+      `${date};${amount};${amount};CHF;1.00;${neonCell(merchant)};item;Food`
   );
   return [header, ...body].join('\n');
+}
+
+function splitwise(description: string): string {
+  return [
+    'Date,Description,Category,Cost,Currency,Alex Example,Friend Example',
+    `2024-10-15,${description},Food,10.00,CHF,5.00,-5.00`
+  ].join('\n');
 }
 
 function swisscard(
@@ -88,6 +101,71 @@ function countRaw(db: Db): number {
 function countBatches(db: Db): number {
   return (db.prepare('SELECT COUNT(*) AS n FROM import_batch').get() as { n: number }).n;
 }
+
+test('quoted newline merchants collapse and match the flattened equivalent', async () => {
+  const db = openStore();
+  try {
+    const splitNewline = await ingestFiles(
+      db,
+      [
+        {
+          name: 'splitwise-newline.csv',
+          bytes: Buffer.from(splitwise('"Cafe\nExample"')),
+          me: 'Alex Example'
+        }
+      ],
+      FAILING_FX
+    );
+    assert.equal(splitNewline[0]?.status, 'accepted', JSON.stringify(splitNewline[0]));
+    const split = listRawTransactions(db).find((tx) => tx.source === 'splitwise');
+    assert.ok(split);
+    assert.equal(split.merchantRaw, 'Cafe Example');
+    assert.equal(split.merchantKey, 'Cafe Example');
+    assert.equal(split.merchantRaw.includes('\n'), false);
+
+    const splitFlat = await ingestFiles(
+      db,
+      [
+        {
+          name: 'splitwise-flat.csv',
+          bytes: Buffer.from(splitwise('Cafe Example')),
+          me: 'Alex Example'
+        }
+      ],
+      FAILING_FX
+    );
+    assert.equal(splitFlat[0]?.status, 'accepted');
+    if (splitFlat[0]?.status !== 'accepted') throw new Error('expected accepted');
+    assert.equal(splitFlat[0].new, 0);
+    assert.equal(splitFlat[0].unchanged, 1);
+    assert.equal(listRawTransactions(db).filter((tx) => tx.source === 'splitwise').length, 1);
+    assert.equal(listRawTransactions(db).find((tx) => tx.source === 'splitwise')?.id, split.id);
+
+    const neonNewline = await ingestFiles(
+      db,
+      [{ name: 'neon-newline.csv', bytes: Buffer.from(neon([['2024-10-15', '-12.34', 'Cafe\nExample']])) }],
+      FAILING_FX
+    );
+    assert.equal(neonNewline[0]?.status, 'accepted', JSON.stringify(neonNewline[0]));
+    const cafe = listRawTransactions(db).find((tx) => tx.source === 'neon');
+    assert.ok(cafe);
+    assert.equal(cafe.merchantRaw, 'Cafe Example');
+    assert.equal(cafe.merchantKey, 'Cafe Example');
+
+    const neonFlat = await ingestFiles(
+      db,
+      [{ name: 'neon-flat.csv', bytes: Buffer.from(neon([['2024-10-15', '-12.34', 'Cafe Example']])) }],
+      FAILING_FX
+    );
+    assert.equal(neonFlat[0]?.status, 'accepted');
+    if (neonFlat[0]?.status !== 'accepted') throw new Error('expected accepted');
+    assert.equal(neonFlat[0].new, 0);
+    assert.equal(neonFlat[0].unchanged, 1);
+    assert.equal(listRawTransactions(db).find((tx) => tx.source === 'neon')?.id, cafe.id);
+  } finally {
+    db.close();
+  }
+});
 
 test('same file twice is duplicate_batch with zero writes', async () => {
   const db = openStore();

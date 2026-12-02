@@ -11,6 +11,7 @@ import { resolveStoredMonth } from '../services/resolve.js';
 import {
   listBillVersions,
   listExcludeRules,
+  listRawTransactions,
   openStore,
   toExcludeRules
 } from '../store/index.js';
@@ -30,7 +31,7 @@ import { formatParityReport, runParity } from './parity.js';
 
 const NO_FX: FxPort = { async getRate() { return null; } };
 const CLI = fileURLToPath(new URL('./cli.js', import.meta.url));
-const PASS_CENTS = 106384;
+const PASS_CENTS = 106184;
 
 const FORBIDDEN = [
   ...SYNTHETIC_MERCHANTS,
@@ -50,12 +51,36 @@ function tmp(): string {
 async function ingestNeon(fx: SyntheticFixture): Promise<void> {
   const db = openStore(fx.newDb);
   try {
-    const result = await ingestFiles(
+    const newline = await ingestFiles(
       db,
       [{ name: 'neon-synthetic.csv', bytes: readFileSync(fx.neonCsv) }],
       NO_FX
     );
-    assert.equal(result[0]?.status, 'accepted');
+    assert.equal(newline[0]?.status, 'accepted', JSON.stringify(newline[0]));
+    const cafe = listRawTransactions(db).find((tx) => tx.merchantRaw === 'Cafe Example');
+    assert.ok(cafe);
+    assert.equal(cafe.merchantKey, 'Cafe Example');
+    assert.equal(cafe.merchantRaw.includes('\n'), false);
+    const flat = await ingestFiles(
+      db,
+      [{ name: 'neon-synthetic-flat.csv', bytes: readFileSync(fx.neonFlatCsv) }],
+      NO_FX
+    );
+    assert.equal(flat[0]?.status, 'accepted');
+    if (flat[0]?.status !== 'accepted') throw new Error('expected accepted');
+    assert.equal(flat[0].new, 0);
+    assert.equal(flat[0].unchanged, 6);
+    assert.equal(listRawTransactions(db).find((tx) => tx.id === cafe.id)?.merchantRaw, 'Cafe Example');
+    const splitwise = await ingestFiles(
+      db,
+      [{ name: 'splitwise-synthetic.csv', bytes: readFileSync(fx.splitwiseCsv), me: 'Alex Example' }],
+      NO_FX
+    );
+    assert.equal(splitwise[0]?.status, 'accepted', JSON.stringify(splitwise[0]));
+    const split = listRawTransactions(db).find((tx) => tx.source === 'splitwise');
+    assert.ok(split);
+    assert.equal(split.merchantRaw, 'Cafe Example');
+    assert.equal(split.merchantKey, 'Cafe Example');
   } finally {
     db.close();
   }
@@ -106,9 +131,13 @@ function assertConfigRoundTrip(fx: SyntheticFixture): void {
     assert.ok(firstMatchingExcludeRule({ merchantRaw: 'Example Wallet' }, domainRules));
     assert.ok(firstMatchingExcludeRule({ merchantRaw: 'Example Space' }, domainRules));
 
+    const cafe = listRawTransactions(db).find((tx) => tx.merchantRaw === 'Cafe Example');
+    assert.ok(cafe);
+    assert.equal(cafe.merchantKey, 'Cafe Example');
+
     const rent = listBillVersions(db, 'example-rent');
     assert.equal(rent.length, 1);
-    assert.equal(rent[0]?.effectiveFrom, '1970-01');
+    assert.equal(rent[0]?.effectiveFrom, '2024-10');
     assert.equal(rent[0]?.amount, 100000);
     assert.equal(rent[0]?.periodMonths, 1);
     assert.equal(rent[0]?.renewalMonth, undefined);
@@ -117,13 +146,18 @@ function assertConfigRoundTrip(fx: SyntheticFixture): void {
     assert.deepEqual(rent[0]?.merchantPatterns, ['Example Landlord']);
 
     const insurance = listBillVersions(db, 'example-insurance');
-    assert.equal(insurance.length, 1);
+    assert.equal(insurance.length, 2);
+    assert.equal(insurance[0]?.effectiveFrom, '2024-10');
+    assert.equal(insurance[0]?.amount, 800);
     assert.equal(insurance[0]?.periodMonths, 12);
     assert.equal(insurance[0]?.renewalMonth, 3);
-    assert.equal(insurance[0]?.amount, 1000);
     assert.equal(insurance[0]?.category, 'Protection/Coverage');
     assert.equal(insurance[0]?.ended, false);
     assert.deepEqual(insurance[0]?.merchantPatterns, ['Example Insurer']);
+    assert.equal(insurance[1]?.effectiveFrom, '2024-11');
+    assert.equal(insurance[1]?.amount, 1000);
+    assert.equal(insurance[1]?.periodMonths, 12);
+    assert.equal(insurance[1]?.ended, false);
 
     const phone = listBillVersions(db, 'example-phone');
     assert.equal(phone.length, 2);
@@ -157,6 +191,14 @@ function assertConfigRoundTrip(fx: SyntheticFixture): void {
     assert.equal(familyLines.length, 1);
     assert.equal(familyLines[0]?.amount, 1500);
     assert.equal(familyLines[0]?.source, 'fixed');
+    const insuranceOct = view.lines.filter((line) => line.merchant === 'Example Insurance');
+    assert.equal(insuranceOct.length, 1);
+    assert.equal(insuranceOct[0]?.amount, 800);
+
+    const later = resolveStoredMonth(db, fx.laterMonth);
+    const insuranceNov = later.lines.filter((line) => line.merchant === 'Example Insurance');
+    assert.equal(insuranceNov.length, 1);
+    assert.equal(insuranceNov[0]?.amount, 1000);
   } finally {
     db.close();
   }
@@ -241,7 +283,7 @@ test('round trip: ingest, legacy-import with configs, parity PASS at zero cents'
     assert.equal(parity.months[0]?.newCents, PASS_CENTS);
     assert.deepEqual(parity.months[0]?.diffs, []);
     const printed = formatParityReport(parity);
-    assert.match(printed, /^2024-10 PASS\nold_cents 106384\nnew_cents 106384\n$/);
+    assert.match(printed, /^2024-10 PASS\nold_cents 106184\nnew_cents 106184\n$/);
     assertPrivate(printed);
     assertPrivate(formatImportSummary(imported));
   } finally {
@@ -386,7 +428,7 @@ test('parity FAILs with category id and signed cents only', async () => {
     const printed = formatParityReport(parity);
     assert.equal(
       printed,
-      '2024-10 FAIL\nold_cents 106484\nnew_cents 106384\nMeals/Snacks -100\n'
+      '2024-10 FAIL\nold_cents 106284\nnew_cents 106184\nMeals/Snacks -100\n'
     );
     assertPrivate(printed);
     assert.match(printed, /Meals\/Snacks -100/);
@@ -437,7 +479,7 @@ test('CLI stdout/stderr of import and parity never include fixture merchants or 
     assertPrivate(pass.stdout);
     assertPrivate(pass.stderr);
     assert.match(pass.stdout, /2024-10 PASS/);
-    assert.match(pass.stdout, /old_cents 106384/);
+    assert.match(pass.stdout, /old_cents 106184/);
 
     bumpOldCafeAmount(fx.oldDb, 13.34);
     const fail = spawnSync(process.execPath, [

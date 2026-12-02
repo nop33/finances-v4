@@ -24,11 +24,12 @@ import {
 } from '../store/index.js';
 import { categoryLookup, loadCategoryConfig, resolveCategoryId } from './categories.js';
 import {
+  configBillSchedule,
   loadExcludeRulesFile,
   loadFixedBillsFile,
   loadOwnAccountsFile,
-  nextYearMonth,
-  type MappedExcludeRule
+  type MappedExcludeRule,
+  type OldFixedAmountRow
 } from './configs.js';
 import {
   openOldDb,
@@ -283,9 +284,30 @@ function ensureBill(newDb: Db, input: BillInput): 'imported' | 'skipped' {
   return 'imported';
 }
 
+function oldFixedRowsForBill(
+  billId: string,
+  label: string,
+  txs: readonly OldTransaction[]
+): OldFixedAmountRow[] {
+  const rows: OldFixedAmountRow[] = [];
+  for (const tx of txs) {
+    if (tx.source !== 'fixed') continue;
+    const parsed = FIXED_ID.exec(tx.id);
+    if (parsed) {
+      if (parsed[1] !== billId) continue;
+      rows.push({ month: parsed[2]!, amount: toCents(tx.chfAmount) });
+      continue;
+    }
+    if (tx.merchant !== label) continue;
+    rows.push({ month: tx.date.slice(0, 7), amount: toCents(tx.chfAmount) });
+  }
+  return rows;
+}
+
 function importBillsFromConfig(
   newDb: Db,
   path: string,
+  txs: readonly OldTransaction[],
   lookup: ReturnType<typeof categoryLookup>,
   counts: KindCounts
 ): void {
@@ -295,30 +317,34 @@ function importBillsFromConfig(
       bump(counts, 'unmatched');
       continue;
     }
-    const live: BillInput = {
+    const fields: Omit<BillInput, 'effectiveFrom' | 'amount' | 'ended'> = {
       billId: bill.id,
-      effectiveFrom: bill.activeFrom ?? '1970-01',
-      amount: toCents(bill.monthlyAmount),
       category,
       label: bill.label,
       merchantPatterns: bill.merchantPatterns ?? [],
       coverAnyAmount: !!bill.coverAnyAmount,
-      shareOf: !!bill.shareOf,
-      ended: false
+      shareOf: !!bill.shareOf
     };
-    if (bill.periodMonths != null) live.periodMonths = bill.periodMonths;
-    else if (bill.renewalMonth != null) live.periodMonths = 12;
-    if (bill.renewalMonth != null) live.renewalMonth = bill.renewalMonth;
-    const liveResult = ensureBill(newDb, live);
-    let endedResult: 'imported' | 'skipped' = 'skipped';
-    if (bill.activeUntil) {
-      endedResult = ensureBill(newDb, {
-        ...live,
-        effectiveFrom: nextYearMonth(bill.activeUntil),
-        ended: true
+    if (bill.periodMonths != null) fields.periodMonths = bill.periodMonths;
+    else if (bill.renewalMonth != null) fields.periodMonths = 12;
+    if (bill.renewalMonth != null) fields.renewalMonth = bill.renewalMonth;
+    const schedule = configBillSchedule({
+      configAmount: toCents(bill.monthlyAmount),
+      configFrom: bill.activeFrom ?? '1970-01',
+      ...(bill.activeUntil ? { activeUntil: bill.activeUntil } : {}),
+      oldRows: oldFixedRowsForBill(bill.id, bill.label, txs)
+    });
+    let imported = false;
+    for (const step of schedule) {
+      const result = ensureBill(newDb, {
+        ...fields,
+        effectiveFrom: step.effectiveFrom,
+        amount: step.amount,
+        ended: step.ended
       });
+      if (result === 'imported') imported = true;
     }
-    bump(counts, liveResult === 'imported' || endedResult === 'imported' ? 'imported' : 'skipped');
+    bump(counts, imported ? 'imported' : 'skipped');
   }
 }
 
@@ -585,7 +611,7 @@ export async function runLegacyImport(opts: {
     }
     const txs = old.listTransactions();
     if (opts.fixedBillsPath) {
-      importBillsFromConfig(newDb, opts.fixedBillsPath, lookup, result.counts.bills);
+      importBillsFromConfig(newDb, opts.fixedBillsPath, txs, lookup, result.counts.bills);
     } else {
       importBills(newDb, txs, lookup, result.counts.bills);
     }

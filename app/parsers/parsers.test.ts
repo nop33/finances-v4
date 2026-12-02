@@ -89,6 +89,16 @@ test('Swisscard synthetic file parses to expected cents', () => {
   assert.equal(rows[0]?.pending, false);
 });
 
+test('Neon quoted description with a newline collapses to Cafe Example', () => {
+  const csv = `"Date";"Amount";"Original amount";"Original currency";"Exchange rate";"Description";"Subject";"Category"
+2024-10-15;-12.34;-12.34;CHF;1.00;"Cafe
+Example";Coffee;Food`;
+  const rows = parseNeon(csv);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.merchantRaw, 'Cafe Example');
+  assert.equal(rows[0]?.fingerprint, parseNeon(NEON)[0]?.fingerprint);
+});
+
 test('Neon uses CHF Amount and does not double-convert Original currency', () => {
   const rows = parseNeon(NEON);
   assert.deepEqual(cents(rows), [1234, 3210, -5000]);

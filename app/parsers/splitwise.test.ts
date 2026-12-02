@@ -14,6 +14,16 @@ Datum,Beschreibung,Kategorie,Kosten,Währung,Alex Example,Friend Example
   assert.equal(rows[0]?.merchantRaw, 'Festival Example');
 });
 
+test('Splitwise quoted description with a newline collapses to Cafe Example', () => {
+  const csv = `Date,Description,Category,Cost,Currency,Alex Example,Friend Example
+2024-10-15,"Cafe
+Example",Food,10.00,CHF,5.00,-5.00`;
+  const rows = parseSplitwise(csv, 'Alex Example');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.merchantRaw, 'Cafe Example');
+  assert.equal(rows[0]?.merchantRaw.includes('\n'), false);
+});
+
 test('Splitwise skips total-balance rows and quoted descriptions', () => {
   const csv = `Date,Description,Category,Cost,Currency,Alex Example,Friend Example
 2024-12-07,"Cafe, Example",Food,10.00,CHF,5.00,-5.00
