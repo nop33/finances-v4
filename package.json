@@ -13,6 +13,9 @@
     "pretest": "npm run build",
     "test": "node --test dist/*.test.js dist/**/*.test.js",
     "test:coverage": "node --test --experimental-test-coverage dist/*.test.js dist/**/*.test.js",
+    "test:app": "npm test --prefix app",
+    "lint:domain": "npm run lint:domain --prefix app",
+    "scan:leaks": "node scripts/leak-scan.mjs",
     "cli": "node dist/cli.js"
   },
   "keywords": ["finance", "expenses", "tracking"],

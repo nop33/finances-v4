@@ -1,0 +1,20 @@
+{
+  "name": "finances-v4-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rebuilt finances app tree",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "pretest": "npm run build",
+    "test": "node --test dist/*.test.js dist/**/*.test.js",
+    "lint:domain": "tsc && node dist/scripts/lint-domain-imports.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "typescript": "^5.6.3"
+  }
+}
