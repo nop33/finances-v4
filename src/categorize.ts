@@ -31,6 +31,37 @@ const CITY_SUFFIX_PATTERNS = [
   /\s+basel$/i
 ];
 
+function stripStoreBranchNoise(normalized: string): string {
+  let strippedStore = false;
+  let text = normalized.replace(/\bfiliale\.?\s+\d+\b/g, () => {
+    strippedStore = true;
+    return ' ';
+  });
+  text = text.replace(/\bfil\.?\s+\d+\b/g, () => {
+    strippedStore = true;
+    return ' ';
+  });
+  text = text.replace(/-\d{4}\b/g, () => {
+    strippedStore = true;
+    return ' ';
+  });
+
+  const kept: string[] = [];
+  for (const token of text.split(/\s+/).filter(Boolean)) {
+    if (strippedStore && kept.length > 0) continue;
+    if (/^\d+$/.test(token)) {
+      strippedStore = true;
+      continue;
+    }
+    if (kept.length > 0 && /^[a-z]$/.test(token)) {
+      strippedStore = true;
+      continue;
+    }
+    kept.push(token);
+  }
+  return kept.join(' ');
+}
+
 export function normalizeMerchant(merchant: string): string {
   let normalized = merchant.toLowerCase().trim();
 
@@ -38,6 +69,8 @@ export function normalizeMerchant(merchant: string): string {
     const regex = new RegExp(`^${prefix}\\s*`, 'i');
     normalized = normalized.replace(regex, '');
   }
+
+  normalized = stripStoreBranchNoise(normalized);
 
   for (const pattern of CARD_NOISE_PATTERNS) {
     normalized = normalized.replace(pattern, ' ');
@@ -81,7 +114,7 @@ export function categorizeTransaction(
     return {
       category: memory.category,
       confidence: baseConfidence,
-      explanation: `merchant memory: you filed "${tx.merchant}" under ${memory.category} ${memory.timesUsed} time${memory.timesUsed > 1 ? 's' : ''}`,
+      explanation: `merchant memory: matched via normalised chain name "${normalized}"; you filed "${tx.merchant}" under ${memory.category} ${memory.timesUsed} time${memory.timesUsed > 1 ? 's' : ''}`,
       source: 'merchant_memory',
       anomalies: detectAnomalies(tx, normalized, db, allTransactions)
     };

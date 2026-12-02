@@ -85,6 +85,35 @@ test('merchant memory matches Splitwise rows that differ only by a trailing date
   }
 });
 
+test('normalizeMerchant strips store numbers and location suffixes to a chain key', () => {
+  assert.strictEqual(normalizeMerchant('SHOP Fil. 326'), normalizeMerchant('SHOP Fil. 306'));
+  assert.strictEqual(normalizeMerchant('SHOP Fil. 326'), 'shop');
+  assert.strictEqual(normalizeMerchant('SHOP Filiale 306'), 'shop');
+  assert.strictEqual(normalizeMerchant('STORE 25'), normalizeMerchant('STORE 12'));
+  assert.strictEqual(normalizeMerchant('STORE 25'), 'store');
+  assert.strictEqual(
+    normalizeMerchant('MARKET-5307 TOWN Hauptbhf'),
+    normalizeMerchant('MARKET-3705 OTHERTOWN Rail')
+  );
+  assert.strictEqual(normalizeMerchant('MARKET-5307 TOWN Hauptbhf'), 'market');
+  assert.strictEqual(normalizeMerchant('CHAIN M Town Limm'), 'chain');
+});
+
+test('normalizeMerchant does not merge merchants that differ only in a word', () => {
+  assert.notStrictEqual(normalizeMerchant('BURGER PLACE'), normalizeMerchant('BURGER KING'));
+  assert.strictEqual(normalizeMerchant('BURGER PLACE'), 'burger place');
+  assert.strictEqual(normalizeMerchant('BURGER KING'), 'burger king');
+});
+
+test('normalizeMerchant composes chain-name stripping with trailing dates', () => {
+  assert.strictEqual(normalizeMerchant('SHOP Fil. 306 25.11.'), 'shop');
+  assert.strictEqual(normalizeMerchant('SHOP Fil. 326 11.11.'), 'shop');
+  assert.strictEqual(
+    normalizeMerchant('SHOP Fil. 306 25.11.'),
+    normalizeMerchant('SHOP Fil. 326 11.11.')
+  );
+});
+
 test('categorizeTransaction uses merchant memory when available', () => {
   const dbPath = './test-categorize-memory.sqlite';
   const db = new DB(dbPath);
@@ -112,6 +141,37 @@ test('categorizeTransaction uses merchant memory when available', () => {
     assert.ok(result.confidence >= 0.5);
     assert.ok(result.explanation.includes('merchant memory'));
     assert.ok(result.explanation.includes('2 time'));
+    assert.ok(result.explanation.includes('normalised chain name'));
+  } finally {
+    db.close();
+    unlinkSync(dbPath);
+  }
+});
+
+test('categorizeTransaction matches merchant memory via a normalised chain name', () => {
+  const dbPath = './test-categorize-chain-memory.sqlite';
+  const db = new DB(dbPath);
+
+  try {
+    db.recordCorrection('shop', 'Meals/Snacks');
+
+    const tx: Transaction = {
+      id: 'fil-326',
+      date: '2024-10-15',
+      source: 'test',
+      merchant: 'SHOP Fil. 326',
+      originalAmount: 10,
+      originalCurrency: 'CHF',
+      chfAmount: 10,
+      fileRowIndex: 0,
+      importedAt: new Date().toISOString()
+    };
+
+    const result = categorizeTransaction(tx, db, [tx]);
+
+    assert.strictEqual(result.category, 'Meals/Snacks');
+    assert.strictEqual(result.source, 'merchant_memory');
+    assert.ok(result.explanation.includes('matched via normalised chain name "shop"'));
   } finally {
     db.close();
     unlinkSync(dbPath);
