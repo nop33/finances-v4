@@ -13,8 +13,13 @@
   "engines": {
     "node": ">=20.0.0"
   },
+  "dependencies": {
+    "papaparse": "^5.4.1",
+    "xlsx": "^0.18.5"
+  },
   "devDependencies": {
     "@types/node": "^22.9.0",
+    "@types/papaparse": "^5.3.15",
     "typescript": "^5.6.3"
   }
 }
