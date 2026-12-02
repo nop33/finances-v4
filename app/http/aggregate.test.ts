@@ -16,6 +16,8 @@ import {
 } from '../store/index.js';
 import { startServer } from './server.js';
 
+process.env.HISTORY_START = '2000-01';
+
 const TOKEN = 't'.repeat(32);
 const FAILING_FX = {
   async getRate() {

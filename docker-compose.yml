@@ -8,6 +8,7 @@ services:
       PORT: "4321"
       DB_PATH: /data/finances.sqlite
       AGENT_TOKEN: ${AGENT_TOKEN:?AGENT_TOKEN is required}
+      HISTORY_START: ${HISTORY_START:-2026-10}
     volumes:
       - ${DATA_DIR:-./data}:/data
     restart: unless-stopped

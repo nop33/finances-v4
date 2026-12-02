@@ -10,6 +10,7 @@
     "test": "node --test dist/*.test.js dist/**/*.test.js",
     "start": "node dist/http/serve.js",
     "restore": "node dist/snapshot/cli.js restore",
+    "prune": "node dist/snapshot/cli.js prune",
     "lint:domain": "tsc && node dist/scripts/lint-domain-imports.js",
     "rehearse": "tsc && node --test dist/agent/rehearse.test.js"
   },

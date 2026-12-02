@@ -89,6 +89,15 @@ docker compose up -d
 
 Or from `app/` after a local build: `npm run restore -- --from <snapshot.sqlite> [--to <dest.sqlite>]`. Restore refuses a live `serve.pid` and a non-SQLite file.
 
+`HISTORY_START` (YYYY-MM, default 2026-10) is the first transactional month. Ingest skips earlier rows (all sources, including Splitwise) and reports `skipped_before_history`. Manual entries are not filtered. To drop leftover pre-start import rows:
+
+```bash
+docker compose exec finances node dist/snapshot/cli.js prune --before 2026-10
+docker compose exec finances node dist/snapshot/cli.js prune --before 2026-10 --apply
+```
+
+Dry run prints per-year counts. `--apply` snapshots first, then deletes undecided `raw_transaction` rows (and `import_batch_date` for those dates). Refuse if any target row has a decision unless `--include-decided`.
+
 ## Agent close
 
 The monthly close loop is `docs/agent-runbook.md`. The app never talks to Drive or Sheets. History months before October 2026 are stored as per-category totals via `PUT /agent/v1/aggregate/YYYY-MM`.
@@ -116,6 +125,7 @@ Stdout is counts and unmatched old row ids only. Parity is 0 cents of difference
 | `BIND_IP` | Host address compose publishes on (default `127.0.0.1`). |
 | `DB_PATH` | SQLite path (default `./data/finances.sqlite`; image uses `/data/finances.sqlite`). |
 | `SNAPSHOT_DIR` | Nightly and agent snapshot directory (default `<dir of DB_PATH>/snapshots`). |
+| `HISTORY_START` | First transactional month `YYYY-MM` (default `2026-10`). Ingest skips earlier booked rows. |
 
 Copy `.env.example` to `.env` for compose. `.env` is gitignored.
 

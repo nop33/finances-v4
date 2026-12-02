@@ -29,6 +29,8 @@ import {
 import { formatImportSummary, runLegacyImport } from './import.js';
 import { formatParityReport, runParity } from './parity.js';
 
+process.env.HISTORY_START = '2000-01';
+
 const NO_FX: FxPort = { async getRate() { return null; } };
 const CLI = fileURLToPath(new URL('./cli.js', import.meta.url));
 const PASS_CENTS = 106184;

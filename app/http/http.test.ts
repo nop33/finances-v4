@@ -27,6 +27,8 @@ import {
 import { mapError } from './errors.js';
 import { SchemaError } from './schemas.js';
 
+process.env.HISTORY_START = '2000-01';
+
 const TOKEN = 't'.repeat(32);
 const FAILING_FX = {
   async getRate() {
