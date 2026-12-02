@@ -19,6 +19,19 @@ interface FixedBillsConfig {
   bills: FixedBill[];
 }
 
+export function hasMerchantPattern(bill: FixedBill): boolean {
+  return !!bill.merchantPatterns && bill.merchantPatterns.length > 0;
+}
+
+export function tryLoadFixedBills(configPath?: string): FixedBill[] {
+  try {
+    return loadFixedBills(configPath);
+  } catch (error: any) {
+    if (error.code === 'ENOENT' || /not found/.test(String(error.message))) return [];
+    throw error;
+  }
+}
+
 export function loadFixedBills(configPath?: string): FixedBill[] {
   const path = configPath || process.env.FIXED_BILLS_CONFIG || './data/fixed-bills.json';
 
