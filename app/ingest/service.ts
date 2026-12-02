@@ -6,6 +6,7 @@ import type { ParsedRow } from '../parsers/types.js';
 import type { Db } from '../store/connection.js';
 import { runInTransaction } from '../store/connection.js';
 import {
+  assertMonthNotAggregate,
   assertMonthOpen,
   getImportBatchBySha256,
   getRawTransaction,
@@ -236,10 +237,13 @@ export async function ingestFile(db: Db, file: IngestFile, fx: FxPort): Promise<
   }
 
   const dates = [...new Set(parsed.map((row) => row.date))].sort();
+  const months = [...new Set(dates.map((date) => monthOf(date)))].sort();
+  for (const ym of months) assertMonthNotAggregate(db, ym);
   const stats = { new: 0, unchanged: 0, updated: 0, rejected_closed_month: 0, disappeared: 0 };
 
   runInTransaction(db, () => {
     if (getImportBatchBySha256(db, digest)) return;
+    for (const ym of months) assertMonthNotAggregate(db, ym);
     applyRateWrites(db, pendingRates);
     const batch: ImportBatch = {
       id: digest,
@@ -323,6 +327,7 @@ export async function addManualEntry(db: Db, input: ManualEntry, fx: FxPort): Pr
   const source = input.source ?? 'manual';
   const account = input.account ?? '';
   if (!merchantRaw) throw new Error('empty merchant');
+  assertMonthNotAggregate(db, monthOf(bookedOn));
   assertMonthOpen(db, monthOf(bookedOn));
   const ordinal =
     listRawBySourceAccount(db, source, account).filter(

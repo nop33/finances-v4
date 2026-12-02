@@ -6,7 +6,14 @@ import {
   ExpectVersionError,
   type CloseBlocker
 } from '../services/close.js';
-import { ConflictError, MonthClosedError, StaleRevisionError } from '../store/index.js';
+import {
+  ConflictError,
+  MonthClosedError,
+  MonthHasTransactionsError,
+  MonthIsAggregateError,
+  StaleRevisionError,
+  UnknownCategoryError
+} from '../store/index.js';
 import { SchemaError } from './schemas.js';
 
 export class HttpError extends Error {
@@ -66,6 +73,18 @@ export function mapError(err: unknown): { status: number; body: ErrorEnvelope } 
     return {
       status: 409,
       body: envelope(err.code, err.message, { ym: err.ym })
+    };
+  }
+  if (err instanceof MonthHasTransactionsError || err instanceof MonthIsAggregateError) {
+    return {
+      status: 409,
+      body: envelope(err.code, err.message, { ym: err.ym })
+    };
+  }
+  if (err instanceof UnknownCategoryError) {
+    return {
+      status: 400,
+      body: envelope(err.code, err.message, { unknown: err.unknown })
     };
   }
   if (err instanceof CloseBlockedError) {

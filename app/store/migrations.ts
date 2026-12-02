@@ -249,6 +249,55 @@ CREATE TABLE IF NOT EXISTS snapshot_ack (
   acked_at TEXT NOT NULL
 );
 `
+  },
+  {
+    id: 9,
+    name: '0009_aggregate_meta',
+    sql: `
+CREATE TABLE IF NOT EXISTS aggregate_meta (
+  ym TEXT PRIMARY KEY REFERENCES month(ym),
+  note TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS aggregate_change (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ym TEXT NOT NULL REFERENCES month(ym),
+  recorded_at TEXT NOT NULL,
+  note TEXT,
+  categories_json TEXT NOT NULL
+);
+
+INSERT INTO aggregate_meta (ym, note, updated_at)
+SELECT ym, NULL, datetime('now')
+FROM (
+  SELECT DISTINCT ym FROM aggregate_month
+)
+WHERE ym NOT IN (SELECT ym FROM aggregate_meta);
+
+CREATE TRIGGER IF NOT EXISTS raw_transaction_not_aggregate_insert
+BEFORE INSERT ON raw_transaction
+BEGIN
+  SELECT RAISE(ABORT, 'month_is_aggregate')
+  WHERE (SELECT kind FROM month WHERE ym = substr(NEW.booked_on, 1, 7)) IS 'aggregate';
+END;
+
+CREATE TRIGGER IF NOT EXISTS raw_transaction_not_aggregate_update
+BEFORE UPDATE OF booked_on ON raw_transaction
+BEGIN
+  SELECT RAISE(ABORT, 'month_is_aggregate')
+  WHERE (SELECT kind FROM month WHERE ym = substr(NEW.booked_on, 1, 7)) IS 'aggregate';
+END;
+
+CREATE TRIGGER IF NOT EXISTS aggregate_month_no_raw_insert
+BEFORE INSERT ON aggregate_month
+BEGIN
+  SELECT RAISE(ABORT, 'month_has_transactions')
+  WHERE EXISTS (
+    SELECT 1 FROM raw_transaction WHERE substr(booked_on, 1, 7) = NEW.ym
+  );
+END;
+`
   }
 ];
 

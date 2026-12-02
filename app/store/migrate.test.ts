@@ -22,6 +22,8 @@ const TABLES = [
   'fixed_bill',
   'fixed_ack',
   'aggregate_month',
+  'aggregate_meta',
+  'aggregate_change',
   'month_close',
   'mirror_ack',
   'snapshot_log',
@@ -47,8 +49,8 @@ test('openStore enables foreign keys and applies numbered migrations', () => {
       applied.map((row) => ({ id: row.id, name: row.name })),
       MIGRATIONS.map((m) => ({ id: m.id, name: m.name }))
     );
-    assert.equal(SCHEMA_VERSION, 8);
-    assert.equal(MIGRATIONS.at(-1)?.name, '0008_snapshot');
+    assert.equal(SCHEMA_VERSION, 9);
+    assert.equal(MIGRATIONS.at(-1)?.name, '0009_aggregate_meta');
     for (const name of TABLES) {
       assert.ok(tableNames(db).includes(name), name);
     }

@@ -165,8 +165,8 @@ function withTempDir(fn: (dir: string) => Promise<void> | void): Promise<void> {
     .finally(() => rmSync(dir, { recursive: true, force: true }));
 }
 
-test('SCHEMA_VERSION includes 0008_snapshot', () => {
-  assert.equal(SCHEMA_VERSION, 8);
+test('SCHEMA_VERSION includes 0009_aggregate_meta', () => {
+  assert.equal(SCHEMA_VERSION, 9);
 });
 
 test('dated snapshot name is finances-YYYYMMDD.sqlite in local time', () => {
@@ -301,21 +301,21 @@ test('restore of an older schema file is allowed and openStore migrates', async 
     const destPath = join(dir, 'migrated.sqlite');
     const db = openStore(oldPath);
     seedSynthetic(db);
-    db.exec('DROP TABLE snapshot_ack');
-    db.exec('DROP TABLE snapshot_log');
-    db.prepare('DELETE FROM schema_migration WHERE id = 8').run();
+    db.exec('DROP TABLE aggregate_change');
+    db.exec('DROP TABLE aggregate_meta');
+    db.prepare('DELETE FROM schema_migration WHERE id = 9').run();
     db.close();
 
     const result = restoreSnapshot({ from: oldPath, to: destPath });
-    assert.equal(result.schemaVersion, 7);
+    assert.equal(result.schemaVersion, 8);
     const migrated = openStore(destPath);
     try {
       const tables = migrated.prepare(
-        `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('snapshot_log', 'snapshot_ack') ORDER BY name`
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('aggregate_change', 'aggregate_meta') ORDER BY name`
       ).all() as Array<{ name: string }>;
       assert.deepEqual(
         tables.map((row) => row.name),
-        ['snapshot_ack', 'snapshot_log']
+        ['aggregate_change', 'aggregate_meta']
       );
       assert.equal(
         (migrated.prepare('SELECT MAX(id) AS v FROM schema_migration').get() as { v: number }).v,

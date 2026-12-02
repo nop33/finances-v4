@@ -111,3 +111,36 @@ export class MonthClosedError extends Error {
     this.ym = ym;
   }
 }
+
+export class MonthHasTransactionsError extends Error {
+  readonly code = 'month_has_transactions' as const;
+  readonly ym: string;
+
+  constructor(ym: string) {
+    super(`month_has_transactions: ${ym}`);
+    this.name = 'MonthHasTransactionsError';
+    this.ym = ym;
+  }
+}
+
+export class MonthIsAggregateError extends Error {
+  readonly code = 'month_is_aggregate' as const;
+  readonly ym: string;
+
+  constructor(ym: string) {
+    super(`month_is_aggregate: ${ym}`);
+    this.name = 'MonthIsAggregateError';
+    this.ym = ym;
+  }
+}
+
+export class UnknownCategoryError extends Error {
+  readonly code = 'unknown_category' as const;
+  readonly unknown: string[];
+
+  constructor(unknown: string[]) {
+    super(`unknown category: ${unknown.join(', ')}`);
+    this.name = 'UnknownCategoryError';
+    this.unknown = unknown;
+  }
+}

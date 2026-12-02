@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isoDate, yearMonth } from './dates.js';
+import { isoDate, monthsInRange, nextYearMonth, yearMonth } from './dates.js';
 
 test('YearMonth is YYYY-MM', () => {
   assert.equal(yearMonth('2024-10'), '2024-10');
@@ -12,6 +12,14 @@ test('YearMonth is YYYY-MM', () => {
   assert.throws(() => yearMonth('24-01'));
   assert.throws(() => yearMonth('2024-01-01'));
   assert.throws(() => yearMonth(''));
+});
+
+test('monthsInRange is inclusive and skips nothing', () => {
+  assert.deepEqual(monthsInRange('2026-07', '2026-09'), ['2026-07', '2026-08', '2026-09']);
+  assert.deepEqual(monthsInRange('2026-12', '2027-01'), ['2026-12', '2027-01']);
+  assert.deepEqual(monthsInRange('2026-07', '2026-07'), ['2026-07']);
+  assert.equal(nextYearMonth(yearMonth('2026-12')), '2027-01');
+  assert.throws(() => monthsInRange('2026-09', '2026-07'));
 });
 
 test('IsoDate is a real YYYY-MM-DD calendar date', () => {
