@@ -21,7 +21,8 @@ const TABLES = [
   'categorisation_rule',
   'fixed_bill',
   'fixed_ack',
-  'aggregate_month'
+  'aggregate_month',
+  'month_close'
 ];
 
 function tableNames(db: ReturnType<typeof openStore>): string[] {

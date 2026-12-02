@@ -21,6 +21,17 @@ export type Month = {
   currentVersion: number;
 };
 
+export type MonthClose = {
+  ym: string;
+  version: number;
+  closedAt: string;
+  ledgerHash: string;
+  total: Cents;
+  lineCount: number;
+  reopenedAt: string | null;
+  reopenReason: string | null;
+};
+
 export type FxApplied = {
   rate: number;
   asOf: string;
@@ -87,5 +98,16 @@ export class ConflictError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'ConflictError';
+  }
+}
+
+export class MonthClosedError extends Error {
+  readonly code = 'month_closed' as const;
+  readonly ym: string;
+
+  constructor(ym: string) {
+    super(`month_closed: ${ym}`);
+    this.name = 'MonthClosedError';
+    this.ym = ym;
   }
 }

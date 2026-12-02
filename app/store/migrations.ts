@@ -201,5 +201,22 @@ BEGIN
   WHERE OLD.kind != NEW.kind;
 END;
 `
+  },
+  {
+    id: 6,
+    name: '0006_close',
+    sql: `
+CREATE TABLE IF NOT EXISTS month_close (
+  ym TEXT NOT NULL REFERENCES month(ym),
+  version INTEGER NOT NULL,
+  closed_at TEXT NOT NULL,
+  ledger_hash TEXT NOT NULL,
+  total INTEGER NOT NULL,
+  line_count INTEGER NOT NULL,
+  reopened_at TEXT,
+  reopen_reason TEXT,
+  PRIMARY KEY (ym, version)
+);
+`
   }
 ];
