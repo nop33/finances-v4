@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
+      - name: Old tree tests
+        run: npm ci && npm test
+      - name: App tests and domain lint
+        working-directory: app
+        run: npm ci && npm test && npm run lint:domain
+      - name: Leak scan
+        run: node --test scripts/leak-scan.test.mjs && node scripts/leak-scan.mjs
