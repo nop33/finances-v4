@@ -39,6 +39,31 @@ export function listCategories(db: Db): StoredCategory[] {
   ).map(mapRow);
 }
 
+export function getCategory(db: Db, id: string): StoredCategory | undefined {
+  const row = db.prepare(
+    `SELECT id, "group", leaf, tier, active, sheet_column FROM category WHERE id = ?`
+  ).get(id) as Row | undefined;
+  return row ? mapRow(row) : undefined;
+}
+
+export function upsertCategory(db: Db, input: StoredCategory): StoredCategory {
+  categoryId(input.id);
+  const existing = getCategory(db, input.id);
+  if (existing) return existing;
+  db.prepare(
+    `INSERT INTO category (id, "group", leaf, tier, active, sheet_column)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(
+    input.id,
+    input.group,
+    input.leaf,
+    input.tier,
+    input.active ? 1 : 0,
+    input.sheetColumn
+  );
+  return input;
+}
+
 export function toDomainCategories(rows: readonly StoredCategory[]): Category[] {
   return rows.map((row) => ({
     id: categoryId(row.id),

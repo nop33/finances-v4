@@ -53,9 +53,11 @@ export {
 } from './repos/snapshot.js';
 export { listAggregateMonths, saveAggregateMonth, type AggregateMonthRow } from './repos/aggregate.js';
 export {
+  getCategory,
   listCategories,
   sheetColumnMap,
   toDomainCategories,
+  upsertCategory,
   type StoredCategory
 } from './repos/category.js';
 export {
