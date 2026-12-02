@@ -18,7 +18,9 @@ const TABLES = [
   'decision',
   'decision_split',
   'exclude_rule',
-  'categorisation_rule'
+  'categorisation_rule',
+  'fixed_bill',
+  'fixed_ack'
 ];
 
 function tableNames(db: ReturnType<typeof openStore>): string[] {

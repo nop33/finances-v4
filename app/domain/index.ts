@@ -28,3 +28,26 @@ export type { ExcludeCandidate, ExcludeRule, PatternMatch } from './exclude.js';
 export { categorisationRuleMatches, memoryConfidence, suggest } from './suggest.js';
 export type { CategorisationRule, SuggestContext, SuggestTx } from './suggest.js';
 export { explain } from './explain.js';
+export {
+  amountsMatchBill,
+  assertFixedBill,
+  billPeriodMonths,
+  effectiveBills,
+  expectedChargeCents,
+  fixedLineId,
+  hasMerchantPattern,
+  isBillActive,
+  isBillDue,
+  matchBills,
+  matchesBillPattern
+} from './fixed.js';
+export type {
+  BillCharge,
+  FixedAck,
+  FixedBill,
+  FixedCoverage,
+  FixedFlag,
+  FixedFlagKind,
+  FixedLine,
+  MatchBillsResult
+} from './fixed.js';

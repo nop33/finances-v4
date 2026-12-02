@@ -138,5 +138,35 @@ CREATE TABLE IF NOT EXISTS categorisation_rule (
   description TEXT
 );
 `
+  },
+  {
+    id: 4,
+    name: '0004_fixed',
+    sql: `
+CREATE TABLE IF NOT EXISTS fixed_bill (
+  bill_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  effective_from TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  category_id TEXT NOT NULL REFERENCES category(id),
+  label TEXT NOT NULL,
+  period_months INTEGER NOT NULL DEFAULT 1 CHECK (period_months BETWEEN 1 AND 12),
+  renewal_month INTEGER CHECK (renewal_month IS NULL OR (renewal_month BETWEEN 1 AND 12)),
+  merchant_patterns TEXT NOT NULL DEFAULT '[]',
+  cover_any_amount INTEGER NOT NULL DEFAULT 0 CHECK (cover_any_amount IN (0, 1)),
+  share_of INTEGER NOT NULL DEFAULT 0 CHECK (share_of IN (0, 1)),
+  ended INTEGER NOT NULL DEFAULT 0 CHECK (ended IN (0, 1)),
+  PRIMARY KEY (bill_id, version),
+  CHECK (period_months = 1 OR renewal_month IS NOT NULL)
+);
+
+CREATE TABLE IF NOT EXISTS fixed_ack (
+  month TEXT NOT NULL,
+  bill_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('missing', 'fixed_changed')),
+  decided_at TEXT NOT NULL,
+  PRIMARY KEY (month, bill_id, kind)
+);
+`
   }
 ];
