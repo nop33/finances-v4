@@ -1,6 +1,6 @@
 export { openStore, runInImmediateAsync, runInTransaction, type Db } from './connection.js';
 export { migrate } from './migrate.js';
-export { MIGRATIONS } from './migrations.js';
+export { MIGRATIONS, SCHEMA_VERSION } from './migrations.js';
 export {
   deleteRawTransaction,
   getImportBatch,
@@ -42,6 +42,15 @@ export {
   setMonthState
 } from './repos/month.js';
 export { getMirrorAck, putMirrorAck, type MirrorAck } from './repos/mirror.js';
+export {
+  getSnapshotAck,
+  insertSnapshotLog,
+  listSnapshotLogs,
+  putSnapshotAck,
+  type SnapshotAck,
+  type SnapshotKind,
+  type SnapshotLogRow
+} from './repos/snapshot.js';
 export { listAggregateMonths, saveAggregateMonth, type AggregateMonthRow } from './repos/aggregate.js';
 export {
   listCategories,

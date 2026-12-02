@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { openStore } from './connection.js';
 import { migrate } from './migrate.js';
-import { MIGRATIONS } from './migrations.js';
+import { MIGRATIONS, SCHEMA_VERSION } from './migrations.js';
 
 const TABLES = [
   'schema_migration',
@@ -23,7 +23,9 @@ const TABLES = [
   'fixed_ack',
   'aggregate_month',
   'month_close',
-  'mirror_ack'
+  'mirror_ack',
+  'snapshot_log',
+  'snapshot_ack'
 ];
 
 function tableNames(db: ReturnType<typeof openStore>): string[] {
@@ -45,6 +47,8 @@ test('openStore enables foreign keys and applies numbered migrations', () => {
       applied.map((row) => ({ id: row.id, name: row.name })),
       MIGRATIONS.map((m) => ({ id: m.id, name: m.name }))
     );
+    assert.equal(SCHEMA_VERSION, 8);
+    assert.equal(MIGRATIONS.at(-1)?.name, '0008_snapshot');
     for (const name of TABLES) {
       assert.ok(tableNames(db).includes(name), name);
     }
