@@ -1,0 +1,62 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+Inferred from the existing app and owner brief: one person closing a personal month of expenses on a phone browser (primary width 375px), also usable at desktop widths.
+
+## Product Purpose
+
+A monthly expense-close app. SQLite is the source of truth. One HTTP server on one port serves a phone review UI and an agent API. Amounts are integer CHF cents.
+
+Success is a finished month: every transaction has a verdict (category, split, or exclude), fixed-bill flags are acknowledged, and the owner can find and understand what was spent.
+
+## Positioning
+
+The owner reviews a queue of cards (transactions plus fixed-bill flags) with suggestions already applied from merchant memory and rules. The UI is for deciding, searching, and scanning a month — not for ingest, close, or sheet mirroring (those stay on `/agent/v1`).
+
+## Operating Context
+
+- Routes: `/` and `/ui/*` (static client), `/ui/v1/*` (UI JSON), `/agent/v1/*` (agent; out of scope for this UI).
+- Public repository: never commit or display real personal financial data in fixtures, screenshots, or docs. Tests and demos use invented merchants and amounts only.
+- Single listener, default `127.0.0.1:4321`.
+
+## Capabilities and Constraints
+
+- Existing UI jobs: review queue (confirm, change category, split, exclude, note, skip, undo, ack flags), searchable full list, Twint/manual entry, month selector, full vs open queue.
+- Month summary is shown in the UI from the existing queue payload (no new API, no schema change).
+- Do not change `/agent/v1`, DB schema, parsers, or business logic for this redesign.
+- No PWA/service-worker work in this pass.
+- Vanilla TS + CSS; no new heavy frontend framework.
+- Inferred: `/ui/v1` stays the only data source the client may call.
+
+## Brand Commitments
+
+Owner-pinned for the web UI:
+
+- Calm banking-app layout (Revolut as layout reference): clean cards, big clear amounts, soft neutrals, merchant initial avatars, bottom tab bar, one accent colour.
+- Playful interaction patterns (Rainbow wallet as pattern reference, not its colours): chunky very-rounded pill buttons and cards, bold friendly rounded typography, generous spacing, springy press/scale on taps, smooth bouncy sheet and page transitions.
+- No gradients.
+- Light and dark via `prefers-color-scheme`.
+- System font stack. Amounts use tabular numerals and CHF formatting.
+
+## Evidence on Hand
+
+Synthetic fixtures only (see `app/http/ui.test.ts` and similar). No real ledgers, merchant names, or screenshots of live data.
+
+## Product Principles
+
+- Decide first: the review card is the product; everything else supports finding or understanding a month.
+- Calm first, playful accents: motion acknowledges an action, it does not decorate the page.
+- Phone-first: 44px taps, safe-area insets, one-handed tabs.
+- Public-repo honesty: invented data in every demo.
+
+## Accessibility & Inclusion
+
+- `prefers-reduced-motion` must flatten springs, tilt, and bounce while keeping state changes legible.
+- Body text contrast ≥ 4.5:1; tap targets ≥ 44px.

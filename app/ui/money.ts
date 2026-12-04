@@ -1,10 +1,22 @@
-export function formatChf(cents: number): string {
+export function formatMoney(cents: number, currency: string): string {
   if (!Number.isSafeInteger(cents)) throw new Error(`invalid cents: ${cents}`);
+  if (!currency) throw new Error('invalid currency');
   const sign = cents < 0 ? '-' : '';
   const abs = Math.abs(cents);
   const whole = Math.trunc(abs / 100);
   const frac = String(abs % 100).padStart(2, '0');
-  return `${sign}CHF ${whole}.${frac}`;
+  return `${sign}${currency} ${whole}.${frac}`;
+}
+
+export function formatChf(cents: number): string {
+  return formatMoney(cents, 'CHF');
+}
+
+export function formatAmountNumber(cents: number): string {
+  if (!Number.isSafeInteger(cents)) throw new Error(`invalid cents: ${cents}`);
+  const sign = cents < 0 ? '-' : '';
+  const abs = Math.abs(cents);
+  return `${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
 export function parseChfToCents(raw: string): number {

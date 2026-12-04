@@ -1,0 +1,57 @@
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+export function formatBookedOn(iso: string): string {
+  const parts = iso.split('-').map(Number);
+  const y = parts[0];
+  const m = parts[1];
+  const d = parts[2];
+  if (!y || !m || !d) return iso;
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (Number.isNaN(date.getTime())) return iso;
+  return `${WEEKDAYS[date.getUTCDay()]} ${d} ${MONTHS[m - 1]}`;
+}
+
+export function formatDayHeading(iso: string): string {
+  const parts = iso.split('-').map(Number);
+  const y = parts[0];
+  const m = parts[1];
+  const d = parts[2];
+  if (!y || !m || !d) return iso;
+  return `${d} ${MONTHS[m - 1] ?? iso} ${y}`;
+}
+
+export function merchantInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter((part) => part.length > 0);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) {
+    const word = parts[0]!;
+    return word.slice(0, Math.min(2, word.length)).toUpperCase();
+  }
+  return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
+}
+
+export function avatarTone(key: string): number {
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return hash % 8;
+}
+
+export function formatConfidence(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return 'No guess';
+  return `${Math.round(value * 100)}% sure`;
+}
+
+export function formatRate(rate: number): string {
+  if (!Number.isFinite(rate) || rate <= 0) return '';
+  if (rate >= 100) return rate.toFixed(1);
+  if (rate >= 10) return rate.toFixed(2);
+  return rate.toFixed(3);
+}
+
+export function sourceLabel(source: string): string {
+  if (!source) return source;
+  return source.charAt(0).toUpperCase() + source.slice(1);
+}

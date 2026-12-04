@@ -17,24 +17,35 @@ import {
   type TxCardJson,
   type VerdictJson
 } from './api.js';
-import { formatChf, parseChfToCents } from './money.js';
+import {
+  avatarTone,
+  formatBookedOn,
+  formatConfidence,
+  formatDayHeading,
+  formatRate,
+  merchantInitials,
+  sourceLabel
+} from './format.js';
+import { formatAmountNumber, formatChf, formatMoney, parseChfToCents } from './money.js';
+import { bindSwipe, flyOff } from './motion.js';
+import { filterCards, groupByDay, summariseMonth, type ListFilter } from './summary.js';
 
-type View = 'review' | 'list' | 'manual';
+type View = 'review' | 'list' | 'summary' | 'manual';
 type PickerTarget = 'change' | 'split-a' | 'split-b' | 'split-part';
 
 const monthEl = $<HTMLSelectElement>('month');
 const modeEl = $<HTMLSelectElement>('mode');
+const modeField = $('mode-field');
 const progressEl = $('progress');
+const progressFill = $('progress-fill');
 const closedEl = $('closed');
 const messageEl = $('message');
 const undoEl = $<HTMLButtonElement>('undo');
 const titleEl = $('title');
 const cardContainer = $('card-container');
-const txActions = $('tx-actions');
-const flagActions = $('flag-actions');
 const listEl = $('list');
+const summaryEl = $('summary');
 const searchEl = $<HTMLInputElement>('search');
-const justOneEl = $<HTMLInputElement>('just-one');
 const pickerEl = $('picker');
 const pickerList = $('picker-list');
 const pickerSearch = $<HTMLInputElement>('picker-search');
@@ -48,7 +59,15 @@ const noteText = $<HTMLTextAreaElement>('note-text');
 const views: Record<View, HTMLElement> = {
   review: $('review-view'),
   list: $('list-view'),
+  summary: $('summary-view'),
   manual: $('manual-view')
+};
+
+const titles: Record<View, string> = {
+  review: 'Review',
+  list: 'All cards',
+  summary: 'Month',
+  manual: 'Twint'
 };
 
 let months: MonthRow[] = [];
@@ -57,16 +76,18 @@ let cards: CardJson[] = [];
 let listCards: CardJson[] = [];
 let index = 0;
 let view: View = 'review';
+let listFilter: ListFilter = 'all';
 let lastUndo: { txId: string; expectedRev: number } | null = null;
 let pickerTarget: PickerTarget = 'change';
 let splitPartIndex = 0;
 let splitMode: 'even' | 'custom' = 'even';
 let evenCats: { a: string; b: string } = { a: '', b: '' };
 let customParts: Array<{ category: string; amount_cents: number }> = [];
-let touchStartX = 0;
-let touchStartY = 0;
 let currentCardEl: HTMLElement | null = null;
+let unbindSwipe: (() => void) | null = null;
 let busy = false;
+let decided = 0;
+let total = 0;
 
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -95,7 +116,8 @@ function monthClosed(): boolean {
 }
 
 function remember(): boolean {
-  return !justOneEl.checked;
+  const el = document.getElementById('just-one');
+  return !(el instanceof HTMLInputElement && el.checked);
 }
 
 function categoryLabel(id: string): string {
@@ -144,19 +166,22 @@ function applyDisabled(): void {
     'btn-ack',
     'undo',
     'note-save',
-    'split-save'
+    'split-save',
+    'btn-chip-category'
   ];
   for (const id of ids) {
     const btn = document.getElementById(id);
     if (btn instanceof HTMLButtonElement) btn.disabled = writes;
   }
-  const confirm = $<HTMLButtonElement>('btn-confirm');
-  confirm.disabled = writes || !canConfirm;
-  $<HTMLButtonElement>('btn-ack').disabled = writes || Boolean(currentFlag()?.ack);
+  const confirm = document.getElementById('btn-confirm');
+  if (confirm instanceof HTMLButtonElement) confirm.disabled = writes || !canConfirm;
+  const ack = document.getElementById('btn-ack');
+  if (ack instanceof HTMLButtonElement) ack.disabled = writes || Boolean(currentFlag()?.ack);
   undoEl.disabled = writes || lastUndo === null;
   const submit = document.querySelector<HTMLButtonElement>('#manual-form button[type="submit"]');
   if (submit) submit.disabled = writes;
-  justOneEl.disabled = writes;
+  const justOne = document.getElementById('just-one');
+  if (justOne instanceof HTMLInputElement) justOne.disabled = writes;
 }
 
 function setBusy(next: boolean): void {
@@ -175,13 +200,15 @@ function handleWriteError(err: unknown): void {
 
 function setView(next: View): void {
   view = next;
-  titleEl.textContent = next === 'review' ? 'Review' : next === 'list' ? 'All cards' : 'Twint';
+  titleEl.textContent = titles[next];
   for (const [name, el] of Object.entries(views)) el.hidden = name !== next;
-  document.querySelectorAll<HTMLButtonElement>('.nav button').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.view === next);
+  document.querySelectorAll<HTMLButtonElement>('.tab-bar .tab').forEach((btn) => {
+    const on = btn.dataset.view === next;
+    btn.classList.toggle('active', on);
+    if (on) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
   });
-  document.body.style.paddingBottom =
-    next === 'review' ? 'calc(200px + env(safe-area-inset-bottom))' : 'calc(24px + env(safe-area-inset-bottom))';
+  modeField.hidden = next !== 'review';
 }
 
 function flagChips(card: TxCardJson): string[] {
@@ -191,127 +218,252 @@ function flagChips(card: TxCardJson): string[] {
   return flags;
 }
 
-function renderTxCard(card: TxCardJson, interactive: boolean): HTMLElement {
+function avatarEl(name: string, key: string, large = false): HTMLElement {
   const node = document.createElement('div');
-  node.className = interactive ? 'card' : 'card list-card';
-  const current = card.decision ? verdictLabel(card.decision.verdict) : verdictLabel(card.suggestion.verdict);
-  const role = card.decision ? 'Current' : 'Suggested';
-  const fx =
-    card.tx.original.currency !== 'CHF'
-      ? `${formatChf(card.tx.original.amount_cents).replace('CHF', card.tx.original.currency)}`
-      : '';
-  appendText(node, 'div', 'card-date', card.tx.booked_on);
-  appendText(node, 'div', 'card-merchant', card.tx.merchant_raw);
-  appendText(node, 'div', 'card-source', card.tx.source);
-  appendText(node, 'div', 'card-amount', formatChf(card.tx.chf.amount_cents));
-  if (fx) appendText(node, 'div', 'card-fx', fx);
-  appendText(node, 'div', 'card-category', `${role}: ${current}`);
-  appendText(node, 'div', 'card-explain', card.explanation);
-  const flags = flagChips(card);
-  if (flags.length) {
-    const wrap = document.createElement('div');
-    wrap.className = 'flags';
-    for (const flag of flags) {
-      const chip = document.createElement('span');
-      chip.className = flag === 'reviewed' ? 'flag quiet' : 'flag';
-      chip.textContent = flag.replaceAll('_', ' ');
-      wrap.appendChild(chip);
-    }
-    node.appendChild(wrap);
+  node.className = `avatar avatar-${avatarTone(key)}${large ? ' avatar-lg' : ''}`;
+  node.textContent = merchantInitials(name);
+  node.setAttribute('aria-hidden', 'true');
+  return node;
+}
+
+function appendFlags(parent: HTMLElement, flags: string[]): void {
+  if (flags.length === 0) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'flags';
+  for (const flag of flags) {
+    const chip = document.createElement('span');
+    chip.className = flag === 'fx_missing' || flag === 'fixed_changed' ? 'flag warn' : 'flag';
+    chip.textContent = flag.replaceAll('_', ' ');
+    wrap.appendChild(chip);
   }
-  return node;
+  parent.appendChild(wrap);
 }
 
-function renderFlagCard(card: FlagCardJson): HTMLElement {
-  const node = document.createElement('div');
-  node.className = 'card';
-  const kind = card.flag_kind === 'missing' ? 'Missing fixed bill' : 'Fixed bill amount changed';
-  appendText(node, 'div', 'card-date', card.month);
-  appendText(node, 'div', 'card-merchant', kind);
-  appendText(node, 'div', 'card-category', card.bill_id);
-  appendText(
-    node,
-    'div',
-    'card-explain',
-    card.ack ? `Acknowledged ${card.ack.decided_at ?? ''}`.trim() : 'Needs an ack before close.'
+function fxLine(card: TxCardJson): string {
+  const original = card.tx.original;
+  if (original.currency === 'CHF') return '';
+  const amount = formatMoney(original.amount_cents, original.currency);
+  if (card.tx.chf.status === 'fx_missing' || !card.tx.chf.fx) return `${amount} · rate missing`;
+  const rate = formatRate(card.tx.chf.fx.rate);
+  return rate ? `${amount} at ${rate}` : amount;
+}
+
+function categoryIdOf(verdict: VerdictJson): string {
+  if (verdict.type === 'category') return verdict.category;
+  return '';
+}
+
+function renderTxCard(card: TxCardJson): HTMLElement {
+  const node = document.createElement('article');
+  node.className = 'card review-card card-enter';
+  const face = document.createElement('div');
+  face.className = 'card-face';
+  const accept = document.createElement('div');
+  accept.className = 'swipe-stamp accept';
+  accept.textContent = 'Confirm';
+  const skip = document.createElement('div');
+  skip.className = 'swipe-stamp skip';
+  skip.textContent = 'Skip';
+  const head = document.createElement('div');
+  head.className = 'card-head';
+  const ident = document.createElement('div');
+  ident.className = 'card-id';
+  const merchant = document.createElement('div');
+  merchant.className = 'card-merchant';
+  merchant.textContent = card.tx.merchant_raw;
+  const meta = document.createElement('div');
+  meta.className = 'card-meta';
+  meta.textContent = `${formatBookedOn(card.tx.booked_on)} · ${sourceLabel(card.tx.source)}`;
+  ident.append(merchant, meta);
+  head.append(avatarEl(card.tx.merchant_raw, card.tx.merchant_key, true), ident);
+
+  const amount = document.createElement('div');
+  amount.className = 'amount';
+  const ccy = document.createElement('span');
+  ccy.className = 'amount-ccy';
+  ccy.textContent = 'CHF';
+  const num = document.createElement('span');
+  num.className = 'amount-num';
+  num.textContent = formatAmountNumber(card.tx.chf.amount_cents);
+  amount.append(ccy, num);
+
+  face.append(accept, skip, head, amount);
+  const fx = fxLine(card);
+  if (fx) {
+    const line = document.createElement('div');
+    line.className = 'card-fx';
+    line.textContent = fx;
+    face.appendChild(line);
+  }
+
+  const verdict = card.decision?.verdict ?? card.suggestion.verdict;
+  const chip = document.createElement('button');
+  chip.type = 'button';
+  chip.id = 'btn-chip-category';
+  chip.className = `chip-cat press${verdict.type === 'none' ? ' none' : ''}`;
+  chip.textContent = verdict.type === 'none' ? 'Pick a category' : verdictLabel(verdict);
+  chip.title = card.decision ? 'Saved on this card' : 'Suggested — tap to change';
+  face.appendChild(chip);
+
+  const why = document.createElement('div');
+  why.className = 'why';
+  const whyText = document.createElement('span');
+  whyText.className = 'why-text';
+  whyText.textContent = card.explanation;
+  const whyConf = document.createElement('span');
+  whyConf.className = 'why-conf';
+  whyConf.textContent = card.decision
+    ? `Saved · ${formatConfidence(card.suggestion.confidence)}`
+    : formatConfidence(card.suggestion.confidence);
+  why.append(whyText, whyConf);
+  face.appendChild(why);
+  appendFlags(face, flagChips(card));
+
+  const actions = document.createElement('div');
+  actions.className = 'card-actions';
+  const rememberLabel = document.createElement('label');
+  rememberLabel.className = 'remember';
+  const justOne = document.createElement('input');
+  justOne.type = 'checkbox';
+  justOne.id = 'just-one';
+  rememberLabel.append(justOne, document.createTextNode('Just this one'));
+  actions.appendChild(rememberLabel);
+  actions.append(
+    actionButton('btn-confirm', 'Confirm', 'btn-primary'),
+    actionButton('btn-change', 'Change', 'btn-secondary span-2'),
+    actionButton('btn-split', 'Split', 'btn-ghost'),
+    actionButton('btn-exclude', 'Exclude', 'btn-ghost'),
+    actionButton('btn-note', 'Note', 'btn-ghost'),
+    actionButton('btn-skip', 'Skip', 'btn-warn')
   );
+  node.append(face, actions);
   return node;
 }
 
-function appendText(parent: HTMLElement, tag: string, className: string, text: string): void {
-  const node = document.createElement(tag);
-  node.className = className;
-  node.textContent = text;
-  parent.appendChild(node);
+function renderFlagCard(card: FlagCardJson, interactive: boolean): HTMLElement {
+  if (!interactive) return renderFlagRow(card);
+  const node = document.createElement('article');
+  node.className = 'card review-card card-enter';
+  const kind = card.flag_kind === 'missing' ? 'Missing fixed bill' : 'Fixed bill amount changed';
+  const head = document.createElement('div');
+  head.className = 'card-head';
+  const ident = document.createElement('div');
+  ident.className = 'card-id';
+  const merchant = document.createElement('div');
+  merchant.className = 'card-merchant';
+  merchant.textContent = kind;
+  const meta = document.createElement('div');
+  meta.className = 'card-meta';
+  meta.textContent = `${card.month} · ${card.bill_id}`;
+  ident.append(merchant, meta);
+  head.append(avatarEl(card.bill_id, card.bill_id, true), ident);
+  const why = document.createElement('div');
+  why.className = 'why';
+  const whyText = document.createElement('span');
+  whyText.className = 'why-text';
+  whyText.textContent = card.ack
+    ? `Acknowledged ${card.ack.decided_at ?? ''}`.trim()
+    : 'Needs an ack before close.';
+  why.appendChild(whyText);
+  const actions = document.createElement('div');
+  actions.className = 'card-actions';
+  actions.append(actionButton('btn-ack', 'Ack', 'btn-primary'), actionButton('btn-flag-skip', 'Skip', 'btn-warn'));
+  node.append(head, merchant, meta, why, actions);
+  return node;
 }
 
-function bindSwipe(card: HTMLElement): void {
-  currentCardEl = card;
-  card.addEventListener('touchstart', (e) => {
-    touchStartX = e.touches[0]?.clientX ?? 0;
-    touchStartY = e.touches[0]?.clientY ?? 0;
-  }, { passive: true });
-  card.addEventListener('touchmove', (e) => {
-    if (!touchStartX) return;
-    const x = e.touches[0]?.clientX ?? 0;
-    const y = e.touches[0]?.clientY ?? 0;
-    const dx = x - touchStartX;
-    const dy = y - touchStartY;
-    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 10) {
-      e.preventDefault();
-      card.classList.add('swiping');
-      card.style.transform = `translateX(${dx}px) rotate(${dx / 20}deg)`;
-      card.style.opacity = String(1 - Math.abs(dx) / 400);
-    }
-  }, { passive: false });
-  card.addEventListener('touchend', (e) => {
-    if (!touchStartX) return;
-    const dx = (e.changedTouches[0]?.clientX ?? 0) - touchStartX;
-    card.classList.remove('swiping');
-    if (dx > 100) {
-      void confirmCard(true);
-    } else if (dx < -100) {
-      skipCard();
-    } else {
-      card.style.transform = '';
-      card.style.opacity = '';
-    }
-    touchStartX = 0;
-    touchStartY = 0;
-  }, { passive: true });
+function actionButton(id: string, label: string, className: string): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = id;
+  btn.className = `btn ${className} press`;
+  btn.textContent = label;
+  return btn;
+}
+
+function renderListTx(card: TxCardJson): HTMLElement {
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = 'row press';
+  const verdict = card.decision?.verdict ?? card.suggestion.verdict;
+  const body = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'row-title';
+  title.textContent = card.tx.merchant_raw;
+  const sub = document.createElement('div');
+  sub.className = 'row-sub';
+  sub.textContent = `${verdictLabel(verdict)} · ${sourceLabel(card.tx.source)}`;
+  body.append(title, sub);
+  const amt = document.createElement('div');
+  amt.className = 'row-amt';
+  amt.textContent = formatChf(card.tx.chf.amount_cents);
+  node.append(avatarEl(card.tx.merchant_raw, card.tx.merchant_key), body, amt);
+  return node;
+}
+
+function renderFlagRow(card: FlagCardJson): HTMLElement {
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = 'row press';
+  const kind = card.flag_kind === 'missing' ? 'Missing fixed bill' : 'Amount changed';
+  const body = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'row-title';
+  title.textContent = kind;
+  const sub = document.createElement('div');
+  sub.className = 'row-sub';
+  sub.textContent = `${card.bill_id} · ${card.ack ? 'Acknowledged' : 'Needs ack'}`;
+  body.append(title, sub);
+  node.append(avatarEl(card.bill_id, card.bill_id), body);
+  return node;
 }
 
 function renderReview(): void {
+  unbindSwipe?.();
+  unbindSwipe = null;
+  currentCardEl = null;
   cardContainer.replaceChildren();
-  const card = cards[index];
   closedEl.hidden = !monthClosed();
   undoEl.hidden = lastUndo === null;
+  const card = cards[index];
   if (!card) {
     const empty = document.createElement('div');
     empty.className = 'empty';
-    empty.innerHTML = '<h2>All done</h2><p>No more cards in this queue.</p>';
+    empty.innerHTML = '<h2>All caught up</h2><p>No more cards in this queue.</p>';
+    const toList = document.createElement('button');
+    toList.type = 'button';
+    toList.className = 'btn btn-secondary press';
+    toList.textContent = 'See the full list';
+    toList.addEventListener('click', () => {
+      setView('list');
+      renderList();
+    });
+    empty.appendChild(toList);
     cardContainer.appendChild(empty);
-    txActions.hidden = true;
-    flagActions.hidden = true;
+    applyDisabled();
     return;
   }
   if (card.kind === 'tx') {
-    const node = renderTxCard(card, true);
+    const node = renderTxCard(card);
     cardContainer.appendChild(node);
-    bindSwipe(node);
-    txActions.hidden = false;
-    flagActions.hidden = true;
+    currentCardEl = node;
+    const face = node.querySelector<HTMLElement>('.card-face');
+    if (face) {
+      unbindSwipe = bindSwipe({
+        card: node,
+        handle: face,
+        onAccept: () => void confirmCard(true),
+        onSkip: () => void skipCard(true)
+      });
+    }
   } else {
-    cardContainer.appendChild(renderFlagCard(card));
-    txActions.hidden = true;
-    flagActions.hidden = false;
+    cardContainer.appendChild(renderFlagCard(card, true));
   }
   applyDisabled();
 }
 
 function renderList(): void {
-  const q = searchEl.value.trim().toLowerCase();
-  const matches = listCards.filter((card) => cardMatches(card, q));
+  const matches = filterCards(listCards, searchEl.value, listFilter);
   listEl.replaceChildren();
   if (matches.length === 0) {
     const empty = document.createElement('div');
@@ -320,18 +472,92 @@ function renderList(): void {
     listEl.appendChild(empty);
     return;
   }
-  for (const card of matches) {
-    const node = card.kind === 'tx' ? renderTxCard(card, false) : renderFlagCard(card);
-    node.addEventListener('click', () => {
-      const at = cards.findIndex((row) => sameCard(row, card));
-      if (at >= 0) {
-        index = at;
-        setView('review');
-        renderReview();
-      }
-    });
-    listEl.appendChild(node);
+  for (const group of groupByDay(matches, formatDayHeading)) {
+    const wrap = document.createElement('section');
+    wrap.className = 'day-group';
+    const heading = document.createElement('h2');
+    heading.className = 'day-heading';
+    heading.textContent = group.heading;
+    wrap.appendChild(heading);
+    for (const card of group.cards) {
+      const node = card.kind === 'tx' ? renderListTx(card) : renderFlagRow(card);
+      node.addEventListener('click', () => void openCard(card));
+      wrap.appendChild(node);
+    }
+    listEl.appendChild(wrap);
   }
+}
+
+function renderSummary(): void {
+  const summary = summariseMonth(listCards, categories);
+  summaryEl.replaceChildren();
+  const hero = document.createElement('section');
+  hero.className = 'summary-hero';
+  const amount = document.createElement('div');
+  amount.className = 'amount';
+  const ccy = document.createElement('span');
+  ccy.className = 'amount-ccy';
+  ccy.textContent = 'CHF';
+  const num = document.createElement('span');
+  num.className = 'amount-num';
+  num.textContent = formatAmountNumber(summary.spendCents);
+  amount.append(ccy, num);
+  const stats = document.createElement('div');
+  stats.className = 'summary-stats';
+  stats.innerHTML = `<div>${summary.decidedCount} reviewed</div><div>${summary.openCount} open</div><div>${formatChf(summary.excludedCents)} excluded</div><div>${summary.flagCount} flag${summary.flagCount === 1 ? '' : 's'}</div>`;
+  hero.append(amount, stats);
+  summaryEl.appendChild(hero);
+  if (summary.rows.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = 'Nothing to summarise in this month.';
+    summaryEl.appendChild(empty);
+    return;
+  }
+  const list = document.createElement('div');
+  list.className = 'breakdown';
+  const max = Math.max(...summary.rows.map((row) => Math.abs(row.cents)), 1);
+  for (const row of summary.rows) {
+    const item = document.createElement('div');
+    item.className = 'breakdown-row';
+    const name = document.createElement('div');
+    const leaf = document.createElement('div');
+    leaf.className = 'breakdown-name';
+    leaf.textContent = row.leaf;
+    const group = document.createElement('div');
+    group.className = 'breakdown-group';
+    group.textContent = row.group;
+    name.append(leaf, group);
+    const amt = document.createElement('div');
+    amt.className = 'breakdown-amt';
+    amt.textContent = formatChf(row.cents);
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    const fill = document.createElement('span');
+    fill.style.width = `${Math.round((Math.abs(row.cents) / max) * 100)}%`;
+    bar.appendChild(fill);
+    item.append(name, amt, bar);
+    list.appendChild(item);
+  }
+  summaryEl.appendChild(list);
+}
+
+async function openCard(card: CardJson): Promise<void> {
+  const jump = (): void => {
+    const at = cards.findIndex((row) => sameCard(row, card));
+    if (at >= 0) index = at;
+    setView('review');
+    renderReview();
+  };
+  if (cards.some((row) => sameCard(row, card))) {
+    jump();
+    return;
+  }
+  if (selectedMode() === 'open') {
+    modeEl.value = 'full';
+    await reload();
+  }
+  jump();
 }
 
 function sameCard(a: CardJson, b: CardJson): boolean {
@@ -340,16 +566,6 @@ function sameCard(a: CardJson, b: CardJson): boolean {
     return a.bill_id === b.bill_id && a.flag_kind === b.flag_kind;
   }
   return false;
-}
-
-function cardMatches(card: CardJson, q: string): boolean {
-  if (!q) return true;
-  if (card.kind === 'fixed_flag') {
-    return `${card.bill_id} ${card.flag_kind} ${card.month}`.toLowerCase().includes(q);
-  }
-  return `${card.tx.booked_on} ${card.tx.merchant_raw} ${card.tx.source} ${card.explanation} ${verdictLabel(card.decision?.verdict ?? card.suggestion.verdict)}`
-    .toLowerCase()
-    .includes(q);
 }
 
 function fillMonths(): void {
@@ -365,14 +581,24 @@ function fillMonths(): void {
   }
 }
 
+function paintProgress(): void {
+  const left = Math.max(0, cards.length - index);
+  progressEl.textContent =
+    total === 0 ? 'No cards yet' : `${decided} of ${total} decided · ${left} in queue`;
+  progressFill.style.width = `${total === 0 ? 0 : Math.round((decided / total) * 100)}%`;
+}
+
 async function reload(): Promise<void> {
   const ym = selectedYm();
   if (!ym) {
     cards = [];
     listCards = [];
-    progressEl.textContent = 'No months yet';
+    decided = 0;
+    total = 0;
+    paintProgress();
     renderReview();
     renderList();
+    renderSummary();
     return;
   }
   localStorage.setItem('reviewMonth', ym);
@@ -384,10 +610,13 @@ async function reload(): Promise<void> {
   ]);
   cards = queue.cards;
   listCards = full.cards;
+  decided = prog.decided;
+  total = prog.total;
   if (index > cards.length) index = cards.length;
-  progressEl.textContent = `${prog.decided} of ${prog.total} decided`;
+  paintProgress();
   renderReview();
   renderList();
+  renderSummary();
 }
 
 async function load(): Promise<void> {
@@ -444,6 +673,7 @@ async function postFor(card: TxCardJson, verdict: DecisionBody['verdict'], note?
     if (currentCardEl) {
       currentCardEl.style.transform = '';
       currentCardEl.style.opacity = '';
+      currentCardEl.classList.remove('hint-right', 'hint-left', 'swiping');
     }
     handleWriteError(err);
   } finally {
@@ -459,24 +689,20 @@ async function confirmCard(fromSwipe = false): Promise<void> {
     if (fromSwipe && currentCardEl) {
       currentCardEl.style.transform = '';
       currentCardEl.style.opacity = '';
+      currentCardEl.classList.remove('hint-right', 'hint-left', 'swiping');
     }
     openPicker('change');
     return;
   }
-  if (fromSwipe && currentCardEl) {
-    currentCardEl.style.transform = 'translateX(500px) rotate(30deg)';
-    currentCardEl.style.opacity = '0';
-  }
+  if (fromSwipe && currentCardEl) currentCardEl.style.opacity = '0';
   await postFor(card, verdict);
 }
 
-function skipCard(): void {
-  if (currentCardEl) {
-    currentCardEl.style.transform = 'translateX(-500px) rotate(-30deg)';
-    currentCardEl.style.opacity = '0';
-  }
+async function skipCard(fromSwipe = false): Promise<void> {
+  if (!fromSwipe && currentCardEl) await flyOff(currentCardEl, -1);
   index += 1;
   renderReview();
+  paintProgress();
 }
 
 function openPicker(target: PickerTarget): void {
@@ -500,11 +726,14 @@ function renderPicker(search: string): void {
   for (const [group, cats] of groups) {
     const wrap = document.createElement('div');
     wrap.className = 'category-group';
-    appendText(wrap, 'div', 'category-group-name', group);
+    const name = document.createElement('div');
+    name.className = 'category-group-name';
+    name.textContent = group;
+    wrap.appendChild(name);
     for (const cat of cats) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'category-item';
+      btn.className = 'category-item press';
       btn.textContent = cat.leaf;
       btn.addEventListener('click', () => void selectCategory(cat.id));
       wrap.appendChild(btn);
@@ -531,8 +760,7 @@ function openSplit(): void {
   const card = currentTx();
   if (!card) return;
   splitMode = 'even';
-  const suggested = card.decision?.verdict.type === 'category' ? card.decision.verdict.category
-    : card.suggestion.verdict.type === 'category' ? card.suggestion.verdict.category : '';
+  const suggested = categoryIdOf(card.decision?.verdict ?? card.suggestion.verdict);
   evenCats = { a: suggested, b: '' };
   customParts = [
     { category: suggested, amount_cents: Math.trunc(card.tx.chf.amount_cents / 2) },
@@ -551,12 +779,12 @@ function renderSplitRows(): void {
     splitStatus.textContent = 'Pick two categories for an even split.';
     const a = document.createElement('button');
     a.type = 'button';
-    a.className = 'split-cat';
+    a.className = 'split-cat press';
     a.textContent = evenCats.a ? categoryLabel(evenCats.a) : 'First category';
     a.addEventListener('click', () => openPicker('split-a'));
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'split-cat';
+    b.className = 'split-cat press';
     b.textContent = evenCats.b ? categoryLabel(evenCats.b) : 'Second category';
     b.addEventListener('click', () => openPicker('split-b'));
     splitRows.append(a, b);
@@ -569,7 +797,7 @@ function renderSplitRows(): void {
     row.className = 'split-row';
     const cat = document.createElement('button');
     cat.type = 'button';
-    cat.className = 'split-cat';
+    cat.className = 'split-cat press';
     cat.textContent = part.category ? categoryLabel(part.category) : 'Category';
     cat.addEventListener('click', () => {
       splitPartIndex = i;
@@ -584,8 +812,8 @@ function renderSplitRows(): void {
       } catch {
         customParts[i]!.amount_cents = 0;
       }
-      const total = customParts.reduce((n, row) => n + row.amount_cents, 0);
-      splitStatus.textContent = `${formatChf(total)} of ${formatChf(card.tx.chf.amount_cents)}`;
+      const totalAmt = customParts.reduce((n, row) => n + row.amount_cents, 0);
+      splitStatus.textContent = `${formatChf(totalAmt)} of ${formatChf(card.tx.chf.amount_cents)}`;
     });
     row.append(cat, amt);
     splitRows.appendChild(row);
@@ -722,15 +950,61 @@ async function submitManual(e: Event): Promise<void> {
   }
 }
 
-document.querySelectorAll<HTMLButtonElement>('.nav button').forEach((btn) => {
+function onCardClick(e: Event): void {
+  const target = (e.target as HTMLElement).closest('button');
+  if (!target) return;
+  switch (target.id) {
+    case 'btn-confirm':
+      void confirmCard();
+      break;
+    case 'btn-change':
+    case 'btn-chip-category':
+      openPicker('change');
+      break;
+    case 'btn-split':
+      openSplit();
+      break;
+    case 'btn-exclude':
+      void excludeCard();
+      break;
+    case 'btn-note':
+      openNote();
+      break;
+    case 'btn-skip':
+    case 'btn-flag-skip':
+      void skipCard();
+      break;
+    case 'btn-ack':
+      void ackCurrent();
+      break;
+    default:
+      break;
+  }
+}
+
+document.querySelectorAll<HTMLButtonElement>('.tab-bar .tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     const next = btn.dataset.view;
-    if (next === 'review' || next === 'list' || next === 'manual') {
+    if (next === 'review' || next === 'list' || next === 'summary' || next === 'manual') {
       setView(next);
       if (next === 'list') renderList();
+      if (next === 'summary') renderSummary();
     }
   });
 });
+document.querySelectorAll<HTMLButtonElement>('.chips .chip').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const next = btn.dataset.filter;
+    if (next === 'all' || next === 'open' || next === 'reviewed' || next === 'flags') {
+      listFilter = next;
+      document.querySelectorAll('.chips .chip').forEach((chip) => {
+        chip.classList.toggle('active', chip === btn);
+      });
+      renderList();
+    }
+  });
+});
+cardContainer.addEventListener('click', onCardClick);
 monthEl.addEventListener('change', () => {
   index = 0;
   lastUndo = null;
@@ -741,19 +1015,17 @@ modeEl.addEventListener('change', () => {
   void reload();
 });
 searchEl.addEventListener('input', () => renderList());
-$('btn-confirm').addEventListener('click', () => void confirmCard());
-$('btn-change').addEventListener('click', () => openPicker('change'));
-$('btn-split').addEventListener('click', () => openSplit());
-$('btn-exclude').addEventListener('click', () => void excludeCard());
-$('btn-note').addEventListener('click', () => openNote());
-$('btn-skip').addEventListener('click', () => skipCard());
-$('btn-ack').addEventListener('click', () => void ackCurrent());
-$('btn-flag-skip').addEventListener('click', () => skipCard());
 undoEl.addEventListener('click', () => void undoLast());
+pickerEl.addEventListener('click', (e) => {
+  if (e.target === pickerEl) pickerEl.hidden = true;
+});
 $('picker-close').addEventListener('click', () => {
   pickerEl.hidden = true;
 });
 pickerSearch.addEventListener('input', () => renderPicker(pickerSearch.value));
+splitEl.addEventListener('click', (e) => {
+  if (e.target === splitEl) splitEl.hidden = true;
+});
 $('split-close').addEventListener('click', () => {
   splitEl.hidden = true;
 });
@@ -772,6 +1044,9 @@ splitAdd.addEventListener('click', () => {
   renderSplitRows();
 });
 $('split-save').addEventListener('click', () => void saveSplit());
+noteEl.addEventListener('click', (e) => {
+  if (e.target === noteEl) noteEl.hidden = true;
+});
 $('note-close').addEventListener('click', () => {
   noteEl.hidden = true;
 });

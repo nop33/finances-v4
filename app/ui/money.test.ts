@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatChf, parseChfToCents } from './money.js';
+import { formatAmountNumber, formatChf, formatMoney, parseChfToCents } from './money.js';
 
 test('formatChf renders integer cents as CHF', () => {
   assert.equal(formatChf(1250), 'CHF 12.50');
@@ -9,6 +9,11 @@ test('formatChf renders integer cents as CHF', () => {
   assert.equal(formatChf(100), 'CHF 1.00');
   assert.equal(formatChf(-400), '-CHF 4.00');
   assert.throws(() => formatChf(1.5));
+});
+
+test('formatMoney keeps the same cents layout for other currencies', () => {
+  assert.equal(formatMoney(1120, 'EUR'), 'EUR 11.20');
+  assert.equal(formatAmountNumber(-400), '-4.00');
 });
 
 test('parseChfToCents accepts major units with at most two decimals', () => {
