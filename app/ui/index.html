@@ -9,9 +9,9 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Finances</title>
-  <link rel="manifest" href="/ui/manifest.webmanifest">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/ui/icon.svg">
+  <link rel="apple-touch-icon" href="/ui/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="/ui/styles.css">
 </head>
 <body>
@@ -139,6 +139,7 @@
     </div>
   </div>
 
+  <button type="button" id="sw-update" class="sw-update" hidden>Update available, tap to reload</button>
   <script type="module" src="/ui/app.js"></script>
 </body>
 </html>
