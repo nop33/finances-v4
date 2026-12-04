@@ -407,6 +407,79 @@ test('smoke: the client /ui/v1 calls on a synthetic month move progress', async 
   });
 });
 
+test('GET /manifest.webmanifest and /sw.js are served for PWA install', async () => {
+  const roots = uiRoots();
+  const pngMagic = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  for (const name of ['icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'apple-touch-icon.png']) {
+    const bytes = readFileSync(join(roots.src, 'icons', name));
+    assert.equal(bytes.subarray(0, 8).equals(pngMagic), true);
+  }
+
+  await withServer(async ({ origin }) => {
+    const page = await call(origin, '/');
+    assert.equal(page.status, 200);
+    assert.match(page.text, /href="\/manifest\.webmanifest"/);
+    assert.match(page.text, /apple-touch-icon\.png/);
+    assert.match(page.text, /viewport-fit=cover/);
+    assert.match(page.text, /prefers-color-scheme: light/);
+    assert.match(page.text, /prefers-color-scheme: dark/);
+    assert.match(page.text, /apple-mobile-web-app-capable/);
+    assert.match(page.text, /apple-mobile-web-app-status-bar-style/);
+    assert.match(page.text, /Update available, tap to reload/);
+
+    const manifestRes = await call(origin, '/manifest.webmanifest');
+    assert.equal(manifestRes.status, 200);
+    assert.match(manifestRes.headers.get('content-type') ?? '', /application\/manifest\+json/);
+    const manifest = JSON.parse(manifestRes.text) as {
+      name: string;
+      short_name: string;
+      start_url: string;
+      scope: string;
+      display: string;
+      theme_color: string;
+      background_color: string;
+      icons: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
+    };
+    assert.equal(manifest.name, 'finances v4');
+    assert.equal(manifest.short_name, 'finances');
+    assert.equal(manifest.start_url, '/');
+    assert.equal(manifest.scope, '/');
+    assert.equal(manifest.display, 'standalone');
+    assert.equal(manifest.theme_color, '#1d4ed8');
+    assert.equal(manifest.background_color, '#f3f4f6');
+    assert.ok(manifest.icons.some((icon) => icon.sizes === '192x192' && icon.type === 'image/png'));
+    assert.ok(
+      manifest.icons.some(
+        (icon) => icon.sizes === '512x512' && icon.type === 'image/png' && icon.purpose === 'any'
+      )
+    );
+    assert.ok(
+      manifest.icons.some(
+        (icon) => icon.sizes === '512x512' && icon.type === 'image/png' && icon.purpose === 'maskable'
+      )
+    );
+
+    const sw = await call(origin, '/sw.js');
+    assert.equal(sw.status, 200);
+    assert.match(sw.headers.get('content-type') ?? '', /javascript/);
+    assert.match(sw.text, /finances-v4-shell-[0-9a-f]{12}/);
+    assert.doesNotMatch(sw.text, /__CACHE_VERSION__/);
+    assert.match(sw.text, /startsWith\('\/agent\/v1\/'\)\) return;/);
+    assert.match(sw.text, /startsWith\('\/ui\/v1\/'\)/);
+    assert.match(sw.text, /event\.respondWith\(fetch\(event\.request\)\)/);
+    assert.doesNotMatch(sw.text, /\/ui\/v1[\s\S]*caches\.(put|add)/);
+
+    const png = await call(origin, '/ui/icons/icon-192.png');
+    assert.equal(png.status, 200);
+    assert.match(png.headers.get('content-type') ?? '', /image\/png/);
+    assert.equal((await call(origin, '/ui/sw.js')).status, 404);
+
+    const appJs = await call(origin, '/ui/app.js');
+    assert.match(appJs.text, /isSecureContext/);
+    assert.match(appJs.text, /serviceWorker/);
+  });
+});
+
 test('the UI listener is still createFinancesServer on one port', () => {
   const src = readFileSync(fileURLToPath(new URL('./server.js', import.meta.url)), 'utf8');
   assert.match(src, /tryServeUi/);

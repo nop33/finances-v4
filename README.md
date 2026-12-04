@@ -58,6 +58,35 @@ Default bind is `127.0.0.1:4321`. Open `http://127.0.0.1:4321`.
 - `AGENT_TOKEN` (at least 32 characters) is required only on `/agent/v1/*` (`Authorization: Bearer …`).
 - `/healthz`, `/`, `/ui/*`, and `/ui/v1/*` have no login.
 
+## Install on a phone (PWA)
+
+The review UI is an installable web app. Browsers only offer Add to Home Screen over **HTTPS** (localhost counts for development).
+
+Production is on a Tailscale tailnet, not the public internet. Do not enable Tailscale Funnel.
+
+1. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), enable **MagicDNS** and **HTTPS certificates**.
+2. On the server, publish port `4321` to the tailnet:
+
+```bash
+sudo tailscale serve --bg 4321
+```
+
+The app is then at `https://production-docker.tail3f32ff.ts.net` for tailnet peers only.
+
+Regenerate icons after editing `app/ui/icon.svg` with `npm run icons` from `app/`.
+
+### iOS (Safari)
+
+1. Open the HTTPS URL in Safari (not Chrome).
+2. Tap Share → Add to Home Screen.
+3. Confirm the name and tap Add.
+
+### Android (Chrome)
+
+1. Open the HTTPS URL in Chrome.
+2. Tap the menu → Add to Home screen / Install app.
+3. Confirm.
+
 ## Docker
 
 The image builds `app/` and runs `dist/http/serve.js` on one port. Mount `./data` for the SQLite file and nightly snapshots. Nothing personal is baked into the image.

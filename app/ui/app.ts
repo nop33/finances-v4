@@ -1054,6 +1054,38 @@ $('note-save').addEventListener('click', () => void saveNote());
 $('manual-form').addEventListener('submit', (e) => void submitManual(e));
 $<HTMLInputElement>('manual-date').value = new Date().toISOString().slice(0, 10);
 
+function registerServiceWorker(): void {
+  if (!window.isSecureContext || !('serviceWorker' in navigator)) return;
+  const toast = $<HTMLButtonElement>('sw-update');
+  let pending: ServiceWorker | null = null;
+  const offerReload = (worker: ServiceWorker): void => {
+    if (!navigator.serviceWorker.controller) return;
+    pending = worker;
+    toast.hidden = false;
+  };
+  toast.addEventListener('click', () => {
+    toast.hidden = true;
+    pending?.postMessage('skipWaiting');
+  });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (pending) location.reload();
+  });
+  void navigator.serviceWorker
+    .register('/sw.js', { scope: '/' })
+    .then((reg) => {
+      if (reg.waiting) offerReload(reg.waiting);
+      reg.addEventListener('updatefound', () => {
+        const worker = reg.installing;
+        if (!worker) return;
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'installed') offerReload(worker);
+        });
+      });
+    })
+    .catch(() => {});
+}
+
 void load().catch((err) => {
   showMessage(err instanceof Error ? err.message : 'Failed to load', 'error');
 });
+registerServiceWorker();
