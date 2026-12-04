@@ -1,6 +1,6 @@
 services:
   finances:
-    build: .
+    image: ghcr.io/nop33/finances-v4:${IMAGE_TAG:-main}
     ports:
       - "${BIND_IP:-127.0.0.1}:${PORT:-4321}:4321"
     environment:
@@ -11,4 +11,13 @@ services:
       HISTORY_START: ${HISTORY_START:-2026-10}
     volumes:
       - ${DATA_DIR:-./data}:/data
+    restart: unless-stopped
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
+
+  watchtower:
+    image: nickfedor/watchtower:1.24.3
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: ["--label-enable", "--cleanup", "--interval", "300"]
     restart: unless-stopped

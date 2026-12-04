@@ -134,3 +134,62 @@ Copy `.env.example` to `.env` for compose. `.env` is gitignored.
 Never commit real financial data. `.gitignore` covers `data/`, `*.sqlite*`, `*.db`, `uploads/`, `exports/`, `.env*`, category config files, and CSV/XLSX files.
 
 Tests use small synthetic fixtures with invented merchants and amounts only.
+
+## Deployment
+
+The home server pulls `ghcr.io/nop33/finances-v4:main`. GitHub Actions builds that image (linux/amd64) on every push to `main` and tags it `main` plus the short commit SHA. Watchtower polls GHCR every five minutes and recreates the app container when the running tag's digest changes. The image is built in CI; the server does not run `docker build`.
+
+containrrr/watchtower is archived. Compose uses the maintained fork [nicholas-fedor/watchtower](https://github.com/nicholas-fedor/watchtower) image `nickfedor/watchtower:1.24.3` (Docker API 1.43+, autonegotiates). Only containers with `com.centurylinklabs.watchtower.enable=true` are updated. Old images are removed after a successful update.
+
+`.env`, `data/`, and `*.sqlite` are listed in `.dockerignore` and are not baked into the image. Secrets stay in `.env`; the SQLite file stays on the `DATA_DIR` bind mount.
+
+### First time on the server
+
+1. After the first successful `publish` job, GitHub → Packages → `finances-v4` → Package settings → Change visibility to **Public**.
+   Or keep the package private and log in with a PAT that has `read:packages`:
+
+   ```bash
+   echo "$GHCR_PAT" | docker login ghcr.io -u nop33 --password-stdin
+   ```
+
+   For a private package, Watchtower also needs those credentials. Mount the Docker config into the Watchtower service (`$HOME/.docker/config.json:/config.json:ro`) and recreate it.
+
+2. Env and data are already on the host. Then:
+
+   ```bash
+   git pull
+   mkdir -p "${DATA_DIR:-./data}"
+   docker compose pull
+   docker compose up -d
+   ```
+
+Later image updates do not need `git pull`. Pull compose/config changes (Watchtower service, labels, env) with `git pull` and `docker compose up -d` once.
+
+### Rollback
+
+Every build is also tagged with the short SHA (seven hex chars). Pin it in `.env`:
+
+```
+IMAGE_TAG=a414907
+```
+
+Then:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Watchtower tracks the running tag, so a SHA pin will not roll forward. Delete `IMAGE_TAG` (or set it back to `main`) and repeat pull/up to resume auto-updates.
+
+### Watchtower logs
+
+```bash
+docker compose logs -f --tail=100 watchtower
+```
+
+### Local image build
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build finances
+```

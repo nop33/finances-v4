@@ -4,9 +4,9 @@
 data
 uploads
 exports
-.env
-.env.*
+**/.env
+**/.env.*
 !.env.example
-*.sqlite
-*.sqlite3
-*.db
+**/*.sqlite
+**/*.sqlite3
+**/*.db
