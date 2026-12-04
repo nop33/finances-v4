@@ -193,6 +193,10 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.equal(css.status, 200);
     assert.match(css.headers.get('content-type') ?? '', /text\/css/);
     assert.match(css.text, /\[hidden\]/);
+    assert.match(css.text, /prefers-color-scheme/);
+    assert.match(css.text, /--color-accent/);
+    assert.match(page.text, /tab-bar/);
+    assert.match(page.text, /data-view="summary"/);
 
     const manifest = await call(origin, '/ui/manifest.webmanifest');
     assert.equal(manifest.status, 200);

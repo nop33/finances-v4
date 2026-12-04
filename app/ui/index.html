@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#007AFF">
+  <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c0f14" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Finances Review</title>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Finances</title>
   <link rel="manifest" href="/ui/manifest.webmanifest">
   <link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/ui/icon.svg">
@@ -15,102 +16,126 @@
 </head>
 <body>
   <div class="app">
-    <header class="header">
-      <nav class="nav">
-        <button type="button" data-view="review">Review</button>
-        <button type="button" data-view="list">List</button>
-        <button type="button" data-view="manual">Twint</button>
-      </nav>
-      <h1 id="title">Review</h1>
-      <div class="controls">
-        <select id="month" aria-label="Month"></select>
-        <select id="mode" aria-label="Review mode">
-          <option value="full">Full month</option>
-          <option value="open">Open only</option>
-        </select>
+    <header class="topbar">
+      <div class="topbar-row">
+        <h1 id="title">Review</h1>
+        <button type="button" id="undo" class="text-btn press" hidden>Undo</button>
       </div>
-      <div class="progress-row">
-        <div id="progress">Loading…</div>
-        <button type="button" id="undo" hidden>Undo</button>
+      <div class="controls">
+        <label class="field">
+          <span class="vh">Month</span>
+          <select id="month" aria-label="Month"></select>
+        </label>
+        <label class="field" id="mode-field">
+          <span class="vh">Queue</span>
+          <select id="mode" aria-label="Review mode">
+            <option value="full">Full month</option>
+            <option value="open">Open only</option>
+          </select>
+        </label>
+      </div>
+      <div class="progress-block">
+        <div id="progress" class="progress-label">Loading…</div>
+        <div class="progress-track" aria-hidden="true">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
       </div>
       <div id="closed" class="banner" hidden>This month is closed. Writes are disabled.</div>
       <div id="message" class="banner" hidden></div>
     </header>
 
-    <section id="review-view" class="view">
-      <div id="card-container" class="card-container"></div>
-      <div id="tx-actions" class="actions" hidden>
-        <label class="remember">
-          <input type="checkbox" id="just-one">
-          Just this one
-        </label>
-        <button type="button" class="btn btn-keep" id="btn-confirm">Confirm</button>
-        <button type="button" class="btn btn-change" id="btn-change">Change</button>
-        <button type="button" class="btn btn-split" id="btn-split">Split</button>
-        <button type="button" class="btn btn-exclude" id="btn-exclude">Exclude</button>
-        <button type="button" class="btn btn-note" id="btn-note">Note</button>
-        <button type="button" class="btn btn-skip" id="btn-skip">Skip</button>
-      </div>
-      <div id="flag-actions" class="actions" hidden>
-        <button type="button" class="btn btn-keep" id="btn-ack">Ack</button>
-        <button type="button" class="btn btn-skip" id="btn-flag-skip">Skip</button>
-      </div>
-    </section>
+    <main class="main">
+      <section id="review-view" class="view" aria-label="Review">
+        <div id="card-container" class="deck"></div>
+      </section>
 
-    <section id="list-view" class="view" hidden>
-      <div class="list-tools">
-        <input type="search" id="search" placeholder="Search cards…" autocomplete="off">
-      </div>
-      <div id="list" class="list"></div>
-    </section>
+      <section id="list-view" class="view" hidden aria-label="All cards">
+        <div class="list-toolbar">
+          <input type="search" id="search" placeholder="Search merchant, category, source" autocomplete="off">
+          <div class="chips" role="tablist" aria-label="Filter cards">
+            <button type="button" class="chip press active" data-filter="all">All</button>
+            <button type="button" class="chip press" data-filter="open">Open</button>
+            <button type="button" class="chip press" data-filter="reviewed">Reviewed</button>
+            <button type="button" class="chip press" data-filter="flags">Flags</button>
+          </div>
+        </div>
+        <div id="list" class="list"></div>
+      </section>
 
-    <section id="manual-view" class="view" hidden>
-      <form id="manual-form" class="card form">
-        <label>Date <input type="date" id="manual-date" required></label>
-        <label>Merchant <input type="text" id="manual-merchant" required placeholder="Cafe Example"></label>
-        <label>Amount (CHF) <input type="text" id="manual-amount" inputmode="decimal" required placeholder="12.50"></label>
-        <label>Note <input type="text" id="manual-note" placeholder="optional"></label>
-        <button type="submit" class="btn btn-keep">Add Twint entry</button>
-      </form>
-    </section>
+      <section id="summary-view" class="view" hidden aria-label="Month summary">
+        <div id="summary" class="summary"></div>
+      </section>
+
+      <section id="manual-view" class="view" hidden aria-label="Twint">
+        <form id="manual-form" class="card form">
+          <label>Date <input type="date" id="manual-date" required></label>
+          <label>Merchant <input type="text" id="manual-merchant" required placeholder="Cafe Example"></label>
+          <label>Amount (CHF) <input type="text" id="manual-amount" inputmode="decimal" required placeholder="12.50"></label>
+          <label>Note <input type="text" id="manual-note" placeholder="optional"></label>
+          <button type="submit" class="btn btn-primary press">Add Twint entry</button>
+        </form>
+      </section>
+    </main>
+
+    <nav class="tab-bar" aria-label="Main">
+      <button type="button" class="tab press active" data-view="review">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 9h8M8 13h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Review
+      </button>
+      <button type="button" class="tab press" data-view="list">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12M7 12h12M7 17h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="5" cy="7" r="1.1" fill="currentColor"/><circle cx="5" cy="12" r="1.1" fill="currentColor"/><circle cx="5" cy="17" r="1.1" fill="currentColor"/></svg>
+        List
+      </button>
+      <button type="button" class="tab press" data-view="summary">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11M12 17V7M18 17v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Month
+      </button>
+      <button type="button" class="tab press" data-view="manual">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v8M8 12h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Twint
+      </button>
+    </nav>
   </div>
 
-  <div id="picker" class="modal" hidden>
-    <div class="modal-card">
+  <div id="picker" class="sheet" hidden>
+    <div class="sheet-card">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">
         <h2 id="picker-title">Category</h2>
-        <button type="button" class="modal-close" id="picker-close" aria-label="Close">&times;</button>
+        <button type="button" class="modal-close press" id="picker-close" aria-label="Close">&times;</button>
       </div>
-      <input type="search" id="picker-search" placeholder="Search categories…" autocomplete="off">
+      <input type="search" id="picker-search" placeholder="Search categories" autocomplete="off">
       <div id="picker-list"></div>
     </div>
   </div>
 
-  <div id="split" class="modal" hidden>
-    <div class="modal-card">
+  <div id="split" class="sheet" hidden>
+    <div class="sheet-card">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">
         <h2>Split</h2>
-        <button type="button" class="modal-close" id="split-close" aria-label="Close">&times;</button>
+        <button type="button" class="modal-close press" id="split-close" aria-label="Close">&times;</button>
       </div>
       <div class="split-modes">
-        <button type="button" id="split-even" class="btn btn-split">50/50</button>
-        <button type="button" id="split-custom" class="btn btn-change">Custom parts</button>
+        <button type="button" id="split-even" class="btn btn-secondary press">50 / 50</button>
+        <button type="button" id="split-custom" class="btn btn-ghost press">Custom parts</button>
       </div>
       <div id="split-status" class="split-status"></div>
       <div id="split-rows"></div>
-      <button type="button" id="split-add" class="btn btn-skip" hidden>Add part</button>
-      <button type="button" id="split-save" class="btn btn-keep">Save split</button>
+      <button type="button" id="split-add" class="btn btn-ghost press" hidden>Add part</button>
+      <button type="button" id="split-save" class="btn btn-primary press">Save split</button>
     </div>
   </div>
 
-  <div id="note" class="modal" hidden>
-    <div class="modal-card">
+  <div id="note" class="sheet" hidden>
+    <div class="sheet-card">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">
         <h2>Note</h2>
-        <button type="button" class="modal-close" id="note-close" aria-label="Close">&times;</button>
+        <button type="button" class="modal-close press" id="note-close" aria-label="Close">&times;</button>
       </div>
       <textarea id="note-text" rows="4" placeholder="Optional note"></textarea>
-      <button type="button" id="note-save" class="btn btn-keep">Save with note</button>
+      <button type="button" id="note-save" class="btn btn-primary press">Save with note</button>
     </div>
   </div>
 

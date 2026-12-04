@@ -50,3 +50,6 @@ coverage/
 # Temporary files
 *.tmp
 temp/
+
+# Impeccable working files (DESIGN.md at repo root is the durable record)
+.impeccable/
