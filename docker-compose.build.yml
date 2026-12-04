@@ -1,0 +1,6 @@
+services:
+  finances:
+    build: .
+    image: finances-v4:local
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
