@@ -180,7 +180,6 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.equal(appJs.status, 200);
     assert.match(appJs.headers.get('content-type') ?? '', /javascript/);
     assert.match(appJs.text, /from '\.\/api\.js'/);
-    assert.match(appJs.text, /expected_rev/);
     assert.match(appJs.text, /remember/);
 
     const apiJs = await call(origin, '/ui/api.js');
@@ -196,7 +195,31 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /prefers-color-scheme/);
     assert.match(css.text, /--color-accent/);
     assert.match(page.text, /tab-bar/);
+    assert.match(page.text, /data-view="list"/);
     assert.match(page.text, /data-view="summary"/);
+    assert.match(page.text, /<dialog id="detail" class="dialog-sheet"/);
+    assert.match(page.text, /sheet-grabber/);
+    assert.match(page.text, /id="mark-all"/);
+    assert.match(page.text, /id="category-filter"/);
+    assert.doesNotMatch(page.text, /id="review-view"|id="card-container"|data-view="review"/);
+    assert.doesNotMatch(appJs.text, /bindSwipe|flyOff|swipe-stamp/);
+    assert.match(appJs.text, /changeCategoryBody|openDetail|markAllShown/);
+
+    const colorJs = await call(origin, '/ui/color.js');
+    assert.equal(colorJs.status, 200);
+    assert.match(colorJs.text, /categoryPaint/);
+
+    const sheetJs = await call(origin, '/ui/sheet.js');
+    assert.equal(sheetJs.status, 200);
+    assert.match(sheetJs.text, /pullDownToClose/);
+    assert.match(sheetJs.text, /showModal/);
+
+    const decideJs = await call(origin, '/ui/decide.js');
+    assert.equal(decideJs.status, 200);
+    assert.match(decideJs.text, /changeCategoryBody/);
+    assert.match(decideJs.text, /expected_rev/);
+
+    assert.equal((await call(origin, '/ui/motion.js')).status, 404);
 
     const manifest = await call(origin, '/ui/manifest.webmanifest');
     assert.equal(manifest.status, 200);
@@ -407,6 +430,118 @@ test('smoke: the client /ui/v1 calls on a synthetic month move progress', async 
   });
 });
 
+test('category change from the list saves immediately, marks reviewed, and honours just-this-one', async () => {
+  await withServer(async ({ origin, db }) => {
+    seedUiFixture(db);
+
+    const remembered = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-shop',
+        expected_rev: 0,
+        verdict: { type: 'category', category: 'snacks' },
+        remember: true
+      }
+    });
+    assert.equal(remembered.status, 200);
+    assert.equal(getDecision(db, 'tx-shop')?.rememberMerchant, true);
+    assert.equal(
+      (getDecision(db, 'tx-shop')?.verdict as { type: string; category: string }).category,
+      'snacks'
+    );
+
+    const queue = await call(origin, '/ui/v1/months/2024-10/queue?mode=full');
+    const shop = (
+      queue.json as { cards: Array<{ kind: string; tx?: { id: string }; decision?: { verdict: { category: string } } }> }
+    ).cards.find((card) => card.kind === 'tx' && card.tx?.id === 'tx-shop');
+    assert.equal(shop?.decision?.verdict.category, 'snacks');
+
+    const justOne = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-bakery',
+        expected_rev: 0,
+        verdict: { type: 'category', category: 'coffee' },
+        remember: false
+      }
+    });
+    assert.equal(justOne.status, 200);
+    assert.equal(getDecision(db, 'tx-bakery')?.rememberMerchant, false);
+
+    const open = await call(origin, '/ui/v1/months/2024-10/queue?mode=open');
+    const openIds = (
+      open.json as { cards: Array<{ kind: string; tx?: { id: string } }> }
+    ).cards.filter((card) => card.kind === 'tx').map((card) => card.tx!.id);
+    assert.equal(openIds.includes('tx-shop'), false);
+    assert.equal(openIds.includes('tx-bakery'), false);
+  });
+});
+
+test('sheet actions confirm, split, exclude, note, and mark unreviewed', async () => {
+  await withServer(async ({ origin, db }) => {
+    seedUiFixture(db);
+
+    const confirm = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-cafe',
+        expected_rev: 0,
+        verdict: { type: 'category', category: 'coffee' },
+        remember: true
+      }
+    });
+    assert.equal(confirm.status, 200);
+
+    const split = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-deli',
+        expected_rev: 0,
+        verdict: { type: 'split', even: { a: 'coffee', b: 'snacks' } },
+        remember: true
+      }
+    });
+    assert.equal(split.status, 200);
+
+    const exclude = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-transfer',
+        expected_rev: 0,
+        verdict: { type: 'exclude', reason: 'transfer' },
+        remember: true
+      }
+    });
+    assert.equal(exclude.status, 200);
+
+    const noted = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-market',
+        expected_rev: 0,
+        verdict: { type: 'category', category: 'snacks' },
+        note: 'synthetic sheet note',
+        remember: true
+      }
+    });
+    assert.equal(noted.status, 200);
+    assert.equal(getDecision(db, 'tx-market')?.note, 'synthetic sheet note');
+
+    const unreview = await call(origin, '/ui/v1/decisions/tx-cafe/undo', {
+      method: 'POST',
+      body: { expected_rev: getDecision(db, 'tx-cafe')!.rev }
+    });
+    assert.equal(unreview.status, 200);
+    assert.equal(getDecision(db, 'tx-cafe'), undefined);
+
+    const ack = await call(origin, '/ui/v1/acks', {
+      method: 'POST',
+      body: { month: '2024-10', bill_id: 'example-rent', kind: 'missing' }
+    });
+    assert.equal(ack.status, 200);
+  });
+});
+
 test('GET /manifest.webmanifest and /sw.js are served for PWA install', async () => {
   const roots = uiRoots();
   const pngMagic = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -468,6 +603,10 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(sw.text, /startsWith\('\/ui\/v1\/'\)/);
     assert.match(sw.text, /event\.respondWith\(fetch\(event\.request\)\)/);
     assert.doesNotMatch(sw.text, /\/ui\/v1[\s\S]*caches\.(put|add)/);
+    assert.match(sw.text, /\/ui\/color\.js/);
+    assert.match(sw.text, /\/ui\/sheet\.js/);
+    assert.match(sw.text, /\/ui\/decide\.js/);
+    assert.doesNotMatch(sw.text, /\/ui\/motion\.js/);
 
     const png = await call(origin, '/ui/icons/icon-192.png');
     assert.equal(png.status, 200);

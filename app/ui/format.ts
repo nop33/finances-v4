@@ -44,6 +44,11 @@ export function formatConfidence(value: number): string {
   return `${Math.round(value * 100)}% sure`;
 }
 
+export function formatConfidenceShort(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '';
+  return `${Math.round(value * 100)}%`;
+}
+
 export function formatRate(rate: number): string {
   if (!Number.isFinite(rate) || rate <= 0) return '';
   if (rate >= 100) return rate.toFixed(1);

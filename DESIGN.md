@@ -52,11 +52,11 @@ components:
 
 ## Overview
 
-Finances is a one-person monthly close on a phone. The visual world is a calm banking surface (soft neutrals, one blue accent, big tabular CHF amounts, merchant initial avatars, bottom tabs) with Rainbow-like control language: chunky pills, 28px cards, springy press and swipe. Light and dark follow `prefers-color-scheme`. No gradients.
+Finances is a one-person monthly close on a phone. The visual world is a calm banking surface (soft neutrals, one blue accent, big tabular CHF amounts, merchant initial avatars, bottom tabs) with Rainbow-like control language: chunky pills, 28px cards, springy press. Light and dark follow `prefers-color-scheme`. No gradients.
 
 ## Colors
 
-Restrained. `--color-bg` / `--color-surface` / `--color-ink` carry the shell. `--color-accent` (`#1d4ed8` light, `#6b9cff` dark) is for primary actions, the active tab, and progress only. Accept and skip tints appear only as swipe hints. Semantic red is for true problems (`fx_missing`), not for “new merchant”.
+Restrained. `--color-bg` / `--color-surface` / `--color-ink` carry the shell. `--color-accent` (`#1d4ed8` light, `#6b9cff` dark) is for primary actions, the active tab, and progress only. Each leaf category has a stable colour from its id, in a hue family for its tier (need / want / gifting / savings). Semantic red is for true problems (`fx_missing`), not for “new merchant”.
 
 ## Typography
 
@@ -64,7 +64,7 @@ System rounded stack (`ui-rounded`, SF Pro Rounded, then system-ui). No hosted f
 
 ## Layout
 
-Mobile-first at 375px, centered column to 430–480px. Fixed top chrome (title, month, progress), scrolling main, bottom tab bar (Review, List, Month, Twint) with safe-area insets. Tap targets ≥ 44px. Review actions live inside the card.
+Mobile-first at 375px, centered column to 430–480px. Fixed top chrome (title, month, progress), scrolling main, bottom tab bar (Review, Month, Twint) with safe-area insets. Tap targets ≥ 44px. `/` is the month list; a row opens a native bottom sheet.
 
 ## Elevation & Depth
 
@@ -76,13 +76,12 @@ Pills for buttons, chips, inputs, and tabs (`999px`). Cards and sheets use 28–
 
 ## Components
 
-- **Review card:** avatar + merchant + date, huge CHF, FX line, tappable category chip, secondary why + confidence, then Confirm / Change / Split / Exclude / Note / Skip. Swipe right confirms (green hint + tilt), left skips (amber). Springs respect `prefers-reduced-motion`.
-- **List:** sticky search, filter chips, day groups, compact rows.
-- **Month:** hero CHF total, category bars from the existing queue payload.
-- **Sheets:** category picker, split, note.
+- **List:** home view. Sticky search, unreviewed/category filters, day groups. Each row shows merchant, CHF, source, coloured category chip, reviewed mark, confidence, and anomaly flags. Chip opens the picker; check confirms; row body opens the sheet.
+- **Month:** hero CHF total, category bars in that category’s colour, from the existing queue payload.
+- **Sheets:** native `<dialog>` bottom sheets (slide-up, grabber, backdrop, pull-down dismiss). Detail holds split / change / exclude / note / reviewed. Picker is searchable and colour-coded.
 
 ## Do's and Don'ts
 
-Do: keep the palette calm; put the decision on the card; use springs for press, swipe, and sheets.
+Do: keep the palette calm; decide from the list; use springs for press and sheets.
 
-Don't: add gradients; introduce a second accent; move actions into a docked bar; screenshot or commit real ledger data.
+Don't: add gradients; introduce a second accent; bring back swipe review; screenshot or commit real ledger data.
