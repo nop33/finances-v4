@@ -26,13 +26,6 @@
           <span class="vh">Month</span>
           <select id="month" aria-label="Month"></select>
         </label>
-        <label class="field" id="mode-field">
-          <span class="vh">Queue</span>
-          <select id="mode" aria-label="Review mode">
-            <option value="full">Full month</option>
-            <option value="open">Open only</option>
-          </select>
-        </label>
       </div>
       <div class="progress-block">
         <div id="progress" class="progress-label">Loading…</div>
@@ -45,19 +38,22 @@
     </header>
 
     <main class="main">
-      <section id="review-view" class="view" aria-label="Review">
-        <div id="card-container" class="deck"></div>
-      </section>
-
-      <section id="list-view" class="view" hidden aria-label="All cards">
+      <section id="list-view" class="view" aria-label="Review">
         <div class="list-toolbar">
           <input type="search" id="search" placeholder="Search merchant, category, source" autocomplete="off">
+          <label class="field">
+            <span class="vh">Category</span>
+            <select id="category-filter" aria-label="Filter by category">
+              <option value="">All categories</option>
+            </select>
+          </label>
           <div class="chips" role="tablist" aria-label="Filter cards">
             <button type="button" class="chip press active" data-filter="all">All</button>
-            <button type="button" class="chip press" data-filter="open">Open</button>
+            <button type="button" class="chip press" data-filter="open">Unreviewed</button>
             <button type="button" class="chip press" data-filter="reviewed">Reviewed</button>
             <button type="button" class="chip press" data-filter="flags">Flags</button>
           </div>
+          <button type="button" id="mark-all" class="btn btn-secondary press">Mark all shown as reviewed</button>
         </div>
         <div id="list" class="list"></div>
       </section>
@@ -78,13 +74,9 @@
     </main>
 
     <nav class="tab-bar" aria-label="Main">
-      <button type="button" class="tab press active" data-view="review">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 9h8M8 13h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        Review
-      </button>
-      <button type="button" class="tab press" data-view="list">
+      <button type="button" class="tab press active" data-view="list">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12M7 12h12M7 17h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="5" cy="7" r="1.1" fill="currentColor"/><circle cx="5" cy="12" r="1.1" fill="currentColor"/><circle cx="5" cy="17" r="1.1" fill="currentColor"/></svg>
-        List
+        Review
       </button>
       <button type="button" class="tab press" data-view="summary">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11M12 17V7M18 17v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -97,25 +89,39 @@
     </nav>
   </div>
 
-  <div id="picker" class="sheet" hidden>
-    <div class="sheet-card">
-      <div class="sheet-handle" aria-hidden="true"></div>
-      <div class="modal-head">
-        <h2 id="picker-title">Category</h2>
-        <button type="button" class="modal-close press" id="picker-close" aria-label="Close">&times;</button>
-      </div>
+  <dialog id="detail" class="dialog-sheet" aria-labelledby="detail-title">
+    <button type="button" class="sheet-grabber" aria-label="Close"></button>
+    <div class="dialog-sheet-header">
+      <h2 id="detail-title">Transaction</h2>
+      <button type="button" class="modal-close press" id="detail-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="dialog-sheet-body" id="detail-body"></div>
+    <div class="dialog-sheet-footer" id="detail-actions"></div>
+  </dialog>
+
+  <dialog id="picker" class="dialog-sheet" aria-labelledby="picker-title">
+    <button type="button" class="sheet-grabber" aria-label="Close"></button>
+    <div class="dialog-sheet-header">
+      <h2 id="picker-title">Category</h2>
+      <button type="button" class="modal-close press" id="picker-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="dialog-sheet-body">
       <input type="search" id="picker-search" placeholder="Search categories" autocomplete="off">
+      <label class="remember">
+        <input type="checkbox" id="just-one">
+        Just this one
+      </label>
       <div id="picker-list"></div>
     </div>
-  </div>
+  </dialog>
 
-  <div id="split" class="sheet" hidden>
-    <div class="sheet-card">
-      <div class="sheet-handle" aria-hidden="true"></div>
-      <div class="modal-head">
-        <h2>Split</h2>
-        <button type="button" class="modal-close press" id="split-close" aria-label="Close">&times;</button>
-      </div>
+  <dialog id="split" class="dialog-sheet" aria-labelledby="split-title">
+    <button type="button" class="sheet-grabber" aria-label="Close"></button>
+    <div class="dialog-sheet-header">
+      <h2 id="split-title">Split</h2>
+      <button type="button" class="modal-close press" id="split-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="dialog-sheet-body">
       <div class="split-modes">
         <button type="button" id="split-even" class="btn btn-secondary press">50 / 50</button>
         <button type="button" id="split-custom" class="btn btn-ghost press">Custom parts</button>
@@ -123,21 +129,40 @@
       <div id="split-status" class="split-status"></div>
       <div id="split-rows"></div>
       <button type="button" id="split-add" class="btn btn-ghost press" hidden>Add part</button>
+    </div>
+    <div class="dialog-sheet-footer">
       <button type="button" id="split-save" class="btn btn-primary press">Save split</button>
     </div>
-  </div>
+  </dialog>
 
-  <div id="note" class="sheet" hidden>
-    <div class="sheet-card">
-      <div class="sheet-handle" aria-hidden="true"></div>
-      <div class="modal-head">
-        <h2>Note</h2>
-        <button type="button" class="modal-close press" id="note-close" aria-label="Close">&times;</button>
-      </div>
+  <dialog id="note" class="dialog-sheet" aria-labelledby="note-title">
+    <button type="button" class="sheet-grabber" aria-label="Close"></button>
+    <div class="dialog-sheet-header">
+      <h2 id="note-title">Note</h2>
+      <button type="button" class="modal-close press" id="note-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="dialog-sheet-body">
       <textarea id="note-text" rows="4" placeholder="Optional note"></textarea>
+    </div>
+    <div class="dialog-sheet-footer">
       <button type="button" id="note-save" class="btn btn-primary press">Save with note</button>
     </div>
-  </div>
+  </dialog>
+
+  <dialog id="confirm-all" class="dialog-sheet" aria-labelledby="confirm-all-title">
+    <button type="button" class="sheet-grabber" aria-label="Close"></button>
+    <div class="dialog-sheet-header">
+      <h2 id="confirm-all-title">Mark reviewed</h2>
+      <button type="button" class="modal-close press" id="confirm-all-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="dialog-sheet-body">
+      <p id="confirm-all-copy" class="sheet-copy"></p>
+    </div>
+    <div class="dialog-sheet-footer">
+      <button type="button" id="confirm-all-cancel" class="btn btn-ghost press">Cancel</button>
+      <button type="button" id="confirm-all-ok" class="btn btn-primary press">Mark reviewed</button>
+    </div>
+  </dialog>
 
   <button type="button" id="sw-update" class="sw-update" hidden>Update available, tap to reload</button>
   <script type="module" src="/ui/app.js"></script>

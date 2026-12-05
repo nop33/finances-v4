@@ -33,28 +33,49 @@ export function listStatus(card: CardJson): ListFilter {
   return card.decision ? 'reviewed' : 'open';
 }
 
-export function filterCards(cards: readonly CardJson[], q: string, filter: ListFilter): CardJson[] {
+export type FilterOpts = {
+  category?: string;
+  label?: (id: string) => string;
+};
+
+export function categoryIdsOf(verdict: VerdictJson): string[] {
+  if (verdict.type === 'category') return [verdict.category];
+  if (verdict.type === 'split') return verdict.parts.map((part) => part.category);
+  return [];
+}
+
+export function filterCards(
+  cards: readonly CardJson[],
+  q: string,
+  filter: ListFilter,
+  opts: FilterOpts = {}
+): CardJson[] {
   const needle = q.trim().toLowerCase();
+  const category = opts.category ?? '';
   return cards.filter((card) => {
     if (filter !== 'all' && listStatus(card) !== filter) return false;
+    if (category) {
+      if (card.kind !== 'tx') return false;
+      if (!categoryIdsOf(activeVerdict(card)).includes(category)) return false;
+    }
     if (!needle) return true;
-    return cardSearchText(card).includes(needle);
+    return cardSearchText(card, opts.label).includes(needle);
   });
 }
 
-export function cardSearchText(card: CardJson): string {
+export function cardSearchText(card: CardJson, label?: (id: string) => string): string {
   if (card.kind === 'fixed_flag') {
     return `${card.bill_id} ${card.flag_kind} ${card.month}`.toLowerCase();
   }
   const verdict = activeVerdict(card);
-  return `${card.tx.booked_on} ${card.tx.merchant_raw} ${card.tx.source} ${card.explanation} ${verdictText(verdict)}`.toLowerCase();
+  return `${card.tx.booked_on} ${card.tx.merchant_raw} ${card.tx.source} ${card.tx.account} ${card.explanation} ${verdictText(verdict, label)}`.toLowerCase();
 }
 
-function verdictText(verdict: VerdictJson): string {
+function verdictText(verdict: VerdictJson, label?: (id: string) => string): string {
   if (verdict.type === 'none') return 'uncategorised';
-  if (verdict.type === 'category') return verdict.category;
+  if (verdict.type === 'category') return `${verdict.category} ${label?.(verdict.category) ?? ''}`;
   if (verdict.type === 'exclude') return `exclude ${verdict.reason}`;
-  return verdict.parts.map((part) => part.category).join(' ');
+  return verdict.parts.map((part) => `${part.category} ${label?.(part.category) ?? ''}`).join(' ');
 }
 
 export function groupByDay(

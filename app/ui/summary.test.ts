@@ -107,4 +107,7 @@ test('filterCards matches merchant text and status chips', () => {
   assert.equal(filterCards(cards, 'cafe', 'all').length, 1);
   assert.equal(filterCards(cards, '', 'open').length, 1);
   assert.equal(filterCards(cards, '', 'reviewed').length, 1);
+  assert.equal(filterCards(cards, 'Food', 'all', { label: (id) => (id === 'coffee' ? 'Food / Coffee' : id) }).length, 1);
+  assert.equal(filterCards(cards, '', 'all', { category: 'coffee' }).length, 1);
+  assert.equal(filterCards(cards, '', 'all', { category: 'snacks' }).length, 0);
 });

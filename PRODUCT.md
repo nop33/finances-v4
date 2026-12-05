@@ -18,7 +18,7 @@ Success is a finished month: every transaction has a verdict (category, split, o
 
 ## Positioning
 
-The owner reviews a queue of cards (transactions plus fixed-bill flags) with suggestions already applied from merchant memory and rules. The UI is for deciding, searching, and scanning a month — not for ingest, close, or sheet mirroring (those stay on `/agent/v1`).
+The owner reviews a month as a list (transactions plus fixed-bill flags) with suggestions already applied from merchant memory and rules. Category can be changed from the row; the row body opens a bottom sheet for the rest. The UI is for deciding, searching, and scanning a month — not for ingest, close, or sheet mirroring (those stay on `/agent/v1`).
 
 ## Operating Context
 
@@ -28,10 +28,9 @@ The owner reviews a queue of cards (transactions plus fixed-bill flags) with sug
 
 ## Capabilities and Constraints
 
-- Existing UI jobs: review queue (confirm, change category, split, exclude, note, skip, undo, ack flags), searchable full list, Twint/manual entry, month selector, full vs open queue.
+- Existing UI jobs: month list (confirm, change category, split, exclude, note, undo, ack flags, mark all shown as reviewed), Twint/manual entry, month selector, unreviewed and category filters.
 - Month summary is shown in the UI from the existing queue payload (no new API, no schema change).
 - Do not change `/agent/v1`, DB schema, parsers, or business logic for this redesign.
-- No PWA/service-worker work in this pass.
 - Vanilla TS + CSS; no new heavy frontend framework.
 - Inferred: `/ui/v1` stays the only data source the client may call.
 
@@ -51,12 +50,12 @@ Synthetic fixtures only (see `app/http/ui.test.ts` and similar). No real ledgers
 
 ## Product Principles
 
-- Decide first: the review card is the product; everything else supports finding or understanding a month.
+- Decide first: the month list is the product; the sheet is for details and the rest of the actions.
 - Calm first, playful accents: motion acknowledges an action, it does not decorate the page.
 - Phone-first: 44px taps, safe-area insets, one-handed tabs.
 - Public-repo honesty: invented data in every demo.
 
 ## Accessibility & Inclusion
 
-- `prefers-reduced-motion` must flatten springs, tilt, and bounce while keeping state changes legible.
+- `prefers-reduced-motion` must flatten springs and sheet motion while keeping state changes legible.
 - Body text contrast ≥ 4.5:1; tap targets ≥ 44px.

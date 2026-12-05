@@ -4,6 +4,7 @@ import {
   avatarTone,
   formatBookedOn,
   formatConfidence,
+  formatConfidenceShort,
   formatDayHeading,
   formatRate,
   merchantInitials,
@@ -23,6 +24,8 @@ test('formatBookedOn is a short weekday date', () => {
 
 test('formatConfidence and rate stay compact', () => {
   assert.equal(formatConfidence(0.7), '70% sure');
+  assert.equal(formatConfidenceShort(0.7), '70%');
+  assert.equal(formatConfidenceShort(0), '');
   assert.equal(formatConfidence(0), 'No guess');
   assert.equal(formatRate(1.1164), '1.116');
   assert.equal(sourceLabel('neon'), 'Neon');
