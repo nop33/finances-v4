@@ -52,7 +52,7 @@ Finances is a one-person monthly close on a phone. The visual world is a calm ba
 
 ## Colors
 
-Restrained. `--color-bg` / `--color-surface` / `--color-ink` carry the shell. `--color-accent` (`#1d4ed8`) is for primary actions, the active tab, and progress only. Each leaf category has a stable colour from its id, in a hue family for its tier (need / want / gifting / savings). Semantic red is for true problems (`fx_missing`), not for “new merchant”.
+Restrained. `--color-bg` / `--color-surface` / `--color-ink` carry the shell. `--color-accent` (`#1d4ed8`) is for primary actions, the active tab, and progress only. Each top-level category group has one saturated colour; every leaf in that group shares it. Avatars are a solid group-colour circle with a white icon. Chips use a light tint of the same hue with dark ink. Semantic red is for true problems (`fx_missing`), not for “new merchant”.
 
 ## Typography
 

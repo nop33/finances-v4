@@ -213,7 +213,9 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     const colorJs = await call(origin, '/ui/color.js');
     assert.equal(colorJs.status, 200);
     assert.match(colorJs.text, /categoryPaint/);
+    assert.match(colorJs.text, /GROUP_COLORS/);
     assert.doesNotMatch(colorJs.text, /bgDark|inkDark|cat-bg-dark|cat-ink-dark/);
+    assert.doesNotMatch(colorJs.text, /TIER_HUE|hash32|TIER_SPAN/);
 
     const lucideJs = await call(origin, '/ui/lucide.js');
     assert.equal(lucideJs.status, 200);

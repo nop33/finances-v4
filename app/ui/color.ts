@@ -1,45 +1,83 @@
 export type CategoryPaint = {
-  hue: number;
   bg: string;
   ink: string;
   bar: string;
 };
 
-/** Hue family centres: need blue, want orange, gifting purple, savings green. */
-const TIER_HUE: Record<string, number> = {
-  need: 212,
-  want: 22,
-  gifting: 304,
-  savings: 148
+/** One saturated colour per top-level group. Leaves inherit the group. */
+export const GROUP_COLORS: Record<string, string> = {
+  'Admin/bank-fees': '#A16207',
+  Backups: '#06B6D4',
+  Education: '#4F46E5',
+  Food: '#FF7A2F',
+  'Gifts/Donations': '#84CC16',
+  Health: '#22C55E',
+  Hobbies: '#EF4444',
+  Home: '#14B8A6',
+  Pension: '#D97706',
+  Recreation: '#F5C518',
+  'Security/Safety': '#475569',
+  Shopping: '#F0449A',
+  Telecommunication: '#3B82F6',
+  Transport: '#7B5CF0',
+  Traveling: '#2AA7F5',
+  'Wellness/Beauty': '#FB7185',
+  Work: '#C026D3'
 };
 
-const TIER_SPAN = 52;
+export const UNKNOWN_GROUP_COLOR = '#6B7280';
 
-export function hash32(value: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < value.length; i++) {
-    h ^= value.charCodeAt(i);
-    h = Math.imul(h, 16777619);
+/** Same parent walk as the icon resolver: last `/` segment's parent, then up. */
+export function categoryGroup(id: string): string {
+  let key = id;
+  while (true) {
+    if (Object.hasOwn(GROUP_COLORS, key)) return key;
+    const slash = key.lastIndexOf('/');
+    if (slash <= 0) return id;
+    key = key.slice(0, slash);
   }
-  return h >>> 0;
+}
+
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: number } {
+  r /= 255;
+  g /= 255;
+  b /= 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+  else if (max === g) h = ((b - r) / d + 2) / 6;
+  else h = ((r - g) / d + 4) / 6;
+  return { h: h * 360, s, l };
 }
 
 function hsl(h: number, s: number, l: number): string {
-  return `hsl(${Math.round(h)} ${s}% ${l}%)`;
+  return `hsl(${Math.round(h)} ${Math.round(s)}% ${Math.round(l)}%)`;
 }
 
-export function categoryPaint(id: string, tier = 'want'): CategoryPaint {
-  const hash = hash32(id);
-  const base = TIER_HUE[tier] ?? TIER_HUE.want!;
-  const t = (hash % 1000) / 1000;
-  const hue = (base + t * TIER_SPAN - TIER_SPAN / 2 + 360) % 360;
-  const satShift = hash % 8;
+function paintFromHex(hex: string): CategoryPaint {
+  const rgb = hexToRgb(hex);
+  const { h, s } = rgbToHsl(rgb.r, rgb.g, rgb.b);
+  const sat = s * 100;
   return {
-    hue,
-    bg: hsl(hue, 58 + satShift, 90),
-    ink: hsl(hue, 62, 26),
-    bar: hsl(hue, 58, 46)
+    bg: hsl(h, Math.min(Math.max(sat, 28), 72), 93),
+    ink: hsl(h, Math.min(Math.max(sat, 45), 78), 24),
+    bar: hex
   };
+}
+
+export function categoryPaint(id: string): CategoryPaint {
+  const group = categoryGroup(id);
+  return paintFromHex(GROUP_COLORS[group] ?? UNKNOWN_GROUP_COLOR);
 }
 
 export function applyCategoryPaint(el: HTMLElement, paint: CategoryPaint | null): void {

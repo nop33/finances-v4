@@ -153,8 +153,7 @@ function categoryLeaf(id: string): string {
 }
 
 function paintForCategory(id: string) {
-  const cat = categoryOf(id);
-  return categoryPaint(id, cat?.tier ?? 'want');
+  return categoryPaint(id);
 }
 
 function verdictLabel(verdict: VerdictJson | null | undefined): string {
@@ -253,10 +252,11 @@ function initialsAvatar(name: string, key: string, large = false): HTMLElement {
 
 function categoryAvatar(categoryId: string | null | undefined, large = false): HTMLElement {
   const node = document.createElement('div');
-  node.className = `avatar${large ? ' avatar-lg' : ''}`;
+  const paint = categoryId && categoryId !== 'uncategorised' ? paintForCategory(categoryId) : null;
+  node.className = `avatar${large ? ' avatar-lg' : ''}${paint ? ' avatar-cat' : ''}`;
   node.setAttribute('aria-hidden', 'true');
   node.appendChild(categoryIconSvg(categoryId));
-  if (categoryId && categoryId !== 'uncategorised') applyCategoryPaint(node, paintForCategory(categoryId));
+  applyCategoryPaint(node, paint);
   return node;
 }
 
@@ -767,7 +767,7 @@ function renderPicker(search: string): void {
       btn.type = 'button';
       btn.className = 'category-item press';
       btn.textContent = cat.leaf;
-      applyCategoryPaint(btn, categoryPaint(cat.id, cat.tier));
+      applyCategoryPaint(btn, categoryPaint(cat.id));
       btn.addEventListener('click', () => void selectCategory(cat.id));
       wrap.appendChild(btn);
     }
