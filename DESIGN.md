@@ -52,7 +52,7 @@ Finances is a one-person monthly close on a phone. The visual world is a calm ba
 
 ## Colors
 
-Restrained. `--color-bg` / `--color-surface` / `--color-ink` carry the shell. `--color-accent` (`#1d4ed8`) is for primary actions, the active tab, and progress only. Each top-level category group has one saturated colour; every leaf in that group shares it. Avatars are a solid group-colour circle with a white icon. Chips use a light tint of the same hue with dark ink. Semantic red is for true problems (`fx_missing`), not for “new merchant”.
+Restrained. `--color-bg` / `--color-surface` / `--color-ink` carry the shell. `--color-accent` (`#1d4ed8`) is for primary actions and the active tab. Uncategorised rows and the Needs attention count bubble use `--uncat-bg` (`#e9e6f4`) and `--uncat-accent` (`#5c5480`); the active toggle inverts the bubble (accent background, white text). Low-confidence % uses `--color-warn`. Each top-level category group has one saturated colour; every leaf in that group shares it. Avatars are a solid group-colour circle with a white icon. Chips use a light tint of the same hue with dark ink. Semantic red is for true problems (`fx_missing`), not for “new merchant”.
 
 ## Typography
 
@@ -60,7 +60,7 @@ System rounded stack (`ui-rounded`, SF Pro Rounded, then system-ui). No hosted f
 
 ## Layout
 
-Mobile-first at 375px, centered column to 430–480px. Fixed top chrome (title, month, progress), scrolling main, bottom tab bar (Review, Month, Twint) with safe-area insets. Tap targets ≥ 44px. `/` is the month list; a row opens a native bottom sheet.
+Mobile-first at 375px, centered column to 430–480px. Fixed top chrome (title, month select at content width, Needs attention toggle), scrolling main, bottom tab bar (Review, Month, Twint) with safe-area insets. Tap targets ≥ 44px. `/` is the month list; a row opens a native bottom sheet.
 
 ## Elevation & Depth
 
@@ -72,9 +72,9 @@ Pills for buttons, chips, inputs, and tabs (`999px`). Cards and sheets use 28–
 
 ## Components
 
-- **List:** home view. Sticky search, unreviewed/category filters, day groups. Each row shows merchant, CHF, source, coloured category chip, reviewed mark, confidence, and anomaly flags. Chip opens the picker; check confirms; row body opens the sheet.
+- **List:** home view. Month select and Needs attention toggle, day groups. Each row shows merchant, CHF, source, category name, anomaly flags, optional amber confidence when auto-category is below 70%, and a faint italic note. Uncategorised rows are a lavender card with a dashed accent ring around a solid “?”. Category name opens the picker; row body opens the sheet. No per-row checkmarks.
 - **Month:** hero CHF total, category bars in that category’s colour, from the existing queue payload.
-- **Sheets:** native `<dialog>` bottom sheets (slide-up, grabber, backdrop, pull-down dismiss). Detail holds split / change / exclude / note / reviewed. Picker is searchable and colour-coded.
+- **Sheets:** native `<dialog>` bottom sheets (slide-up, grabber, backdrop, pull-down dismiss). Detail holds split / change / exclude / note. Picker is searchable and colour-coded.
 
 ## Do's and Don'ts
 

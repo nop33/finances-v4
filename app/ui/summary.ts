@@ -6,7 +6,17 @@ export function isPaidForSomeone(id: string | null | undefined): boolean {
   return id === PAID_FOR_SOMEONE_ID;
 }
 
-export type ListFilter = 'all' | 'open' | 'flags';
+export const ATTENTION_CONFIDENCE = 0.7;
+
+const ATTENTION_FLAGS = new Set([
+  'new_merchant',
+  'unusual_amount',
+  'near_duplicate',
+  'fx_missing',
+  'fixed_changed'
+]);
+
+export type ListFilter = 'all' | 'attention';
 
 export type DayGroup = {
   key: string;
@@ -24,9 +34,6 @@ export type SummaryRow = {
 export type MonthSummary = {
   spendCents: number;
   excludedCents: number;
-  openCount: number;
-  decidedCount: number;
-  flagCount: number;
   rows: SummaryRow[];
 };
 
@@ -34,14 +41,18 @@ export function activeVerdict(card: TxCardJson): VerdictJson {
   return card.decision?.verdict ?? card.suggestion.verdict;
 }
 
-export function listStatus(card: CardJson): 'open' | 'reviewed' | 'flags' {
-  if (card.kind === 'fixed_flag') return card.ack ? 'reviewed' : 'flags';
-  return card.decision ? 'reviewed' : 'open';
+export function needsAttention(card: CardJson): boolean {
+  if (typeof card.needs_attention === 'boolean') return card.needs_attention;
+  if (card.kind === 'fixed_flag') return card.ack == null;
+  if (card.suggestion.flags.some((flag) => ATTENTION_FLAGS.has(flag))) return true;
+  if (card.decision) return false;
+  if (card.suggestion.verdict.type === 'none') return true;
+  return card.suggestion.confidence < ATTENTION_CONFIDENCE;
 }
 
 export function filterCards(cards: readonly CardJson[], filter: ListFilter): CardJson[] {
   if (filter === 'all') return [...cards];
-  return cards.filter((card) => listStatus(card) === filter);
+  return cards.filter(needsAttention);
 }
 
 export function groupByDay(
@@ -76,9 +87,6 @@ export function summariseMonth(cards: readonly CardJson[], categories: readonly 
   const buckets = new Map<string, SummaryRow>();
   let spendCents = 0;
   let excludedCents = 0;
-  let openCount = 0;
-  let decidedCount = 0;
-  let flagCount = 0;
 
   const add = (id: string, group: string, leaf: string, cents: number): void => {
     const current = buckets.get(id);
@@ -90,12 +98,7 @@ export function summariseMonth(cards: readonly CardJson[], categories: readonly 
   };
 
   for (const card of cards) {
-    if (card.kind === 'fixed_flag') {
-      if (!card.ack) flagCount += 1;
-      continue;
-    }
-    if (card.decision) decidedCount += 1;
-    else openCount += 1;
+    if (card.kind === 'fixed_flag') continue;
     const verdict = activeVerdict(card);
     if (verdict.type === 'exclude') {
       excludedCents += card.tx.chf.amount_cents;
@@ -125,5 +128,5 @@ export function summariseMonth(cards: readonly CardJson[], categories: readonly 
   }
 
   const rows = [...buckets.values()].sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents));
-  return { spendCents, excludedCents, openCount, decidedCount, flagCount, rows };
+  return { spendCents, excludedCents, rows };
 }

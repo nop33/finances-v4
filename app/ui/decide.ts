@@ -1,4 +1,4 @@
-import type { CardJson, DecisionBody, FlagCardJson, TxCardJson, VerdictJson } from './api.js';
+import type { DecisionBody, TxCardJson, VerdictJson } from './api.js';
 
 export function expectedRev(card: TxCardJson): number {
   return card.decision?.rev ?? 0;
@@ -76,20 +76,6 @@ export function confirmBody(card: TxCardJson, remember: boolean): DecisionBody |
   const verdict = confirmVerdict(card);
   if (!verdict) return null;
   return decisionBody(card, verdict, remember);
-}
-
-export function markAllTxBodies(cards: readonly CardJson[], remember: boolean): DecisionBody[] {
-  const out: DecisionBody[] = [];
-  for (const card of cards) {
-    if (card.kind !== 'tx' || card.decision) continue;
-    const body = confirmBody(card, remember);
-    if (body) out.push(body);
-  }
-  return out;
-}
-
-export function unackedFlags(cards: readonly CardJson[]): FlagCardJson[] {
-  return cards.filter((card): card is FlagCardJson => card.kind === 'fixed_flag' && !card.ack);
 }
 
 export const TREATS_LEAF = 'Treats';

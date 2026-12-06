@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardJson, Category, TxCardJson } from './api.js';
-import { filterCards, groupByDay, PAID_FOR_SOMEONE_ID, summariseMonth } from './summary.js';
+import { filterCards, groupByDay, needsAttention, PAID_FOR_SOMEONE_ID, summariseMonth } from './summary.js';
 
 const cats: Category[] = [
   { id: 'coffee', group: 'Food', leaf: 'Coffee', tier: 'want', active: true, sheet_column: null },
@@ -85,8 +85,6 @@ test('summariseMonth nets spend, splits parts, and skips excludes', () => {
   const summary = summariseMonth([cafe, deli, transfer, open], cats);
   assert.equal(summary.spendCents, 1250 + 1001 + 2000);
   assert.equal(summary.excludedCents, 5000);
-  assert.equal(summary.decidedCount, 2);
-  assert.equal(summary.openCount, 2);
   assert.equal(summary.rows.find((row) => row.id === 'coffee')?.cents, 1750);
   assert.equal(summary.rows.find((row) => row.id === 'uncategorised')?.cents, 2000);
 });
@@ -184,7 +182,7 @@ test('summariseMonth skips Paid for someone and nets a linked repayment', () => 
   assert.equal(summary.rows.find((row) => row.id === PAID_FOR_SOMEONE_ID), undefined);
 });
 
-test('filterCards keeps open and flags semantics; all is unfiltered', () => {
+test('filterCards keeps needs-attention; all is unfiltered', () => {
   const cafe = tx({ id: 'cafe', booked_on: '2024-10-12', merchant_raw: 'Cafe Example', amount: 1250 });
   cafe.decision = {
     tx_id: 'cafe',
@@ -195,7 +193,36 @@ test('filterCards keeps open and flags semantics; all is unfiltered', () => {
     decided_by: 'ui',
     rev: 1
   };
+  cafe.suggestion = {
+    verdict: { type: 'category', category: 'coffee' },
+    confidence: 0.9,
+    reasons: [],
+    flags: []
+  };
   const shop = tx({ id: 'shop', booked_on: '2024-10-13', merchant_raw: 'Shop Example', amount: 2000 });
+  const low = tx({ id: 'low', booked_on: '2024-10-14', merchant_raw: 'Kiosk Example', amount: 300 });
+  low.suggestion = {
+    verdict: { type: 'category', category: 'snacks' },
+    confidence: 0.4,
+    reasons: [],
+    flags: []
+  };
+  const flagged = tx({ id: 'flagged', booked_on: '2024-10-15', merchant_raw: 'New Shop Example', amount: 800 });
+  flagged.decision = {
+    tx_id: 'flagged',
+    verdict: { type: 'category', category: 'snacks' },
+    note: null,
+    remember_merchant: false,
+    decided_at: '2024-10-15T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 1
+  };
+  flagged.suggestion = {
+    verdict: { type: 'category', category: 'snacks' },
+    confidence: 0.9,
+    reasons: [],
+    flags: ['new_merchant']
+  };
   const flag: CardJson = {
     kind: 'fixed_flag',
     month: '2024-10',
@@ -215,14 +242,14 @@ test('filterCards keeps open and flags semantics; all is unfiltered', () => {
       decided_at: '2024-10-12T00:00:00.000Z'
     }
   };
-  const cards: CardJson[] = [cafe, shop, flag, acked];
-  assert.equal(filterCards(cards, 'all').length, 4);
+  const cards: CardJson[] = [cafe, shop, low, flagged, flag, acked];
+  assert.equal(filterCards(cards, 'all').length, 6);
+  assert.equal(needsAttention(cafe), false);
+  assert.equal(needsAttention(shop), true);
+  assert.equal(needsAttention(low), true);
+  assert.equal(needsAttention(flagged), true);
   assert.deepEqual(
-    filterCards(cards, 'open').map((card) => (card.kind === 'tx' ? card.tx.id : card.bill_id)),
-    ['shop']
-  );
-  assert.deepEqual(
-    filterCards(cards, 'flags').map((card) => (card.kind === 'tx' ? card.tx.id : card.bill_id)),
-    ['example-rent']
+    filterCards(cards, 'attention').map((card) => (card.kind === 'tx' ? card.tx.id : card.bill_id)),
+    ['shop', 'low', 'flagged', 'example-rent']
   );
 });

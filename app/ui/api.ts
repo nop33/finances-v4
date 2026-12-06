@@ -10,6 +10,7 @@ export type MonthRow = {
   kind: string | null;
   decided: number;
   total: number;
+  needs_attention: number;
 };
 
 export type Category = {
@@ -87,6 +88,7 @@ export type TxCardJson = {
   tx: TxJson;
   suggestion: SuggestionJson;
   decision: DecisionJson | null;
+  needs_attention?: boolean;
   explanation: string;
   payback?: PaybackJson | null;
 };
@@ -97,12 +99,11 @@ export type FlagCardJson = {
   bill_id: string;
   flag_kind: 'missing' | 'fixed_changed';
   category?: string | null;
+  needs_attention?: boolean;
   ack: { month: string; bill_id: string; kind: string; decided_at: string | null } | null;
 };
 
 export type CardJson = TxCardJson | FlagCardJson;
-
-export type Progress = { decided: number; total: number };
 
 export type DecisionBody = {
   tx_id: string;
@@ -161,10 +162,6 @@ export function listMonths(): Promise<{ months: MonthRow[] }> {
 
 export function getQueue(ym: string, mode: QueueMode): Promise<{ cards: CardJson[] }> {
   return request(`/ui/v1/months/${encodeURIComponent(ym)}/queue?mode=${mode}`);
-}
-
-export function getProgress(ym: string): Promise<Progress> {
-  return request(`/ui/v1/months/${encodeURIComponent(ym)}/progress`);
 }
 
 export function listCategories(): Promise<{ categories: Category[] }> {

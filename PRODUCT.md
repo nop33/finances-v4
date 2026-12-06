@@ -14,11 +14,11 @@ Inferred from the existing app and owner brief: one person closing a personal mo
 
 A monthly expense-close app. SQLite is the source of truth. One HTTP server on one port serves a phone review UI and an agent API. Amounts are integer CHF cents.
 
-Success is a finished month: every transaction has a verdict (category, split, or exclude), fixed-bill flags are acknowledged, and the owner can find and understand what was spent.
+Success is a finished month: every transaction is categorised (saved verdict), nothing needs attention, fixed-bill flags are acknowledged, and the owner can find and understand what was spent.
 
 ## Positioning
 
-The owner reviews a month as a list (transactions plus fixed-bill flags) with suggestions already applied from merchant memory and rules. Category can be changed from the row; the row body opens a bottom sheet for the rest. The UI is for deciding, searching, and scanning a month — not for ingest, close, or sheet mirroring (those stay on `/agent/v1`).
+The owner reviews a month as a list (transactions plus fixed-bill flags) with suggestions already applied from merchant memory and rules. A saved category is done; only rows that need attention matter. Category can be changed from the row; the row body opens a bottom sheet for the rest. The UI is for deciding and scanning a month — not for ingest, close, or sheet mirroring (those stay on `/agent/v1`).
 
 ## Operating Context
 
@@ -28,9 +28,10 @@ The owner reviews a month as a list (transactions plus fixed-bill flags) with su
 
 ## Capabilities and Constraints
 
-- Existing UI jobs: month list (confirm, change category, split, exclude, note, undo, ack flags, mark all shown as reviewed), Twint/manual entry, month selector, unreviewed and category filters.
-- Month summary is shown in the UI from the existing queue payload (no new API, no schema change).
-- Do not change `/agent/v1`, DB schema, parsers, or business logic for this redesign.
+- Existing UI jobs: month list (change category, split, exclude, note, undo, ack flags), Twint/manual entry, month selector, Needs attention filter.
+- Needs attention = uncategorised, listed flags (new merchant, unusual amount, missing/changed recurring, possible duplicate, unconverted FX), auto-category confidence below 70%, or an unacked recurring flag. Covered uncategorised charges are included.
+- Month summary is shown in the UI from the existing queue payload.
+- `/agent/v1` status/months counts include `needs_attention`. Close blockers are unchanged. The removed UI route is `GET /ui/v1/months/:ym/progress`.
 - Vanilla TS + CSS; no new heavy frontend framework.
 - Inferred: `/ui/v1` stays the only data source the client may call.
 

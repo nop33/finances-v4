@@ -218,7 +218,7 @@ test('a split whose parts do not sum is rejected; a valid split including 50/50 
   }
 });
 
-test('queue full includes reviewed rows and covered charges; open omits them', () => {
+test('queue full includes decided rows and covered charges; open is needs-attention including covered uncategorised', () => {
   const db = openStore();
   try {
     seedBase(db);
@@ -274,9 +274,9 @@ test('queue full includes reviewed rows and covered charges; open omits them', (
     assert.equal(rentCard?.decision, null);
     assert.ok(rentCard?.suggestion.reasons.some((reason) => reason.t === 'fixed_bill'));
 
-    assert.deepEqual(ids(open), ['tx-open']);
+    assert.deepEqual(ids(open), ['tx-rent', 'tx-open']);
     assert.ok(!ids(open).includes('tx-reviewed'));
-    assert.ok(!ids(open).includes('tx-rent'));
+    assert.ok(ids(open).includes('tx-rent'));
 
     const openFlags = flagCards(open);
     assert.equal(openFlags.length, 1);
@@ -407,7 +407,8 @@ test('acking a missing or changed bill clears it from open; a second ack is a no
       ['example-insurance:missing', 'example-phone:fixed_changed']
     );
     assert.equal(before.total, txCards(queue(db, '2024-10')).length + 2);
-    assert.equal(before.decided, 1);
+    assert.equal(before.decided, 0);
+    assert.equal(before.needs_attention, before.total);
 
     const missing = ackBill(db, '2024-10', 'example-insurance', 'missing');
     assert.equal(missing.kind, 'missing');
@@ -430,7 +431,8 @@ test('acking a missing or changed bill clears it from open; a second ack is a no
     const after = progress(db, '2024-10');
     assert.equal(after.total, before.total);
     assert.equal(after.decided, before.decided + 2);
-    assert.equal(after.decided, after.total);
+    assert.equal(after.needs_attention, 1);
+    assert.ok(after.needs_attention > 0);
   } finally {
     db.close();
   }

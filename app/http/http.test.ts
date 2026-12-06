@@ -490,7 +490,7 @@ test('GET mirror keys ledger rows by lineId; PUT mirror-ack twice with the same 
   });
 });
 
-test('UI queue, progress, categories, even split, undo, acks, and manual entries wrap review services', async () => {
+test('UI queue, months, categories, even split, undo, acks, and manual entries wrap review services', async () => {
   await withServer(async ({ origin, db }) => {
     seedCloseable(db);
     db.prepare(
@@ -512,8 +512,17 @@ test('UI queue, progress, categories, even split, undo, acks, and manual entries
     const open = await call(origin, '/ui/v1/months/2024-10/queue?mode=open');
     assert.equal((open.json as { cards: unknown[] }).cards.length, 1);
 
-    const before = await call(origin, '/ui/v1/months/2024-10/progress');
-    assert.deepEqual(before.json, { decided: 0, total: 1 });
+    const gone = await call(origin, '/ui/v1/months/2024-10/progress');
+    assert.equal(gone.status, 404);
+
+    const beforeMonths = await call(origin, '/ui/v1/months');
+    const beforeRow = (beforeMonths.json as { months: Array<{ ym: string; decided: number; total: number; needs_attention: number }> }).months.find(
+      (row) => row.ym === '2024-10'
+    );
+    assert.deepEqual(
+      { decided: beforeRow?.decided, total: beforeRow?.total, needs_attention: beforeRow?.needs_attention },
+      { decided: 0, total: 1, needs_attention: 1 }
+    );
 
     const decided = await call(origin, '/ui/v1/decisions', {
       method: 'POST',
@@ -534,8 +543,13 @@ test('UI queue, progress, categories, even split, undo, acks, and manual entries
     assert.ok(decision.verdict.parts.every((part) => Number.isInteger(part.amount_cents)));
     assert.equal(getDecision(db, 'tx-cafe')?.decidedBy, 'ui');
 
-    const after = await call(origin, '/ui/v1/months/2024-10/progress');
-    assert.deepEqual(after.json, { decided: 1, total: 1 });
+    const afterMonths = await call(origin, '/ui/v1/months');
+    const afterRow = (afterMonths.json as { months: Array<{ ym: string; decided: number; total: number; needs_attention: number }> }).months.find(
+      (row) => row.ym === '2024-10'
+    );
+    assert.equal(afterRow?.decided, 1);
+    assert.equal(afterRow?.total, 1);
+    assert.equal(afterRow?.needs_attention, 0);
 
     const undone = await call(origin, '/ui/v1/decisions/tx-cafe/undo', {
       method: 'POST',
@@ -577,7 +591,7 @@ test('status reports schema version, month state, and counts without invented sn
       app_version: string;
       schema_version: number;
       state: string;
-      counts: { cards: number; decided: number; undecided: number; blockers: number };
+      counts: { cards: number; decided: number; undecided: number; needs_attention: number; blockers: number };
       last_close: unknown;
     };
     assert.equal(openBody.app_version, APP_VERSION);
@@ -586,6 +600,7 @@ test('status reports schema version, month state, and counts without invented sn
     assert.equal(openBody.state, 'open');
     assert.equal(openBody.counts.cards, 1);
     assert.equal(openBody.counts.undecided, 1);
+    assert.equal(openBody.counts.needs_attention, 1);
     assert.ok(openBody.counts.blockers >= 1);
     assert.equal(openBody.last_close, null);
     assert.ok(!('snapshot' in openBody));

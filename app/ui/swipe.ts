@@ -161,7 +161,7 @@ type ClosestTarget = { closest(selector: string): unknown };
 /** Map a click inside a review row to picker / detail / ignore. */
 export function rowTapIntent(target: ClosestTarget | null): RowTapIntent {
   if (!target) return 'none';
-  if (target.closest('.row-check, .part-chip, .row-action')) return 'none';
+  if (target.closest('.part-chip, .row-action')) return 'none';
   if (target.closest('.row-avatar[data-open-picker], .row-cat')) return 'picker';
   if (target.closest('.row-main')) return 'detail';
   return 'none';

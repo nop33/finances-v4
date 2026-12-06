@@ -25,7 +25,9 @@ import {
   type PaybackView,
   type Suggestion,
   type Verdict,
-  type YearMonth
+  type YearMonth,
+  isReviewed,
+  needsAttention
 } from '../domain/index.js';
 import { addManualEntry, type FxPort, type ManualEntry } from '../ingest/index.js';
 import {
@@ -97,7 +99,7 @@ export type FlagCard = {
 
 export type Card = TxCard | FlagCard;
 
-export type Progress = { decided: number; total: number };
+export type Progress = { decided: number; total: number; needs_attention: number };
 
 export function evenSplit(amount: number, a: string, b: string): Extract<Verdict, { type: 'split' }> {
   const [left, right] = splitCents(cents(amount), [1, 1]);
@@ -129,10 +131,6 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDat
   const cards: Card[] = [];
   for (const tx of txs) {
     const decision = toDomainDecision(getDecision(db, tx.id));
-    if (mode === 'open') {
-      if (decision) continue;
-      if (covered.has(tx.id)) continue;
-    }
     const cover = matched.coverage.find((row) => row.txId === tx.id);
     const bill = cover ? bills.find((b) => b.billId === cover.billId) : undefined;
     const changed = Boolean(
@@ -165,7 +163,6 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDat
 
   for (const flag of matched.flags) {
     const ack = ackByKey.get(`${flag.billId}:${flag.kind}`) ?? null;
-    if (mode === 'open' && ack) continue;
     const bill = bills.find((row) => row.billId === flag.billId);
     cards.push({
       kind: 'fixed_flag',
@@ -176,13 +173,17 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDat
       ...(bill ? { category: bill.category } : {})
     });
   }
+  if (mode === 'open') return cards.filter(needsAttention);
   return cards;
 }
 
 export function progress(db: Db, ym: string): Progress {
   const full = queue(db, ym, 'full');
-  const open = queue(db, ym, 'open');
-  return { decided: full.length - open.length, total: full.length };
+  const needs = full.filter(needsAttention).length;
+  const decided = full.filter((card) =>
+    card.kind === 'tx' ? isReviewed(card.decision) : card.ack != null
+  ).length;
+  return { decided, total: full.length, needs_attention: needs };
 }
 
 function monthOfTx(tx: RawTransaction): string {
