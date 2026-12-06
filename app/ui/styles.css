@@ -657,6 +657,14 @@ h1 {
   touch-action: pan-y;
 }
 
+.row-swipe .row,
+.row-swipe button,
+.row-swipe .chip-cat,
+.row-swipe .part-chip,
+.row-swipe .row-check {
+  touch-action: pan-y;
+}
+
 .row-actions {
   position: absolute;
   inset: 0 0 0 auto;
