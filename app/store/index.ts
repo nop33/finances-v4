@@ -18,6 +18,20 @@ export {
   updateRawTransaction
 } from './repos/raw.js';
 export { deleteDecision, getDecision, listDecisions, saveDecision } from './repos/decision.js';
+export {
+  deletePaybackLink,
+  deletePaybackLinksForOutflowPart,
+  deletePaybackLinksForTx,
+  getPaybackLink,
+  listPaybackLinks,
+  paybackLinkId,
+  pruneOutflowPaybacks,
+  remainingOutflowPart,
+  remainingRepayment,
+  savePaybackLink,
+  toDomainPaybacks,
+  type StoredPaybackLink
+} from './repos/payback.js';
 export { listMerchantMemory, listRememberedDecisions } from './repos/memory.js';
 export {
   deleteCategorisationRule,

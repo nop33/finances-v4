@@ -2,6 +2,13 @@ import type { IsoDate, YearMonth } from './dates.js';
 import { isoDate } from './dates.js';
 import type { CategoryId, TxId } from './ids.js';
 import { cents, type Cents } from './money.js';
+import {
+  fullyLinkedRepayment,
+  isPaidForSomeone,
+  linkedFromRepayment,
+  repaymentNetAmount,
+  type PaybackLink
+} from './payback.js';
 import type { Decision, RawTransaction } from './types.js';
 import type { FixedLine } from './fixed.js';
 
@@ -78,20 +85,24 @@ function monthFirst(month: YearMonth): IsoDate {
 function isCounted(
   tx: RawTransaction,
   decisions: Map<TxId, Decision>,
-  covered: ReadonlySet<string>
+  covered: ReadonlySet<string>,
+  paybacks: readonly PaybackLink[]
 ): boolean {
   if (covered.has(tx.id)) return false;
   const decision = decisions.get(tx.id);
   if (!decision || decision.verdict.type === 'exclude') return false;
+  if (decision.verdict.type === 'category' && isPaidForSomeone(decision.verdict.category)) return false;
+  if (fullyLinkedRepayment(tx.chf.amount, linkedFromRepayment(paybacks, tx.id))) return false;
   return true;
 }
 
 function splitwiseLinks(
   raw: readonly RawTransaction[],
   decisions: Map<TxId, Decision>,
-  covered: ReadonlySet<string>
+  covered: ReadonlySet<string>,
+  paybacks: readonly PaybackLink[]
 ): Map<string, Cents> {
-  const counted = raw.filter((tx) => isCounted(tx, decisions, covered));
+  const counted = raw.filter((tx) => isCounted(tx, decisions, covered, paybacks));
   const splitwise = counted.filter((tx) => tx.source === 'splitwise');
   const banks = counted.filter((tx) => tx.source !== 'splitwise');
 
@@ -129,10 +140,15 @@ function txLines(
   tx: RawTransaction,
   month: YearMonth,
   decision: Decision,
-  adjustment: Cents | null
+  adjustment: Cents | null,
+  paybacks: readonly PaybackLink[]
 ): LedgerLine[] {
   if (decision.verdict.type === 'exclude') return [];
+  const linkedIn = linkedFromRepayment(paybacks, tx.id);
   if (decision.verdict.type === 'category') {
+    if (isPaidForSomeone(decision.verdict.category)) return [];
+    const amount = repaymentNetAmount(tx.chf.amount, linkedIn);
+    if (amount === null) return [];
     return [
       {
         lineId: txLineId(tx.id, 0),
@@ -141,25 +157,31 @@ function txLines(
         source: tx.source,
         merchant: tx.merchantRaw,
         category: decision.verdict.category,
-        amount: tx.chf.amount,
+        amount,
         txId: tx.id,
         reviewed: true,
         splitwiseAdjustment: adjustment
       }
     ];
   }
-  return decision.verdict.parts.map((part, n) => ({
-    lineId: txLineId(tx.id, n),
-    month,
-    date: tx.bookedOn,
-    source: tx.source,
-    merchant: tx.merchantRaw,
-    category: part.category,
-    amount: part.amount,
-    txId: tx.id,
-    reviewed: true,
-    splitwiseAdjustment: n === 0 ? adjustment : null
-  }));
+  if (fullyLinkedRepayment(tx.chf.amount, linkedIn)) return [];
+  return decision.verdict.parts.flatMap((part, n) => {
+    if (isPaidForSomeone(part.category)) return [];
+    return [
+      {
+        lineId: txLineId(tx.id, n),
+        month,
+        date: tx.bookedOn,
+        source: tx.source,
+        merchant: tx.merchantRaw,
+        category: part.category,
+        amount: part.amount,
+        txId: tx.id,
+        reviewed: true,
+        splitwiseAdjustment: n === 0 ? adjustment : null
+      }
+    ];
+  });
 }
 
 export function countedLedger(input: {
@@ -168,18 +190,20 @@ export function countedLedger(input: {
   decisions: Map<TxId, Decision>;
   coverage: ReadonlySet<string>;
   billLines: readonly FixedLine[];
+  paybacks?: readonly PaybackLink[];
 }): LedgerLine[] {
   const { month, decisions, coverage, billLines } = input;
+  const paybacks = input.paybacks ?? [];
   const raw = [...input.raw]
     .filter((tx) => tx.bookedOn.startsWith(month))
     .sort((a, b) => a.bookedOn.localeCompare(b.bookedOn) || a.id.localeCompare(b.id));
-  const links = splitwiseLinks(raw, decisions, coverage);
+  const links = splitwiseLinks(raw, decisions, coverage, paybacks);
   const lines: LedgerLine[] = [];
 
   for (const tx of raw) {
-    if (!isCounted(tx, decisions, coverage)) continue;
+    if (!isCounted(tx, decisions, coverage, paybacks)) continue;
     const decision = decisions.get(tx.id)!;
-    lines.push(...txLines(tx, month, decision, links.get(tx.id) ?? null));
+    lines.push(...txLines(tx, month, decision, links.get(tx.id) ?? null, paybacks));
   }
 
   for (const bill of billLines) {

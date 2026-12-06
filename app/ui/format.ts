@@ -61,7 +61,13 @@ export function sourceLabel(source: string): string {
   return source.charAt(0).toUpperCase() + source.slice(1);
 }
 
-const WARN_FLAGS = new Set(['fx_missing', 'fixed_changed', 'near_duplicate', 'unusual_amount']);
+const WARN_FLAGS = new Set([
+  'fx_missing',
+  'fixed_changed',
+  'near_duplicate',
+  'unusual_amount',
+  'payback_overdue'
+]);
 
 export function isWarnFlag(flag: string): boolean {
   return WARN_FLAGS.has(flag);
@@ -73,7 +79,10 @@ const FLAG_LABELS: Record<string, string> = {
   fx_missing: 'FX missing',
   near_duplicate: 'Near duplicate',
   unusual_amount: 'Unusual amount',
-  fixed_changed: 'Fixed changed'
+  fixed_changed: 'Fixed changed',
+  payback_overdue: 'Payback overdue',
+  paid_back: 'Paid back',
+  waiting_for_payback: 'Waiting for payback'
 };
 
 export function flagLabel(flag: string): string {

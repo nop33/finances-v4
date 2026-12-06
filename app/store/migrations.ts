@@ -298,6 +298,24 @@ BEGIN
   );
 END;
 `
+  },
+  {
+    id: 10,
+    name: '0010_payback',
+    sql: `
+INSERT OR IGNORE INTO category (id, "group", leaf, tier, active, sheet_column)
+VALUES ('Exclude/Paid-for-someone', 'Exclude', 'Paid for someone', 'want', 1, NULL);
+
+CREATE TABLE IF NOT EXISTS payback_link (
+  id TEXT PRIMARY KEY,
+  repayment_tx_id TEXT NOT NULL REFERENCES raw_transaction(id) ON DELETE CASCADE,
+  outflow_tx_id TEXT NOT NULL REFERENCES raw_transaction(id) ON DELETE CASCADE,
+  outflow_part INTEGER NOT NULL DEFAULT 0,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  created_at TEXT NOT NULL,
+  UNIQUE (repayment_tx_id, outflow_tx_id, outflow_part)
+);
+`
   }
 ];
 

@@ -1,18 +1,23 @@
 import {
   ackFlag,
   addManualEntry,
+  convertToGift,
+  deletePayback,
   getProgress,
   getQueue,
   isMonthClosedError,
   listCategories,
   listMonths,
+  listPaybackCandidates,
   postDecision,
+  postPayback,
   undoDecision,
   type CardJson,
   type Category,
   type DecisionBody,
   type FlagCardJson,
   type MonthRow,
+  type PaybackCandidateJson,
   type TxCardJson,
   type VerdictJson
 } from './api.js';
@@ -82,6 +87,8 @@ const detailBody = $('detail-body');
 const detailActions = $('detail-actions');
 const confirmAllEl = $<HTMLDialogElement>('confirm-all');
 const confirmAllCopy = $('confirm-all-copy');
+const paybackEl = $<HTMLDialogElement>('payback');
+const paybackList = $('payback-list');
 
 const views: Record<View, HTMLElement> = {
   list: $('list-view'),
@@ -249,6 +256,15 @@ function anomalyFlags(card: TxCardJson): string[] {
   const flags = [...card.suggestion.flags];
   if (card.tx.pending) flags.push('pending');
   return flags;
+}
+
+function paybackSubTags(card: TxCardJson): string[] {
+  if (!card.payback) return [];
+  if (card.payback.status === 'paid_back') return ['paid_back'];
+  if (card.payback.role === 'outflow' && card.payback.status === 'waiting') {
+    return ['waiting_for_payback'];
+  }
+  return [];
 }
 
 function verdictCategoryId(verdict: VerdictJson): string | null {
@@ -519,7 +535,7 @@ function renderListTx(card: TxCardJson): HTMLElement {
   const conf = formatConfidenceShort(card.suggestion.confidence);
   const bits = [sourceLabel(card.tx.source)];
   if (conf) bits.push(conf);
-  fillSubline(sub, bits, anomalyFlags(card));
+  fillSubline(sub, bits, [...anomalyFlags(card), ...paybackSubTags(card)]);
   ident.appendChild(sub);
   const end = document.createElement('div');
   end.className = 'row-end';
@@ -775,7 +791,7 @@ function renderDetail(): void {
     : formatConfidence(card.suggestion.confidence);
   why.append(whyText, whyConf);
   detailBody.appendChild(why);
-  appendDetailTags(detailBody, anomalyFlags(card));
+  appendDetailTags(detailBody, [...anomalyFlags(card), ...paybackSubTags(card)]);
   if (card.decision?.note) {
     const note = document.createElement('p');
     note.className = 'sheet-copy';
@@ -813,7 +829,25 @@ function renderDetail(): void {
       actionButton('btn-note', 'Note', 'btn-ghost span-2')
     );
   }
+  appendPaybackActions(card);
   applyDisabled();
+}
+
+function appendPaybackActions(card: TxCardJson): void {
+  if (card.payback?.role === 'outflow') {
+    if (card.payback.status !== 'paid_back') {
+      detailActions.append(actionButton('btn-link-payback', 'Link payback', 'btn-ghost'));
+    }
+    if (card.payback.status === 'waiting' || card.payback.overdue) {
+      detailActions.append(actionButton('btn-gift', 'Turn into gift', 'btn-ghost'));
+    }
+  }
+  if (isReceived(card.tx.chf.amount_cents)) {
+    detailActions.append(actionButton('btn-this-payback', 'This is a payback', 'btn-ghost'));
+  }
+  if (card.payback?.links.length) {
+    detailActions.append(actionButton('btn-unlink-payback', 'Unlink payback', 'btn-ghost'));
+  }
 }
 
 function fillMonths(): void {
@@ -1161,6 +1195,129 @@ async function excludeCard(): Promise<void> {
   await postFor(card, { type: 'exclude', reason: 'transfer' }, undefined, sheetRemember());
 }
 
+async function openPaybackPicker(): Promise<void> {
+  const card = splitCard();
+  if (!card) return;
+  if (monthClosed()) {
+    showMessage('This month is closed.', 'error');
+    return;
+  }
+  setBusy(true);
+  try {
+    const result = await listPaybackCandidates(card.tx.id);
+    $('payback-title').textContent = result.role === 'outflow' ? 'Link payback' : 'This is a payback';
+    renderPaybackList(card, result.role, result.candidates);
+    openSheet(paybackEl);
+  } catch (err) {
+    handleWriteError(err);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function renderPaybackList(
+  card: TxCardJson,
+  role: 'outflow' | 'repayment',
+  candidates: PaybackCandidateJson[]
+): void {
+  paybackList.replaceChildren();
+  if (candidates.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'sheet-copy';
+    empty.textContent = 'No matching transactions in the last 60 days.';
+    paybackList.appendChild(empty);
+    return;
+  }
+  for (const row of candidates) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'payback-item press';
+    const title = document.createElement('div');
+    title.className = 'payback-item-title';
+    title.textContent = row.tx.merchant_raw;
+    const sub = document.createElement('div');
+    sub.className = 'payback-item-sub';
+    sub.textContent = `${formatBookedOn(row.tx.booked_on)} · ${formatSignedChf(row.tx.chf.amount_cents)}`;
+    btn.append(title, sub);
+    btn.addEventListener('click', () => void pickPayback(card, role, row));
+    paybackList.appendChild(btn);
+  }
+}
+
+async function pickPayback(
+  card: TxCardJson,
+  role: 'outflow' | 'repayment',
+  row: PaybackCandidateJson
+): Promise<void> {
+  dismissSheet(paybackEl);
+  if (monthClosed()) {
+    showMessage('This month is closed.', 'error');
+    return;
+  }
+  setBusy(true);
+  try {
+    const body =
+      role === 'outflow'
+        ? { repayment_tx_id: row.tx.id, outflow_tx_id: card.tx.id }
+        : {
+            repayment_tx_id: card.tx.id,
+            outflow_tx_id: row.tx.id,
+            ...(row.outflow_part !== undefined ? { outflow_part: row.outflow_part } : {})
+          };
+    await postPayback(body);
+    lastUndo = null;
+    showMessage('');
+    await reload();
+  } catch (err) {
+    handleWriteError(err);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function unlinkCurrentPayback(): Promise<void> {
+  const card = splitCard();
+  if (!card?.payback?.links.length || monthClosed()) {
+    if (monthClosed()) showMessage('This month is closed.', 'error');
+    return;
+  }
+  setBusy(true);
+  try {
+    for (const link of card.payback.links) {
+      await deletePayback(link.id);
+    }
+    lastUndo = null;
+    showMessage('');
+    await reload();
+  } catch (err) {
+    handleWriteError(err);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function giftCurrent(): Promise<void> {
+  const card = splitCard();
+  if (!card?.decision || monthClosed()) {
+    if (monthClosed()) showMessage('This month is closed.', 'error');
+    return;
+  }
+  setBusy(true);
+  try {
+    const result = await convertToGift({
+      tx_id: card.tx.id,
+      expected_rev: card.decision.rev
+    });
+    lastUndo = { txId: result.decision.tx_id, expectedRev: result.decision.rev };
+    showMessage('');
+    await reload();
+  } catch (err) {
+    handleWriteError(err);
+  } finally {
+    setBusy(false);
+  }
+}
+
 function openNote(): void {
   const card = splitCard();
   if (!card) return;
@@ -1341,6 +1498,16 @@ function onDetailClick(e: Event): void {
     case 'btn-exclude':
       void excludeCard();
       break;
+    case 'btn-link-payback':
+    case 'btn-this-payback':
+      void openPaybackPicker();
+      break;
+    case 'btn-unlink-payback':
+      void unlinkCurrentPayback();
+      break;
+    case 'btn-gift':
+      void giftCurrent();
+      break;
     case 'btn-note':
       openNote();
       break;
@@ -1406,7 +1573,7 @@ $('confirm-all-ok').addEventListener('click', () => void markAllShown());
 $('manual-form').addEventListener('submit', (e) => void submitManual(e));
 $<HTMLInputElement>('manual-date').value = new Date().toISOString().slice(0, 10);
 
-for (const id of ['detail', 'picker', 'split', 'note', 'confirm-all']) {
+for (const id of ['detail', 'picker', 'split', 'note', 'confirm-all', 'payback']) {
   pullDownToClose($<HTMLDialogElement>(id));
 }
 followKeyboard();

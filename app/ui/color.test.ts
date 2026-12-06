@@ -24,7 +24,8 @@ const GROUPS = [
   'Transport',
   'Traveling',
   'Wellness/Beauty',
-  'Work'
+  'Work',
+  'Exclude'
 ] as const;
 
 function parseHsl(value: string): { h: number; s: number; l: number } {
@@ -76,6 +77,8 @@ test('listed groups map to distinct colours and leaves inherit the group', () =>
   assert.equal(categoryPaint('Security/Safety/VPN').bar, categoryPaint('Security/Safety').bar);
   assert.equal(categoryPaint('Gifts/Donations/Verein').bar, categoryPaint('Gifts/Donations').bar);
   assert.equal(categoryPaint('Admin/bank-fees/Wire').bar, categoryPaint('Admin/bank-fees').bar);
+  assert.equal(categoryGroup('Exclude/Paid-for-someone'), 'Exclude');
+  assert.equal(categoryPaint('Exclude/Paid-for-someone').bar, categoryPaint('Exclude').bar);
   assert.equal(categoryPaint('Wellness/Beauty/Haircut').bar, categoryPaint('Wellness/Beauty').bar);
   assert.equal(categoryPaint('Unknown/Thing').bar, UNKNOWN_GROUP_COLOR);
   assert.equal(categoryPaint('uncategorised').bar, UNKNOWN_GROUP_COLOR);

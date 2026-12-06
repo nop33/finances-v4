@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardJson, Category, TxCardJson } from './api.js';
-import { filterCards, groupByDay, summariseMonth } from './summary.js';
+import { filterCards, groupByDay, PAID_FOR_SOMEONE_ID, summariseMonth } from './summary.js';
 
 const cats: Category[] = [
   { id: 'coffee', group: 'Food', leaf: 'Coffee', tier: 'want', active: true, sheet_column: null },
@@ -89,6 +89,68 @@ test('summariseMonth nets spend, splits parts, and skips excludes', () => {
   assert.equal(summary.openCount, 2);
   assert.equal(summary.rows.find((row) => row.id === 'coffee')?.cents, 1750);
   assert.equal(summary.rows.find((row) => row.id === 'uncategorised')?.cents, 2000);
+});
+
+test('summariseMonth skips Paid for someone and nets a linked repayment', () => {
+  const catsWithPaid: Category[] = [
+    ...cats,
+    {
+      id: PAID_FOR_SOMEONE_ID,
+      group: 'Exclude',
+      leaf: 'Paid for someone',
+      tier: 'want',
+      active: true,
+      sheet_column: null
+    }
+  ];
+  const course = tx({ id: 'course', booked_on: '2024-10-10', merchant_raw: 'Example Course', amount: 18500 });
+  course.decision = {
+    tx_id: 'course',
+    verdict: { type: 'category', category: PAID_FOR_SOMEONE_ID },
+    note: null,
+    remember_merchant: true,
+    decided_at: '2024-10-10T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 1
+  };
+  const dinner = tx({ id: 'dinner', booked_on: '2024-10-11', merchant_raw: 'Example Bistro', amount: 12000 });
+  dinner.decision = {
+    tx_id: 'dinner',
+    verdict: {
+      type: 'split',
+      parts: [
+        { category: 'coffee', amount_cents: 4000, currency: 'CHF' },
+        { category: PAID_FOR_SOMEONE_ID, amount_cents: 8000, currency: 'CHF' }
+      ]
+    },
+    note: null,
+    remember_merchant: true,
+    decided_at: '2024-10-11T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 1
+  };
+  const payback = tx({ id: 'in', booked_on: '2024-10-12', merchant_raw: 'Example Transfer', amount: -18500 });
+  payback.payback = {
+    role: 'repayment',
+    status: 'paid_back',
+    owed_cents: 18500,
+    linked_cents: 18500,
+    overdue: false,
+    links: []
+  };
+  payback.decision = {
+    tx_id: 'in',
+    verdict: { type: 'category', category: 'coffee' },
+    note: null,
+    remember_merchant: false,
+    decided_at: '2024-10-12T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 1
+  };
+  const summary = summariseMonth([course, dinner, payback], catsWithPaid);
+  assert.equal(summary.spendCents, 4000);
+  assert.equal(summary.rows.find((row) => row.id === 'coffee')?.cents, 4000);
+  assert.equal(summary.rows.find((row) => row.id === PAID_FOR_SOMEONE_ID), undefined);
 });
 
 test('filterCards keeps open and flags semantics; all is unfiltered', () => {

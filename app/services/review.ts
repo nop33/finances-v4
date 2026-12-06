@@ -3,7 +3,17 @@ import {
   cents,
   explain,
   expectedChargeCents,
+  giftCategoryId,
+  inPaybackWindow,
+  isoDate,
+  isIncoming,
   matchBills,
+  outflowCandidates,
+  paidForSomeoneParts,
+  paybackView,
+  remainingOf,
+  replacePaidPartWithGift,
+  repaymentCandidates,
   splitCents,
   suggest,
   txId,
@@ -11,6 +21,8 @@ import {
   type Decision,
   type FixedAck,
   type FixedFlagKind,
+  type IsoDate,
+  type PaybackView,
   type Suggestion,
   type Verdict,
   type YearMonth
@@ -19,25 +31,37 @@ import { addManualEntry, type FxPort, type ManualEntry } from '../ingest/index.j
 import {
   assertMonthOpen,
   deleteDecision,
+  deletePaybackLink,
   getDecision,
+  getPaybackLink,
   getRawTransaction,
   listAcks,
   listBillsAsOf,
+  listCategories,
   listCategorisationRules,
   listExcludeRules,
   listMerchantMemory,
+  listPaybackLinks,
   listRawTransactions,
   MonthClosedError,
+  paybackLinkId,
+  pruneOutflowPaybacks,
+  remainingOutflowPart,
+  remainingRepayment,
   saveAck,
   saveDecision,
+  savePaybackLink,
   StaleRevisionError,
   toCategorisationRules,
+  toDomainCategories,
+  toDomainPaybacks,
   toExcludeRules,
   toFixedAcks,
   toFixedBills,
   type Db,
   type Decision as StoredDecision,
   type RawTransaction,
+  type StoredPaybackLink,
   type Verdict as StoredVerdict
 } from '../store/index.js';
 
@@ -59,6 +83,7 @@ export type TxCard = {
   suggestion: Suggestion;
   decision: Decision | null;
   explanation: string;
+  payback: PaybackView | null;
 };
 
 export type FlagCard = {
@@ -85,11 +110,16 @@ export function evenSplit(amount: number, a: string, b: string): Extract<Verdict
   };
 }
 
-export function queue(db: Db, ym: string, mode: QueueMode = 'full'): Card[] {
+export function utcToday(): IsoDate {
+  return isoDate(new Date().toISOString().slice(0, 10));
+}
+
+export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDate = utcToday()): Card[] {
   const month = yearMonth(ym);
   const { txs, bills, acks, matched } = snapshot(db, ym);
   const covered = new Set(matched.coverage.map((row) => row.txId as string));
   const ackByKey = new Map(acks.map((ack) => [`${ack.billId}:${ack.kind}`, ack]));
+  const paybacks = toDomainPaybacks(listPaybackLinks(db));
   const ctx = {
     memory: listMerchantMemory(db),
     excludeRules: toExcludeRules(listExcludeRules(db)),
@@ -108,7 +138,7 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full'): Card[] {
     const changed = Boolean(
       cover && matched.flags.some((flag) => flag.billId === cover.billId && flag.kind === 'fixed_changed')
     );
-    const suggestion = suggest(
+    let suggestion = suggest(
       {
         merchantRaw: tx.merchantRaw,
         description: tx.description,
@@ -119,12 +149,17 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full'): Card[] {
       },
       ctx
     );
+    const payback = paybackView(tx, decision, paybacks, asOf);
+    if (payback?.overdue && !suggestion.flags.includes('payback_overdue')) {
+      suggestion = { ...suggestion, flags: [...suggestion.flags, 'payback_overdue'] };
+    }
     cards.push({
       kind: 'tx',
       tx,
       suggestion,
       decision,
-      explanation: explain(suggestion.reasons)
+      explanation: explain(suggestion.reasons),
+      payback
     });
   }
 
@@ -185,6 +220,11 @@ export function decide(db: Db, txIdValue: string, verdict: Verdict, opts: Decide
     decidedBy: opts.by,
     ...(existing ? { rev: opts.expectedRev ?? existing.rev } : {})
   });
+  pruneOutflowPaybacks(
+    db,
+    id,
+    new Set(paidForSomeoneParts(tx, toDomainDecision(saved)).map((part) => part.part))
+  );
   return toDomainDecision(saved)!;
 }
 
@@ -196,6 +236,7 @@ export function undo(db: Db, txIdValue: string, expectedRev: number): void {
   if (!existing || existing.rev !== expectedRev) {
     throw new StaleRevisionError(id, expectedRev);
   }
+  pruneOutflowPaybacks(db, id, new Set());
   deleteDecision(db, id);
 }
 
@@ -214,6 +255,132 @@ export function ackBill(db: Db, ym: string, billId: string, kind: FixedFlagKind)
 
 export async function addManual(db: Db, input: ManualEntry, fx: FxPort): Promise<RawTransaction> {
   return addManualEntry(db, input, fx);
+}
+
+export type LinkPaybackInput = {
+  repaymentTxId: string;
+  outflowTxId: string;
+  outflowPart?: number;
+  amountCents?: number;
+};
+
+export function linkPayback(db: Db, input: LinkPaybackInput): StoredPaybackLink {
+  const repayment = getRawTransaction(db, input.repaymentTxId);
+  const outflow = getRawTransaction(db, input.outflowTxId);
+  if (!repayment) throw new Error(`raw_transaction not found: ${input.repaymentTxId}`);
+  if (!outflow) throw new Error(`raw_transaction not found: ${input.outflowTxId}`);
+  assertMonthOpen(db, monthOfTx(repayment));
+  assertMonthOpen(db, monthOfTx(outflow));
+  if (!isIncoming(repayment.chf.amount)) throw new Error('invalid payback: repayment must be incoming');
+  const outflowDecision = toDomainDecision(getDecision(db, outflow.id));
+  const parts = paidForSomeoneParts(outflow, outflowDecision);
+  const partIndex = input.outflowPart ?? parts[0]?.part ?? 0;
+  const part = parts.find((row) => row.part === partIndex);
+  if (!part) throw new Error('invalid payback: outflow is not paid for someone');
+  if (!inPaybackWindow(isoDate(outflow.bookedOn), isoDate(repayment.bookedOn))) {
+    throw new Error('invalid payback: outside window');
+  }
+  const existing = getPaybackLink(db, paybackLinkId(repayment.id, outflow.id, part.part));
+  if (existing) return existing;
+  const owedLeft = remainingOutflowPart(db, outflow.id, part.part, part.amount);
+  const repayLeft = remainingRepayment(db, repayment.id, repayment.chf.amount);
+  const amount = input.amountCents ?? Math.min(owedLeft, repayLeft);
+  if (amount <= 0) throw new Error('invalid payback: nothing remaining');
+  if (amount > owedLeft || amount > repayLeft) throw new Error('invalid payback: amount exceeds remaining');
+  const saved = savePaybackLink(db, {
+    repaymentTxId: repayment.id,
+    outflowTxId: outflow.id,
+    outflowPart: part.part,
+    amount
+  });
+  return saved.link;
+}
+
+export function unlinkPayback(db: Db, id: string): void {
+  const existing = getPaybackLink(db, id);
+  if (!existing) throw new Error(`payback_link not found: ${id}`);
+  const repayment = getRawTransaction(db, existing.repaymentTxId);
+  const outflow = getRawTransaction(db, existing.outflowTxId);
+  if (repayment) assertMonthOpen(db, monthOfTx(repayment));
+  if (outflow) assertMonthOpen(db, monthOfTx(outflow));
+  deletePaybackLink(db, id);
+}
+
+export type PaybackCandidateRow = {
+  tx: RawTransaction;
+  remaining_cents: number;
+  outflow_part?: number;
+};
+
+export function listPaybackCandidates(db: Db, txIdValue: string): {
+  role: 'outflow' | 'repayment';
+  candidates: PaybackCandidateRow[];
+} {
+  const tx = getRawTransaction(db, txIdValue);
+  if (!tx) throw new Error(`raw_transaction not found: ${txIdValue}`);
+  const all = listRawTransactions(db);
+  const links = toDomainPaybacks(listPaybackLinks(db));
+  const decision = toDomainDecision(getDecision(db, tx.id));
+  const parts = paidForSomeoneParts(tx, decision);
+
+  if (parts.length > 0) {
+    const remainingOwed = remainingOf(
+      cents(parts.reduce((sum, part) => sum + part.amount, 0)),
+      cents(links.filter((link) => link.outflowTxId === tx.id).reduce((sum, link) => sum + link.amount, 0))
+    );
+    const remainingByTx = new Map(
+      all.map((row) => [row.id, remainingRepayment(db, row.id, row.chf.amount)] as const)
+    );
+    return {
+      role: 'outflow',
+      candidates: repaymentCandidates(tx, remainingOwed, all, remainingByTx).map((row) => ({
+        tx: getRawTransaction(db, row.txId)!,
+        remaining_cents: row.remaining
+      }))
+    };
+  }
+
+  if (!isIncoming(tx.chf.amount)) throw new Error('invalid payback: no paid-for-someone amount');
+  const remainingByPart = new Map<string, ReturnType<typeof remainingOutflowPart>>();
+  const paidParts = all.flatMap((row) => {
+    const found = paidForSomeoneParts(row, toDomainDecision(getDecision(db, row.id)));
+    for (const part of found) {
+      remainingByPart.set(`${part.txId}:${part.part}`, remainingOutflowPart(db, part.txId, part.part, part.amount));
+    }
+    return found;
+  });
+  const remainingRepay = remainingRepayment(db, tx.id, tx.chf.amount);
+  return {
+    role: 'repayment',
+    candidates: outflowCandidates(tx, remainingRepay, paidParts, remainingByPart).map((row) => ({
+      tx: getRawTransaction(db, row.part.txId)!,
+      remaining_cents: row.remaining,
+      outflow_part: row.part.part
+    }))
+  };
+}
+
+export function convertPaidToGift(
+  db: Db,
+  txIdValue: string,
+  opts: DecideOpts & { part?: number }
+): Decision {
+  const id = txId(txIdValue);
+  const tx = getRawTransaction(db, id);
+  if (!tx) throw new Error(`raw_transaction not found: ${id}`);
+  const existing = getDecision(db, id);
+  const decision = toDomainDecision(existing);
+  if (!decision) throw new Error('invalid gift conversion: transaction is undecided');
+  const gift = giftCategoryId(toDomainCategories(listCategories(db)));
+  if (!gift) throw new Error('invalid gift category: none configured');
+  const next = replacePaidPartWithGift(decision.verdict, gift, opts.part);
+  if (!next) throw new Error('invalid gift conversion: not paid for someone');
+  return decide(db, id, next, {
+    by: opts.by,
+    expectedRev: opts.expectedRev ?? existing?.rev,
+    remember: opts.remember ?? false,
+    ...(decision.note !== undefined ? { note: decision.note } : {})
+  });
 }
 
 function snapshot(db: Db, ym: string) {

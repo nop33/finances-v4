@@ -6,6 +6,7 @@ import { ledgerHash } from './hash.js';
 import { categoryId, merchantKey, txId } from './ids.js';
 import { buildLedger, roundToCentsSum } from './ledger.js';
 import { cents } from './money.js';
+import { PAID_FOR_SOMEONE_ID } from './payback.js';
 import { resolveMonth, type ResolveMonthInput, type Rules } from './resolve.js';
 import type { Category, Decision, RawTransaction } from './types.js';
 import type { FixedAck, FixedBill } from './fixed.js';
@@ -436,4 +437,130 @@ test('largest-remainder: Expences cells plus unmapped equal the counted ledger t
   const cellSum = Object.values(row.cells).reduce((s, n) => s + n, 0);
   const unmappedSum = row.unmapped.reduce((s, u) => s + u.amount, 0);
   assert.equal(cellSum + unmappedSum, view.totals.counted);
+});
+
+test('Paid for someone is absent from counted lines, totals, and Expences cells', () => {
+  const cafe = raw({ id: 'tx-cafe' });
+  const course = raw({
+    id: 'tx-course',
+    merchantRaw: 'Example Course',
+    merchantKey: merchantKey('example course'),
+    original: { amount: cents(18500), currency: 'CHF' },
+    chf: { amount: cents(18500), fx: null, status: 'ok' }
+  });
+  const dinner = raw({
+    id: 'tx-dinner',
+    merchantRaw: 'Example Bistro',
+    merchantKey: merchantKey('example bistro'),
+    original: { amount: cents(12000), currency: 'CHF' },
+    chf: { amount: cents(12000), fx: null, status: 'ok' }
+  });
+  const view = resolveMonth(
+    input({
+      raw: [cafe, course, dinner],
+      decisions: decisionMap([
+        decided('tx-cafe', { type: 'category', category: COFFEE }),
+        decided('tx-course', { type: 'category', category: PAID_FOR_SOMEONE_ID }),
+        decided('tx-dinner', {
+          type: 'split',
+          parts: [
+            { category: COFFEE, amount: cents(4000) },
+            { category: PAID_FOR_SOMEONE_ID, amount: cents(8000) }
+          ]
+        })
+      ])
+    })
+  );
+  assert.deepEqual(
+    view.lines.map((line) => ({ id: line.lineId, amount: line.amount, category: line.category })),
+    [
+      { id: 'tx-cafe:0', amount: 1250, category: COFFEE },
+      { id: 'tx-dinner:0', amount: 4000, category: COFFEE }
+    ]
+  );
+  assert.equal(view.totals.counted, 5250);
+  const row = buildExpencesRow(view, COLS);
+  assert.equal(row.cells.C, 5250);
+  assert.equal(row.unmapped.length, 0);
+});
+
+test('a linked repayment nets the paid-for-someone pair to zero spending', () => {
+  const course = raw({
+    id: 'tx-course',
+    merchantRaw: 'Example Course',
+    merchantKey: merchantKey('example course'),
+    original: { amount: cents(18500), currency: 'CHF' },
+    chf: { amount: cents(18500), fx: null, status: 'ok' }
+  });
+  const payback = raw({
+    id: 'tx-in',
+    merchantRaw: 'Example Transfer',
+    merchantKey: merchantKey('example transfer'),
+    bookedOn: isoDate('2024-10-20'),
+    original: { amount: cents(-18500), currency: 'CHF' },
+    chf: { amount: cents(-18500), fx: null, status: 'ok' }
+  });
+  const view = resolveMonth(
+    input({
+      raw: [course, payback],
+      decisions: decisionMap([
+        decided('tx-course', { type: 'category', category: PAID_FOR_SOMEONE_ID }),
+        decided('tx-in', { type: 'category', category: COFFEE })
+      ]),
+      paybacks: [
+        {
+          id: 'link-1',
+          repaymentTxId: payback.id,
+          outflowTxId: course.id,
+          outflowPart: 0,
+          amount: cents(18500)
+        }
+      ]
+    })
+  );
+  assert.equal(view.lines.length, 0);
+  assert.equal(view.totals.counted, 0);
+  const row = buildExpencesRow(view, COLS);
+  assert.equal(row.cells.C, 0);
+});
+
+test('splitwise matching is unchanged when a paid-for-someone row is present', () => {
+  const bank = raw({
+    id: 'tx-grocer',
+    merchantRaw: 'Example Grocer',
+    merchantKey: merchantKey('example grocer'),
+    bookedOn: isoDate('2024-10-05'),
+    original: { amount: cents(4000), currency: 'CHF' },
+    chf: { amount: cents(4000), fx: null, status: 'ok' }
+  });
+  const owed = raw({
+    id: 'tx-sw-owed',
+    source: 'splitwise',
+    merchantRaw: 'Example Grocer lunch',
+    merchantKey: merchantKey('example grocer lunch'),
+    bookedOn: isoDate('2024-10-06'),
+    original: { amount: cents(-1000), currency: 'CHF' },
+    chf: { amount: cents(-1000), fx: null, status: 'ok' }
+  });
+  const course = raw({
+    id: 'tx-course',
+    merchantRaw: 'Example Course',
+    merchantKey: merchantKey('example course'),
+    original: { amount: cents(18500), currency: 'CHF' },
+    chf: { amount: cents(18500), fx: null, status: 'ok' }
+  });
+  const view = resolveMonth(
+    input({
+      raw: [bank, owed, course],
+      decisions: decisionMap([
+        decided('tx-grocer', { type: 'category', category: COFFEE }),
+        decided('tx-sw-owed', { type: 'category', category: COFFEE }),
+        decided('tx-course', { type: 'category', category: PAID_FOR_SOMEONE_ID })
+      ])
+    })
+  );
+  const bankLine = view.lines.find((line) => line.txId === bank.id);
+  assert.equal(bankLine?.splitwiseAdjustment, -1000);
+  assert.equal(view.lines.some((line) => line.txId === course.id), false);
+  assert.equal(view.totals.counted, 3000);
 });

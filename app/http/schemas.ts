@@ -287,6 +287,39 @@ export function parseAggregateBody(value: unknown): ParsedAggregateBody {
   return note === undefined ? { categories } : { categories, note };
 }
 
+export type ParsedPaybackLink = {
+  repaymentTxId: string;
+  outflowTxId: string;
+  outflowPart?: number;
+  amountCents?: number;
+};
+
+export function parsePaybackLinkBody(value: unknown): ParsedPaybackLink {
+  const obj = asObject(value, 'body');
+  rejectUnknown(obj, ['repayment_tx_id', 'outflow_tx_id', 'outflow_part', 'amount_cents'], 'body');
+  const parsed: ParsedPaybackLink = {
+    repaymentTxId: requiredString(obj, 'repayment_tx_id', 'body'),
+    outflowTxId: requiredString(obj, 'outflow_tx_id', 'body')
+  };
+  const outflowPart = optionalInt(obj, 'outflow_part', 'body');
+  const amountCents = optionalInt(obj, 'amount_cents', 'body');
+  if (outflowPart !== undefined) parsed.outflowPart = outflowPart;
+  if (amountCents !== undefined) parsed.amountCents = amountCents;
+  return parsed;
+}
+
+export function parseGiftBody(value: unknown): { txId: string; expectedRev: number; part?: number } {
+  const obj = asObject(value, 'body');
+  rejectUnknown(obj, ['tx_id', 'expected_rev', 'part'], 'body');
+  const parsed: { txId: string; expectedRev: number; part?: number } = {
+    txId: requiredString(obj, 'tx_id', 'body'),
+    expectedRev: requiredInt(obj, 'expected_rev', 'body')
+  };
+  const part = optionalInt(obj, 'part', 'body');
+  if (part !== undefined) parsed.part = part;
+  return parsed;
+}
+
 export function parseAckBody(value: unknown): { month: string; billId: string; kind: 'missing' | 'fixed_changed' } {
   const obj = asObject(value, 'body');
   rejectUnknown(obj, ['month', 'bill_id', 'kind'], 'body');

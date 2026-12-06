@@ -344,6 +344,10 @@ test('smoke: the client /ui/v1 calls on a synthetic month move progress', async 
 
     const cats = await call(origin, '/ui/v1/categories');
     assert.equal(cats.status, 200);
+    const catBody = cats.json as { categories: Array<{ id: string; sheet_column: string | null }> };
+    assert.ok(
+      catBody.categories.some((row) => row.id === 'Exclude/Paid-for-someone' && row.sheet_column === null)
+    );
 
     const before = await call(origin, '/ui/v1/months/2024-10/progress');
     assert.equal(before.status, 200);
@@ -616,6 +620,101 @@ test('sheet actions confirm, split, exclude, note, and mark unreviewed', async (
       body: { month: '2024-10', bill_id: 'example-rent', kind: 'missing' }
     });
     assert.equal(ack.status, 200);
+  });
+});
+
+test('payback link, overdue flag, and gift conversion', async () => {
+  await withServer(async ({ origin, db }) => {
+    seedUiFixture(db);
+    db.prepare(
+      `INSERT INTO category (id, "group", leaf, tier, active, sheet_column)
+       VALUES ('Gifts/Donations/Gift', 'Gifts/Donations', 'Gift', 'gifting', 1, NULL)`
+    ).run();
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-course',
+        bookedOn: '2024-10-01',
+        merchantRaw: 'Example Course',
+        merchantKey: 'example course',
+        original: { amount: 18500, currency: 'CHF' },
+        chf: { amount: 18500, fx: null, status: 'ok' }
+      })
+    );
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-in',
+        bookedOn: '2024-10-12',
+        merchantRaw: 'Example Transfer',
+        merchantKey: 'example transfer',
+        original: { amount: -18500, currency: 'CHF' },
+        chf: { amount: -18500, fx: null, status: 'ok' }
+      })
+    );
+
+    const decided = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-course',
+        expected_rev: 0,
+        verdict: { type: 'category', category: 'Exclude/Paid-for-someone' },
+        remember: false
+      }
+    });
+    assert.equal(decided.status, 200);
+
+    const candidates = await call(origin, '/ui/v1/paybacks/candidates/tx-course');
+    assert.equal(candidates.status, 200);
+    const candBody = candidates.json as { role: string; candidates: Array<{ tx: { id: string } }> };
+    assert.equal(candBody.role, 'outflow');
+    assert.ok(candBody.candidates.some((row) => row.tx.id === 'tx-in'));
+
+    const linked = await call(origin, '/ui/v1/paybacks', {
+      method: 'POST',
+      body: { repayment_tx_id: 'tx-in', outflow_tx_id: 'tx-course' }
+    });
+    assert.equal(linked.status, 200);
+    const again = await call(origin, '/ui/v1/paybacks', {
+      method: 'POST',
+      body: { repayment_tx_id: 'tx-in', outflow_tx_id: 'tx-course' }
+    });
+    assert.equal(again.status, 200);
+    assert.equal(
+      (again.json as { link: { id: string } }).link.id,
+      (linked.json as { link: { id: string } }).link.id
+    );
+
+    const queue = await call(origin, '/ui/v1/months/2024-10/queue?mode=full');
+    const cards = (
+      queue.json as {
+        cards: Array<{
+          kind: string;
+          tx?: { id: string };
+          payback?: { status: string | null };
+          suggestion?: { flags: string[] };
+        }>;
+      }
+    ).cards;
+    const course = cards.find((card) => card.tx?.id === 'tx-course');
+    assert.equal(course?.payback?.status, 'paid_back');
+
+    const unlink = await call(
+      origin,
+      `/ui/v1/paybacks/${(linked.json as { link: { id: string } }).link.id}`,
+      { method: 'DELETE' }
+    );
+    assert.equal(unlink.status, 200);
+
+    const gift = await call(origin, '/ui/v1/gift', {
+      method: 'POST',
+      body: { tx_id: 'tx-course', expected_rev: 0 }
+    });
+    assert.equal(gift.status, 200);
+    assert.equal(
+      (gift.json as { decision: { verdict: { type: string; category?: string } } }).decision.verdict.category,
+      'Gifts/Donations/Gift'
+    );
   });
 });
 

@@ -1288,6 +1288,30 @@ dialog.sheet-closing::backdrop {
 #split-save,
 #note-save { width: 100%; }
 #picker-search { margin-bottom: 12px; }
+
+.payback-item {
+  width: 100%;
+  text-align: left;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--r-lg);
+  margin-bottom: 8px;
+  min-height: var(--tap);
+  background: var(--color-surface-2);
+  color: inherit;
+  font: inherit;
+}
+
+.payback-item-title {
+  font-weight: 750;
+}
+
+.payback-item-sub {
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
 #detail-body .chip-cat { margin-top: 8px; min-height: var(--tap); font-size: var(--fs-md); }
 
 @keyframes view-in {

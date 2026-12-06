@@ -27,7 +27,8 @@ const TABLES = [
   'month_close',
   'mirror_ack',
   'snapshot_log',
-  'snapshot_ack'
+  'snapshot_ack',
+  'payback_link'
 ];
 
 function tableNames(db: ReturnType<typeof openStore>): string[] {
@@ -49,8 +50,13 @@ test('openStore enables foreign keys and applies numbered migrations', () => {
       applied.map((row) => ({ id: row.id, name: row.name })),
       MIGRATIONS.map((m) => ({ id: m.id, name: m.name }))
     );
-    assert.equal(SCHEMA_VERSION, 9);
-    assert.equal(MIGRATIONS.at(-1)?.name, '0009_aggregate_meta');
+    assert.equal(SCHEMA_VERSION, 10);
+    assert.equal(MIGRATIONS.at(-1)?.name, '0010_payback');
+    const paid = db.prepare('SELECT id, sheet_column FROM category WHERE id = ?').get(
+      'Exclude/Paid-for-someone'
+    ) as { id: string; sheet_column: string | null } | undefined;
+    assert.equal(paid?.id, 'Exclude/Paid-for-someone');
+    assert.equal(paid?.sheet_column, null);
     for (const name of TABLES) {
       assert.ok(tableNames(db).includes(name), name);
     }

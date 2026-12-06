@@ -52,7 +52,8 @@ export type Flag =
   | 'unusual_amount'
   | 'near_duplicate'
   | 'fx_missing'
-  | 'fixed_changed';
+  | 'fixed_changed'
+  | 'payback_overdue';
 
 export type Reason =
   | { t: 'memory'; merchantKey: MerchantKey; uses: number; category: CategoryId }

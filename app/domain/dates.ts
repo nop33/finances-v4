@@ -49,3 +49,15 @@ function daysInMonth(year: number, month: number): number {
   }
   return [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]!;
 }
+
+/** Signed calendar days from `from` to `to` (UTC midnight). */
+export function daysBetween(from: IsoDate, to: IsoDate): number {
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  return (end - start) / 86400000;
+}
+
+export function addDays(date: IsoDate, days: number): IsoDate {
+  const t = Date.parse(`${date}T00:00:00Z`) + days * 86400000;
+  return isoDate(new Date(t).toISOString().slice(0, 10));
+}
