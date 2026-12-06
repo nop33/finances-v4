@@ -2,14 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   avatarTone,
+  flagLabel,
   formatBookedOn,
   formatConfidence,
   formatConfidenceShort,
   formatDayHeading,
   formatRate,
+  isWarnFlag,
   merchantInitials,
   sourceLabel
 } from './format.js';
+import { ICON_PATHS } from './lucide.js';
 
 test('merchantInitials uses the first two letters or words', () => {
   assert.equal(merchantInitials('Cafe Example'), 'CE');
@@ -31,4 +34,21 @@ test('formatConfidence and rate stay compact', () => {
   assert.equal(sourceLabel('neon'), 'Neon');
   assert.equal(avatarTone('cafe example'), avatarTone('cafe example'));
   assert.notEqual(avatarTone('cafe example'), avatarTone('shop example'));
+});
+
+test('flag labels are sentence case; warn flags include near_duplicate and unusual_amount', () => {
+  assert.equal(flagLabel('new_merchant'), 'New merchant');
+  assert.equal(flagLabel('pending'), 'Pending');
+  assert.equal(flagLabel('fx_missing'), 'FX missing');
+  assert.equal(flagLabel('near_duplicate'), 'Near duplicate');
+  assert.equal(flagLabel('unusual_amount'), 'Unusual amount');
+  assert.equal(flagLabel('fixed_changed'), 'Fixed changed');
+  assert.equal(flagLabel('custom_note'), 'Custom note');
+  assert.equal(isWarnFlag('fx_missing'), true);
+  assert.equal(isWarnFlag('fixed_changed'), true);
+  assert.equal(isWarnFlag('near_duplicate'), true);
+  assert.equal(isWarnFlag('unusual_amount'), true);
+  assert.equal(isWarnFlag('new_merchant'), false);
+  assert.equal(isWarnFlag('pending'), false);
+  assert.ok('alert-triangle' in ICON_PATHS);
 });

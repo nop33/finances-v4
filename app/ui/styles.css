@@ -491,25 +491,11 @@ h1 {
   color: var(--color-ink-faint);
 }
 
-.flags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.sub-tags {
   margin-top: 12px;
-}
-
-.flag {
-  padding: 6px 10px;
-  border-radius: var(--r-pill);
   font-size: var(--fs-xs);
-  font-weight: 750;
-  background: var(--color-surface-2);
   color: var(--color-ink-muted);
-}
-
-.flag.warn {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
+  line-height: 1.45;
 }
 
 .remember {
@@ -792,6 +778,37 @@ h1 {
   text-overflow: ellipsis;
 }
 
+.row-sub.has-tags {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  line-height: 1.45;
+}
+
+.sub-tag-bit {
+  white-space: nowrap;
+}
+
+.sub-tag.info {
+  font-weight: 750;
+  color: var(--color-ink-muted);
+}
+
+.sub-tag.warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 750;
+  color: var(--color-warn);
+  vertical-align: -0.15em;
+}
+
+.sub-tag.warn svg {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+
 .row-amt {
   font-weight: 750;
   font-variant-numeric: tabular-nums;
@@ -815,33 +832,41 @@ h1 {
   padding-left: 52px;
 }
 
-.row-tools .flags {
-  margin-top: 0;
-}
-
-.part-stack ~ .flags {
-  flex-basis: 100%;
-}
-
 .row-check {
   flex: none;
   margin-left: auto;
+  display: grid;
+  place-items: center;
   width: var(--tap);
   height: var(--tap);
-  border: 0;
+  border: 2px dashed var(--color-ink-muted);
   border-radius: 50%;
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+  background: transparent;
+  color: var(--color-ink-muted);
   font: inherit;
   font-size: 1.1rem;
   font-weight: 800;
+  transition:
+    background-color 220ms var(--ease-out),
+    border-color 220ms var(--ease-out),
+    color 180ms var(--ease-out);
 }
 
 .row-check.done {
-  display: grid;
-  place-items: center;
-  background: var(--color-accept-soft);
-  color: var(--color-accept);
+  border-style: solid;
+  border-color: var(--color-accept);
+  background: var(--color-accept);
+  color: #fff;
+}
+
+.row-check.pop {
+  animation: row-check-pop 240ms var(--ease-spring);
+}
+
+@keyframes row-check-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.14); }
+  100% { transform: scale(1); }
 }
 
 .summary-hero {
@@ -1164,7 +1189,9 @@ dialog.sheet-closing::backdrop {
   dialog.dialog-sheet[open],
   dialog.dialog-sheet[open]::backdrop,
   .progress-fill,
-  .icon-btn.is-spinning svg {
+  .icon-btn.is-spinning svg,
+  .row-check,
+  .row-check.pop {
     transition: none;
     animation: none;
     transform: none;
