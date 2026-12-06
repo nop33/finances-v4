@@ -21,6 +21,7 @@ test('resolveCategoryIcon matches exact leaf, group default, nested group, unkno
   assert.equal(resolveCategoryIcon(null), UNCATEGORISED_ICON);
   assert.equal(resolveCategoryIcon(''), UNCATEGORISED_ICON);
   assert.equal(resolveCategoryIcon('uncategorised'), UNCATEGORISED_ICON);
+  assert.equal(resolveCategoryIcon('Exclude/Paid-for-someone'), 'hand-coins');
 });
 
 test('every mapped category icon is vendored', () => {

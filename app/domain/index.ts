@@ -2,7 +2,7 @@ export type { Brand } from './brand.js';
 export type { Cents } from './money.js';
 export { add, cents, compare, fromMajor, negate, splitCents, subtract } from './money.js';
 export type { IsoDate, YearMonth } from './dates.js';
-export { isoDate, monthsInRange, nextYearMonth, yearMonth } from './dates.js';
+export { addDays, daysBetween, isoDate, monthsInRange, nextYearMonth, yearMonth } from './dates.js';
 export type { CategoryId, MerchantKey, TxId } from './ids.js';
 export { categoryId, merchantKey, txId } from './ids.js';
 export { ledgerHash } from './hash.js';
@@ -54,6 +54,38 @@ export type {
   FixedLine,
   MatchBillsResult
 } from './fixed.js';
+export {
+  GENERIC_GIFT_ID,
+  GIFT_GROUP,
+  PAID_FOR_SOMEONE_GROUP,
+  PAID_FOR_SOMEONE_ID,
+  PAID_FOR_SOMEONE_LEAF,
+  PAYBACK_OVERDUE_DAYS,
+  PAYBACK_WINDOW_DAYS,
+  fullyLinkedRepayment,
+  giftCategoryId,
+  inPaybackWindow,
+  isIncoming,
+  isPaidForSomeone,
+  isPaybackOverdue,
+  paidForSomeoneParts,
+  paybackStatusOf,
+  paybackView,
+  remainingOf,
+  replacePaidPartWithGift,
+  repaymentCandidates,
+  repaymentNetAmount,
+  outflowCandidates
+} from './payback.js';
+export type {
+  OutflowCandidate,
+  PaidPart,
+  PaybackLink,
+  PaybackStatus,
+  PaybackTx,
+  PaybackView,
+  RepaymentCandidate
+} from './payback.js';
 export { countedLedger, buildLedger, merchantsMatch, roundToCentsSum, totalsFromLines, txLineId } from './ledger.js';
 export type { LedgerLine } from './ledger.js';
 export { resolveMonth } from './resolve.js';

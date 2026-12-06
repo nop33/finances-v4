@@ -58,12 +58,36 @@ export type SuggestionJson = {
   flags: string[];
 };
 
+export type PaybackLinkJson = {
+  id: string;
+  repayment_tx_id: string;
+  outflow_tx_id: string;
+  outflow_part: number;
+  amount_cents: number;
+};
+
+export type PaybackJson = {
+  role: 'outflow' | 'repayment';
+  status: 'paid_back' | 'waiting' | null;
+  owed_cents: number;
+  linked_cents: number;
+  overdue: boolean;
+  links: PaybackLinkJson[];
+};
+
+export type PaybackCandidateJson = {
+  tx: TxJson;
+  remaining_cents: number;
+  outflow_part?: number;
+};
+
 export type TxCardJson = {
   kind: 'tx';
   tx: TxJson;
   suggestion: SuggestionJson;
   decision: DecisionJson | null;
   explanation: string;
+  payback?: PaybackJson | null;
 };
 
 export type FlagCardJson = {
@@ -168,6 +192,33 @@ export function addManualEntry(body: {
   kind_hint?: string;
 }): Promise<{ transaction: TxJson }> {
   return request('/ui/v1/manual-entries', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function listPaybackCandidates(
+  txId: string
+): Promise<{ role: 'outflow' | 'repayment'; candidates: PaybackCandidateJson[] }> {
+  return request(`/ui/v1/paybacks/candidates/${encodeURIComponent(txId)}`);
+}
+
+export function postPayback(body: {
+  repayment_tx_id: string;
+  outflow_tx_id: string;
+  outflow_part?: number;
+  amount_cents?: number;
+}): Promise<{ link: PaybackLinkJson }> {
+  return request('/ui/v1/paybacks', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function deletePayback(id: string): Promise<{ ok: true }> {
+  return request(`/ui/v1/paybacks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function convertToGift(body: {
+  tx_id: string;
+  expected_rev: number;
+  part?: number;
+}): Promise<{ decision: DecisionJson }> {
+  return request('/ui/v1/gift', { method: 'POST', body: JSON.stringify(body) });
 }
 
 export function ackFlag(body: {

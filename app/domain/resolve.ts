@@ -14,6 +14,7 @@ import type { MerchantMemory } from './merchant.js';
 import type { Cents } from './money.js';
 import { suggest, type CategorisationRule } from './suggest.js';
 import type { ExcludeRule } from './exclude.js';
+import type { PaybackLink } from './payback.js';
 import type { Category, Decision, RawTransaction, Suggestion } from './types.js';
 
 export type FixedBillVersion = FixedBill;
@@ -68,6 +69,7 @@ export type ResolveMonthInput = {
   bills: FixedBillVersion[];
   acks: FixedAck[];
   categories: Category[];
+  paybacks?: readonly PaybackLink[];
 };
 
 function inMonth(tx: RawTransaction, month: YearMonth): boolean {
@@ -160,7 +162,8 @@ export function resolveMonth(i: ResolveMonthInput): MonthView {
     raw,
     decisions: i.decisions,
     coverage: covered,
-    billLines: matched.lines
+    billLines: matched.lines,
+    paybacks: i.paybacks ?? []
   });
   const totals = totalsFromLines(lines);
 

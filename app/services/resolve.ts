@@ -29,7 +29,9 @@ import {
   listRawTransactions,
   listCategorisationRules,
   listExcludeRules,
+  listPaybackLinks,
   sheetColumnMap,
+  toDomainPaybacks,
   toCategorisationRules,
   toDomainCategories,
   toExcludeRules,
@@ -125,7 +127,8 @@ export function resolveStoredMonth(db: Db, ym: string): MonthView {
     },
     bills: toFixedBills(listBillsAsOf(db, ym)),
     acks: toFixedAcks(listAcks(db, ym)),
-    categories: toDomainCategories(listCategories(db))
+    categories: toDomainCategories(listCategories(db)),
+    paybacks: toDomainPaybacks(listPaybackLinks(db))
   });
 }
 

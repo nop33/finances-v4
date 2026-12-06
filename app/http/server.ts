@@ -24,11 +24,15 @@ import { expencesRowForMonth, resolveStoredMonth } from '../services/resolve.js'
 import {
   ackBill,
   addManual,
+  convertPaidToGift,
   decide,
   evenSplit,
+  linkPayback,
+  listPaybackCandidates,
   progress,
   queue,
   undo,
+  unlinkPayback,
   type Card
 } from '../services/review.js';
 import { exportAgentSnapshot } from '../snapshot/export.js';
@@ -53,9 +57,11 @@ import {
   parseAggregateBody,
   parseCloseBody,
   parseDecisionBatch,
+  parseGiftBody,
   parseIngestBody,
   parseManualEntryBody,
   parseMirrorAckBody,
+  parsePaybackLinkBody,
   parseReopenBody,
   parseSnapshotAckBody,
   parseUiDecision,
@@ -251,7 +257,23 @@ function cardJson(card: Card): unknown {
     tx: txJson(card.tx),
     suggestion: suggestionJson(card.suggestion),
     decision: card.decision ? decisionJson(card.decision) : null,
-    explanation: card.explanation
+    explanation: card.explanation,
+    payback: card.payback
+      ? {
+          role: card.payback.role,
+          status: card.payback.status,
+          owed_cents: card.payback.owed,
+          linked_cents: card.payback.linked,
+          overdue: card.payback.overdue,
+          links: card.payback.links.map((link) => ({
+            id: link.id,
+            repayment_tx_id: link.repaymentTxId,
+            outflow_tx_id: link.outflowTxId,
+            outflow_part: link.outflowPart,
+            amount_cents: link.amount
+          }))
+        }
+      : null
   };
 }
 
@@ -790,6 +812,60 @@ const ROUTES: Route[] = [
       const input = parseManualEntryBody(await readJson(req));
       const tx = await addManual(opts.db, input, opts.fx);
       sendJson(res, 200, { transaction: txJson(tx) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/ui\/v1\/paybacks$/,
+    async handle({ req, res, opts }) {
+      const body = parsePaybackLinkBody(await readJson(req));
+      const link = linkPayback(opts.db, body);
+      sendJson(res, 200, {
+        link: {
+          id: link.id,
+          repayment_tx_id: link.repaymentTxId,
+          outflow_tx_id: link.outflowTxId,
+          outflow_part: link.outflowPart,
+          amount_cents: link.amount
+        }
+      });
+    }
+  },
+  {
+    method: 'DELETE',
+    pattern: new RegExp(`^/ui/v1/paybacks/${TX}$`),
+    async handle({ res, params, opts }) {
+      unlinkPayback(opts.db, decodeURIComponent(params[0]!));
+      sendJson(res, 200, { ok: true });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^/ui/v1/paybacks/candidates/${TX}$`),
+    async handle({ res, params, opts }) {
+      const result = listPaybackCandidates(opts.db, decodeURIComponent(params[0]!));
+      sendJson(res, 200, {
+        role: result.role,
+        candidates: result.candidates.map((row) => ({
+          tx: txJson(row.tx),
+          remaining_cents: row.remaining_cents,
+          ...(row.outflow_part !== undefined ? { outflow_part: row.outflow_part } : {})
+        }))
+      });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/ui\/v1\/gift$/,
+    async handle({ req, res, opts }) {
+      const body = parseGiftBody(await readJson(req));
+      const decision = convertPaidToGift(opts.db, body.txId, {
+        by: 'ui',
+        expectedRev: body.expectedRev,
+        remember: false,
+        ...(body.part !== undefined ? { part: body.part } : {})
+      });
+      sendJson(res, 200, { decision: decisionJson(decision) });
     }
   },
   {
