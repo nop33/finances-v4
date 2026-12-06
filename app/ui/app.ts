@@ -21,7 +21,7 @@ import {
   type TxCardJson,
   type VerdictJson
 } from './api.js';
-import { categoryIconSvg, groupIconSvg } from './category-icon.js';
+import { CATEGORY_ICONS, categoryIconSvg, groupIconSvg } from './category-icon.js';
 import { applyCategoryPaint, categoryPaint } from './color.js';
 import {
   changeCategoryBody,
@@ -29,6 +29,8 @@ import {
   confirmBody,
   confirmVerdict,
   decisionBody,
+  defaultSplitExtraCategory,
+  initialSplitDraft,
   markAllTxBodies,
   unackedFlags
 } from './decide.js';
@@ -375,9 +377,8 @@ function fxLine(card: TxCardJson): string {
   return rate ? `${amount} at ${rate}` : amount;
 }
 
-function categoryIdOf(verdict: VerdictJson): string {
-  if (verdict.type === 'category') return verdict.category;
-  return '';
+function extraSplitCategory(chosen?: string): string {
+  return defaultSplitExtraCategory(CATEGORY_ICONS, categories, chosen);
 }
 
 function categoryChip(verdict: VerdictJson, opts: { button?: boolean; id?: string } = {}): HTMLElement {
@@ -1099,12 +1100,11 @@ function openSplit(): void {
   const card = splitCard();
   if (!card) return;
   splitMode = 'even';
-  const suggested = categoryIdOf(activeVerdict(card));
-  evenCats = { a: suggested, b: '' };
-  customParts = [
-    { category: suggested, amount_cents: Math.trunc(card.tx.chf.amount_cents / 2) },
-    { category: '', amount_cents: card.tx.chf.amount_cents - Math.trunc(card.tx.chf.amount_cents / 2) }
-  ];
+  const suggested = verdictCategoryId(activeVerdict(card)) ?? '';
+  const extra = extraSplitCategory();
+  const draft = initialSplitDraft(suggested, extra, card.tx.chf.amount_cents);
+  evenCats = draft.even;
+  customParts = draft.parts;
   splitAdd.hidden = true;
   renderSplitRows();
   openSheet(splitEl);
@@ -1563,7 +1563,7 @@ $('split-custom').addEventListener('click', () => {
   renderSplitRows();
 });
 splitAdd.addEventListener('click', () => {
-  customParts.push({ category: '', amount_cents: 0 });
+  customParts.push({ category: extraSplitCategory(), amount_cents: 0 });
   renderSplitRows();
 });
 $('split-save').addEventListener('click', () => void saveSplit());
