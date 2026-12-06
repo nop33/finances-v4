@@ -235,6 +235,7 @@ function cardJson(card: Card): unknown {
       month: card.month,
       bill_id: card.billId,
       flag_kind: card.flagKind,
+      category: card.category ?? null,
       ack: card.ack
         ? {
             month: card.ack.month,

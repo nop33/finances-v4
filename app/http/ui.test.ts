@@ -212,6 +212,16 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(colorJs.text, /categoryPaint/);
     assert.doesNotMatch(colorJs.text, /bgDark|inkDark|cat-bg-dark|cat-ink-dark/);
 
+    const lucideJs = await call(origin, '/ui/lucide.js');
+    assert.equal(lucideJs.status, 200);
+    assert.match(lucideJs.text, /ISC License/);
+    assert.match(lucideJs.text, /createLucideIcon/);
+
+    const iconJs = await call(origin, '/ui/category-icon.js');
+    assert.equal(iconJs.status, 200);
+    assert.match(iconJs.text, /resolveCategoryIcon/);
+    assert.match(iconJs.text, /circle-help/);
+
     const sheetJs = await call(origin, '/ui/sheet.js');
     assert.equal(sheetJs.status, 200);
     assert.match(sheetJs.text, /pullDownToClose/);
@@ -262,9 +272,15 @@ test('smoke: the client /ui/v1 calls on a synthetic month move progress', async 
 
     const queue = await call(origin, '/ui/v1/months/2024-10/queue?mode=full');
     assert.equal(queue.status, 200);
-    const cards = (queue.json as { cards: Array<{ kind: string; tx?: { id: string }; bill_id?: string }> }).cards;
+    const cards = (queue.json as {
+      cards: Array<{ kind: string; tx?: { id: string }; bill_id?: string; category?: string | null }>;
+    }).cards;
     assert.ok(cards.some((card) => card.kind === 'tx' && card.tx?.id === 'tx-cafe'));
-    assert.ok(cards.some((card) => card.kind === 'fixed_flag' && card.bill_id === 'example-rent'));
+    assert.ok(
+      cards.some(
+        (card) => card.kind === 'fixed_flag' && card.bill_id === 'example-rent' && card.category === 'living-rent'
+      )
+    );
     const ids = cards.filter((card) => card.kind === 'tx').map((card) => card.tx!.id);
     assert.deepEqual(ids, ['tx-cafe', 'tx-shop', 'tx-deli', 'tx-market', 'tx-transfer', 'tx-bakery']);
 
@@ -608,6 +624,8 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(sw.text, /event\.respondWith\(fetch\(event\.request\)\)/);
     assert.doesNotMatch(sw.text, /\/ui\/v1[\s\S]*caches\.(put|add)/);
     assert.match(sw.text, /\/ui\/color\.js/);
+    assert.match(sw.text, /\/ui\/lucide\.js/);
+    assert.match(sw.text, /\/ui\/category-icon\.js/);
     assert.match(sw.text, /\/ui\/sheet\.js/);
     assert.match(sw.text, /\/ui\/decide\.js/);
     assert.doesNotMatch(sw.text, /\/ui\/motion\.js/);

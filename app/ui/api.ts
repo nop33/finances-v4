@@ -71,6 +71,7 @@ export type FlagCardJson = {
   month: string;
   bill_id: string;
   flag_kind: 'missing' | 'fixed_changed';
+  category?: string | null;
   ack: { month: string; bill_id: string; kind: string; decided_at: string | null } | null;
 };
 

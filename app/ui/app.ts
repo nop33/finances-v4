@@ -16,6 +16,7 @@ import {
   type TxCardJson,
   type VerdictJson
 } from './api.js';
+import { categoryIconSvg } from './category-icon.js';
 import { applyCategoryPaint, categoryPaint } from './color.js';
 import {
   changeCategoryBody,
@@ -228,11 +229,26 @@ function anomalyFlags(card: TxCardJson): string[] {
   return flags;
 }
 
-function avatarEl(name: string, key: string, large = false): HTMLElement {
+function verdictCategoryId(verdict: VerdictJson): string | null {
+  if (verdict.type === 'category') return verdict.category;
+  if (verdict.type === 'split') return verdict.parts[0]?.category ?? null;
+  return null;
+}
+
+function initialsAvatar(name: string, key: string, large = false): HTMLElement {
   const node = document.createElement('div');
   node.className = `avatar avatar-${avatarTone(key)}${large ? ' avatar-lg' : ''}`;
   node.textContent = merchantInitials(name);
   node.setAttribute('aria-hidden', 'true');
+  return node;
+}
+
+function categoryAvatar(categoryId: string | null | undefined, large = false): HTMLElement {
+  const node = document.createElement('div');
+  node.className = `avatar${large ? ' avatar-lg' : ''}`;
+  node.setAttribute('aria-hidden', 'true');
+  node.appendChild(categoryIconSvg(categoryId));
+  if (categoryId && categoryId !== 'uncategorised') applyCategoryPaint(node, paintForCategory(categoryId));
   return node;
 }
 
@@ -317,7 +333,7 @@ function renderListTx(card: TxCardJson): HTMLElement {
   const amt = document.createElement('div');
   amt.className = 'row-amt';
   amt.textContent = formatChf(card.tx.chf.amount_cents);
-  main.append(avatarEl(card.tx.merchant_raw, card.tx.merchant_key), ident, amt);
+  main.append(categoryAvatar(verdictCategoryId(verdict)), ident, amt);
   main.addEventListener('click', () => openDetail(card));
 
   const tools = document.createElement('div');
@@ -370,7 +386,10 @@ function renderFlagRow(card: FlagCardJson): HTMLElement {
   sub.className = 'row-sub';
   sub.textContent = `${card.bill_id} · ${card.ack ? 'Acknowledged' : 'Needs ack'}`;
   ident.append(title, sub);
-  main.append(avatarEl(card.bill_id, card.bill_id), ident);
+  main.append(
+    card.category ? categoryAvatar(card.category) : initialsAvatar(card.bill_id, card.bill_id),
+    ident
+  );
   main.addEventListener('click', () => openDetail(card));
   node.appendChild(main);
   return node;
@@ -499,7 +518,14 @@ function renderDetail(): void {
     const why = document.createElement('p');
     why.className = 'why-text';
     why.textContent = card.ack ? `Acknowledged ${card.ack.decided_at ?? ''}`.trim() : 'Needs an ack before close.';
-    detailBody.append(meta, why);
+    if (card.category) {
+      const head = document.createElement('div');
+      head.className = 'card-head';
+      head.append(categoryAvatar(card.category, true));
+      detailBody.append(head, meta, why);
+    } else {
+      detailBody.append(meta, why);
+    }
     detailActions.append(actionButton('btn-ack', card.ack ? 'Acknowledged' : 'Ack', 'btn-primary'));
     applyDisabled();
     return;
@@ -517,7 +543,7 @@ function renderDetail(): void {
   meta.className = 'card-meta';
   meta.textContent = `${formatBookedOn(card.tx.booked_on)} · ${sourceLabel(card.tx.source)} · ${card.tx.account}`;
   ident.append(merchant, meta);
-  head.append(avatarEl(card.tx.merchant_raw, card.tx.merchant_key, true), ident);
+  head.append(categoryAvatar(verdictCategoryId(activeVerdict(card)), true), ident);
 
   const amount = document.createElement('div');
   amount.className = 'amount';

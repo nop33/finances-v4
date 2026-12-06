@@ -67,6 +67,7 @@ export type FlagCard = {
   billId: string;
   flagKind: FixedFlagKind;
   ack: FixedAck | null;
+  category?: string;
 };
 
 export type Card = TxCard | FlagCard;
@@ -130,12 +131,14 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full'): Card[] {
   for (const flag of matched.flags) {
     const ack = ackByKey.get(`${flag.billId}:${flag.kind}`) ?? null;
     if (mode === 'open' && ack) continue;
+    const bill = bills.find((row) => row.billId === flag.billId);
     cards.push({
       kind: 'fixed_flag',
       month,
       billId: flag.billId,
       flagKind: flag.kind,
-      ack
+      ack,
+      ...(bill ? { category: bill.category } : {})
     });
   }
   return cards;

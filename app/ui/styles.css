@@ -268,6 +268,15 @@ h1 {
   font-weight: 800;
   letter-spacing: 0.02em;
   flex: none;
+  background: var(--cat-bg, var(--color-surface-2));
+  color: var(--cat-ink, var(--color-ink-muted));
+}
+
+.avatar svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  pointer-events: none;
 }
 
 .avatar-0 { background: var(--avatar-0); color: var(--avatar-0-ink); }
@@ -280,6 +289,7 @@ h1 {
 .avatar-7 { background: var(--avatar-7); color: var(--avatar-7-ink); }
 
 .avatar-lg { width: 48px; height: 48px; font-size: var(--fs-md); }
+.avatar-lg svg { width: 26px; height: 26px; }
 
 .card-merchant {
   font-size: var(--fs-lg);
@@ -563,6 +573,11 @@ h1 {
   width: 40px;
   height: 40px;
   font-size: var(--fs-xs);
+}
+
+.row .avatar svg {
+  width: 20px;
+  height: 20px;
 }
 
 .row-id {
