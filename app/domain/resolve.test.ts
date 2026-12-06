@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { IGNORE_ID, SELF_TRANSFER_ID } from './buckets.js';
 import { isoDate, yearMonth } from './dates.js';
 import { buildExpencesRow } from './expences.js';
 import { ledgerHash } from './hash.js';
@@ -21,7 +22,9 @@ const CATEGORIES: Category[] = [
   { id: COFFEE, group: 'Food', leaf: 'Coffee', tier: 'want', active: true },
   { id: SNACKS, group: 'Food', leaf: 'Snacks', tier: 'want', active: true },
   { id: RENT, group: 'Living', leaf: 'Rent', tier: 'need', active: true },
-  { id: MISC, group: 'Misc', leaf: 'Unmapped', tier: 'want', active: true }
+  { id: MISC, group: 'Misc', leaf: 'Unmapped', tier: 'want', active: true },
+  { id: SELF_TRANSFER_ID, group: 'Exclude', leaf: 'Self transfer', tier: 'want', active: true },
+  { id: IGNORE_ID, group: 'Exclude', leaf: 'Ignore', tier: 'want', active: true }
 ];
 
 const COLS = { coffee: 'C', snacks: 'D', 'living-rent': 'E' };
@@ -207,6 +210,40 @@ test('an excluded transaction is absent from counted lines, totals, and Expences
     Object.values(row.cells).reduce((s, n) => s + n, 0) + row.unmapped.reduce((s, u) => s + u.amount, 0),
     1250
   );
+});
+
+test('Self transfer and Ignore buckets are absent from counted lines, totals, and Expences', () => {
+  const cafe = raw({ id: 'tx-cafe' });
+  const xfer = raw({
+    id: 'tx-xfer',
+    merchantRaw: 'Example Vault',
+    merchantKey: merchantKey('example vault'),
+    original: { amount: cents(5000), currency: 'CHF' },
+    chf: { amount: cents(5000), fx: null, status: 'ok' }
+  });
+  const noise = raw({
+    id: 'tx-noise',
+    merchantRaw: 'Example Duplicate',
+    merchantKey: merchantKey('example duplicate'),
+    original: { amount: cents(1200), currency: 'CHF' },
+    chf: { amount: cents(1200), fx: null, status: 'ok' }
+  });
+  const view = resolveMonth(
+    input({
+      raw: [cafe, xfer, noise],
+      decisions: decisionMap([
+        decided('tx-cafe', { type: 'category', category: COFFEE }),
+        decided('tx-xfer', { type: 'category', category: SELF_TRANSFER_ID }),
+        decided('tx-noise', { type: 'category', category: IGNORE_ID })
+      ])
+    })
+  );
+  assert.equal(view.lines.length, 1);
+  assert.equal(view.lines[0]?.lineId, 'tx-cafe:0');
+  assert.equal(view.totals.counted, 1250);
+  const row = buildExpencesRow(view, COLS);
+  assert.equal(row.cells.C, 1250);
+  assert.equal(row.unmapped.length, 0);
 });
 
 test('a covered charge is absent from counted lines; the virtual fixed line is counted', () => {

@@ -34,6 +34,7 @@ import {
   queue,
   undo,
   unlinkPayback,
+  unlinkSelfTransfer,
   type Card
 } from '../services/review.js';
 import { exportAgentSnapshot } from '../snapshot/export.js';
@@ -70,6 +71,7 @@ import {
   parseSnapshotAckBody,
   parseUiDecision,
   parseUndoBody,
+  parseUnlinkBody,
   type ParsedDecision,
   type ParsedVerdict
 } from './schemas.js';
@@ -197,6 +199,16 @@ function reasonJson(reason: Reason): unknown {
       return { t: 'rule', pattern: reason.pattern, category: reason.category };
     case 'exclude_rule':
       return { t: 'exclude_rule', label: reason.label };
+    case 'own_account':
+      return { t: 'own_account', payee: reason.payee };
+    case 'self_transfer_pair':
+      return {
+        t: 'self_transfer_pair',
+        counterpart_id: reason.counterpartId,
+        source: reason.source,
+        date: reason.date,
+        ...money(reason.amount, 'CHF')
+      };
     case 'fixed_bill':
       return { t: 'fixed_bill', bill_id: reason.billId, ...money(reason.expected, 'CHF') };
     case 'splitwise_link':
@@ -290,6 +302,19 @@ function cardJson(card: Card): unknown {
             outflow_part: link.outflowPart,
             amount_cents: link.amount
           }))
+        }
+      : null,
+    self_transfer: card.selfTransfer
+      ? {
+          linked: card.selfTransfer.linked,
+          counterpart: {
+            id: card.selfTransfer.counterpart.id,
+            source: card.selfTransfer.counterpart.source,
+            account: card.selfTransfer.counterpart.account,
+            booked_on: card.selfTransfer.counterpart.bookedOn,
+            merchant_raw: card.selfTransfer.counterpart.merchantRaw,
+            amount_cents: card.selfTransfer.counterpart.amount
+          }
         }
       : null
   };
@@ -814,6 +839,15 @@ const ROUTES: Route[] = [
     async handle({ req, res, params, opts }) {
       const body = parseUndoBody(await readJson(req));
       undo(opts.db, decodeURIComponent(params[0]!), body.expectedRev);
+      sendJson(res, 200, { ok: true });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/ui\/v1\/self-transfers\/unlink$/,
+    async handle({ req, res, opts }) {
+      const body = parseUnlinkBody(await readJson(req));
+      unlinkSelfTransfer(opts.db, body.txId);
       sendJson(res, 200, { ok: true });
     }
   },

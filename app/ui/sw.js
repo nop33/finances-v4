@@ -15,6 +15,7 @@ const PRECACHE = [
   '/ui/sheet.js',
   '/ui/swipe.js',
   '/ui/summary.js',
+  '/ui/buckets.js',
   '/ui/icon.svg',
   '/ui/icons/icon-192.png',
   '/ui/icons/icon-512.png',

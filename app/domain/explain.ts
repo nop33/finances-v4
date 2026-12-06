@@ -4,6 +4,12 @@ function usesLabel(uses: number): string {
   return `${uses} use${uses === 1 ? '' : 's'}`;
 }
 
+function formatPairAmount(cents: number): string {
+  const sign = cents < 0 ? '+' : cents > 0 ? '\u2212' : '';
+  const abs = Math.abs(cents);
+  return `${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
 function explainReason(reason: Reason): string {
   switch (reason.t) {
     case 'memory':
@@ -15,6 +21,10 @@ function explainReason(reason: Reason): string {
       return `rule: contains "${reason.pattern}"`;
     case 'exclude_rule':
       return `exclude rule: ${reason.label}`;
+    case 'own_account':
+      return `you marked ${reason.payee} as your own account`;
+    case 'self_transfer_pair':
+      return `matches ${formatPairAmount(reason.amount)} on ${reason.source} on ${reason.date}`;
     case 'fixed_bill':
       return `fixed bill: ${reason.billId}`;
     case 'splitwise_link':

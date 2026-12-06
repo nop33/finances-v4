@@ -946,6 +946,47 @@ div.row-avatar {
   color: var(--color-ink-muted);
 }
 
+button.reason-tag {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 750;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+}
+
+.ignore-note {
+  white-space: normal;
+  font-weight: 650;
+}
+
+.counterpart {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--color-surface-2);
+}
+
+.counterpart-label {
+  font-size: var(--fs-xs);
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+  margin-bottom: 4px;
+}
+
+.counterpart-line {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.counterpart .btn {
+  margin-top: 10px;
+}
+
 .sub-tag.warn {
   display: inline-flex;
   align-items: center;

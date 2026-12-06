@@ -1,3 +1,4 @@
+import { bucketIdForExcludeReason } from '../../domain/index.js';
 import type { Db } from '../connection.js';
 import {
   StaleRevisionError,
@@ -5,6 +6,11 @@ import {
   type ExcludeReason,
   type Verdict
 } from '../types.js';
+
+function storedVerdict(verdict: Verdict): Verdict {
+  if (verdict.type !== 'exclude') return verdict;
+  return { type: 'category', category: bucketIdForExcludeReason(verdict.reason) };
+}
 
 type DecisionRow = {
   tx_id: string;
@@ -111,8 +117,9 @@ function writeSplits(db: Db, txId: string, verdict: Verdict): void {
 }
 
 export function saveDecision(db: Db, input: Omit<Decision, 'rev'> & { rev?: number }): Decision {
-  const existing = getDecision(db, input.txId);
-  if (existing && sameDecisionContent(existing, { ...input, rev: existing.rev })) {
+  const resolved = { ...input, verdict: storedVerdict(input.verdict) };
+  const existing = getDecision(db, resolved.txId);
+  if (existing && sameDecisionContent(existing, { ...resolved, rev: existing.rev })) {
     return existing;
   }
 
@@ -123,10 +130,10 @@ export function saveDecision(db: Db, input: Omit<Decision, 'rev'> & { rev?: numb
     throw new Error(`raw_transaction not found: ${input.txId}`);
   }
 
-  const cols = verdictColumns(input.verdict);
+  const cols = verdictColumns(resolved.verdict);
   const write = db.transaction(() => {
     db.pragma('defer_foreign_keys = ON');
-    writeSplits(db, input.txId, input.verdict);
+    writeSplits(db, resolved.txId, resolved.verdict);
 
     if (!existing) {
       db.prepare(
@@ -135,20 +142,20 @@ export function saveDecision(db: Db, input: Omit<Decision, 'rev'> & { rev?: numb
           note, remember_merchant, decided_at, decided_by, rev
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
       ).run(
-        input.txId,
+        resolved.txId,
         raw.chf_amount_cents,
         cols.verdict_type,
         cols.category_id,
         cols.exclude_reason,
-        input.note ?? null,
-        input.rememberMerchant ? 1 : 0,
-        input.decidedAt,
-        input.decidedBy
+        resolved.note ?? null,
+        resolved.rememberMerchant ? 1 : 0,
+        resolved.decidedAt,
+        resolved.decidedBy
       );
       return 0;
     }
 
-    const expectedRev = input.rev ?? existing.rev;
+    const expectedRev = resolved.rev ?? existing.rev;
     const result = db.prepare(
       `UPDATE decision SET
         amount_cents = ?, verdict_type = ?, category_id = ?, exclude_reason = ?,
@@ -159,11 +166,11 @@ export function saveDecision(db: Db, input: Omit<Decision, 'rev'> & { rev?: numb
       cols.verdict_type,
       cols.category_id,
       cols.exclude_reason,
-      input.note ?? null,
-      input.rememberMerchant ? 1 : 0,
-      input.decidedAt,
-      input.decidedBy,
-      input.txId,
+      resolved.note ?? null,
+      resolved.rememberMerchant ? 1 : 0,
+      resolved.decidedAt,
+      resolved.decidedBy,
+      resolved.txId,
       expectedRev
     );
     if (result.changes === 0) {
@@ -173,5 +180,5 @@ export function saveDecision(db: Db, input: Omit<Decision, 'rev'> & { rev?: numb
   });
 
   const rev = write();
-  return { ...input, rev };
+  return { ...resolved, rev };
 }

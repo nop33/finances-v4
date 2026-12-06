@@ -9,6 +9,7 @@ export const GROUP_COLORS: Record<string, string> = {
   'Admin/bank-fees': '#A16207',
   Backups: '#06B6D4',
   Education: '#4F46E5',
+  Exclude: '#0F766E',
   Food: '#FF7A2F',
   'Gifts/Donations': '#84CC16',
   Health: '#22C55E',
@@ -22,11 +23,16 @@ export const GROUP_COLORS: Record<string, string> = {
   Transport: '#7B5CF0',
   Traveling: '#2AA7F5',
   'Wellness/Beauty': '#FB7185',
-  Work: '#C026D3',
-  Exclude: '#0F766E'
+  Work: '#C026D3'
 };
 
 export const UNKNOWN_GROUP_COLOR = '#6B7280';
+
+/** Leaf colours that should not inherit the group (non-spending buckets). */
+export const CATEGORY_COLORS: Record<string, string> = {
+  'Exclude/Self-transfer': '#2563EB',
+  'Exclude/Ignore': '#64748B'
+};
 
 /** Same parent walk as the icon resolver: last `/` segment's parent, then up. */
 export function categoryGroup(id: string): string {
@@ -77,8 +83,8 @@ function paintFromHex(hex: string): CategoryPaint {
 }
 
 export function categoryPaint(id: string): CategoryPaint {
-  const group = categoryGroup(id);
-  return paintFromHex(GROUP_COLORS[group] ?? UNKNOWN_GROUP_COLOR);
+  const hex = CATEGORY_COLORS[id] ?? GROUP_COLORS[categoryGroup(id)] ?? UNKNOWN_GROUP_COLOR;
+  return paintFromHex(hex);
 }
 
 export function applyCategoryPaint(el: HTMLElement, paint: CategoryPaint | null): void {

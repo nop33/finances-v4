@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-import { categoryId, normalizeMerchant, type ExcludeReason } from '../domain/index.js';
+import {
+  bucketIdForExcludeReason,
+  categoryId,
+  normalizeMerchant,
+  type ExcludeReason
+} from '../domain/index.js';
 import { addManualEntry, assignTxId, type FxPort } from '../ingest/index.js';
 import {
   getDecision,
@@ -488,7 +493,9 @@ function verdictFor(
   newTx: RawTransaction
 ): Verdict | undefined {
   if (parts && parts.length >= 2) return splitVerdict(parts, lookup, newTx.chf.amount);
-  if (isExcluded(tx)) return { type: 'exclude', reason: excludeReasonOf(tx.kind) };
+  if (isExcluded(tx)) {
+    return { type: 'category', category: bucketIdForExcludeReason(excludeReasonOf(tx.kind)) };
+  }
   const category = resolveCategoryId(tx.category, lookup);
   if (category) return { type: 'category', category };
   return undefined;

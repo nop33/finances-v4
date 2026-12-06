@@ -325,6 +325,37 @@ ALTER TABLE category ADD COLUMN user_created INTEGER NOT NULL DEFAULT 0 CHECK (u
 
 CREATE UNIQUE INDEX IF NOT EXISTS category_group_leaf_ci ON category ("group", lower(leaf));
 `
+  },
+  {
+    id: 12,
+    name: '0012_non_spend',
+    sql: `
+INSERT OR IGNORE INTO category (id, "group", leaf, tier, active, sheet_column)
+VALUES
+  ('Exclude/Self-transfer', 'Exclude', 'Self transfer', 'want', 1, NULL),
+  ('Exclude/Ignore', 'Exclude', 'Ignore', 'want', 1, NULL);
+
+UPDATE decision
+SET
+  verdict_type = 'category',
+  category_id = CASE
+    WHEN exclude_reason IN ('transfer', 'card-payment', 'top-up') THEN 'Exclude/Self-transfer'
+    ELSE 'Exclude/Ignore'
+  END,
+  exclude_reason = NULL
+WHERE verdict_type = 'exclude';
+
+CREATE TABLE IF NOT EXISTS self_transfer_link (
+  id TEXT PRIMARY KEY,
+  a TEXT NOT NULL REFERENCES raw_transaction(id),
+  b TEXT NOT NULL REFERENCES raw_transaction(id),
+  suppressed INTEGER NOT NULL DEFAULT 0 CHECK (suppressed IN (0, 1)),
+  created_at TEXT NOT NULL,
+  CHECK (a < b)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS self_transfer_link_pair ON self_transfer_link (a, b);
+`
   }
 ];
 

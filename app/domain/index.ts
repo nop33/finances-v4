@@ -36,7 +36,29 @@ export {
   matchingExcludeRules
 } from './exclude.js';
 export type { ExcludeCandidate, ExcludeRule, PatternMatch } from './exclude.js';
-export { categorisationRuleMatches, memoryConfidence, suggest } from './suggest.js';
+export {
+  EXCLUDE_GROUP,
+  IGNORE_ID,
+  IGNORE_LEAF,
+  SELF_TRANSFER_ID,
+  SELF_TRANSFER_LEAF,
+  bucketIdForExcludeReason,
+  isIgnore,
+  isNonSpending,
+  isNonSpendingVerdict,
+  isSelfTransfer,
+  isSelfTransferVerdict
+} from './buckets.js';
+export {
+  PAIR_AMBIGUOUS_CONFIDENCE,
+  PAIR_UNIQUE_CONFIDENCE,
+  PAIR_WINDOW_DAYS,
+  matchSelfTransfers,
+  selfTransferVerdict,
+  transferPairKey
+} from './transfer.js';
+export type { TransferMatch, TransferPair, TransferTx } from './transfer.js';
+export { applySelfTransferMatch, categorisationRuleMatches, memoryConfidence, suggest } from './suggest.js';
 export type { CategorisationRule, SuggestContext, SuggestTx } from './suggest.js';
 export { explain } from './explain.js';
 export {

@@ -293,7 +293,10 @@ test('a stale rev is rejected and a matching rev is incremented', () => {
       rev: first.rev
     });
     assert.equal(updated.rev, first.rev + 1);
-    assert.deepEqual(getDecision(db, 'tx-1')?.verdict, { type: 'exclude', reason: 'top-up' });
+    assert.deepEqual(getDecision(db, 'tx-1')?.verdict, {
+      type: 'category',
+      category: 'Exclude/Self-transfer'
+    });
   } finally {
     db.close();
   }

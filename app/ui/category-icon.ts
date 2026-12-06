@@ -9,6 +9,7 @@ export const GROUP_ICONS: Record<string, IconName> = {
   'Admin/bank-fees': 'landmark',
   Backups: 'cloud',
   Education: 'book-open',
+  Exclude: 'ban',
   Food: 'utensils',
   'Gifts/Donations': 'gift',
   Health: 'heart-pulse',
@@ -22,13 +23,15 @@ export const GROUP_ICONS: Record<string, IconName> = {
   Transport: 'train-front',
   Traveling: 'plane',
   'Wellness/Beauty': 'sparkles',
-  Work: 'laptop',
-  Exclude: 'hand-coins'
+  Work: 'laptop'
 };
 
 /** Exact leaf id, then group id. Group keys may contain a slash. */
 export const CATEGORY_ICONS: Record<string, IconName> = {
   ...GROUP_ICONS,
+  'Exclude/Self-transfer': 'arrow-left-right',
+  'Exclude/Ignore': 'eye-off',
+  'Exclude/Paid-for-someone': 'hand-coins',
   'Food/Groceries': 'shopping-basket',
   'Food/Restaurants': 'utensils',
 
@@ -99,8 +102,7 @@ export const CATEGORY_ICONS: Record<string, IconName> = {
   'Security/Safety/Privatpflichtversicherung': 'umbrella',
 
   'Wellness/Beauty/Haircut': 'scissors',
-  'Wellness/Beauty/Spa': 'bath',
-  'Exclude/Paid-for-someone': 'hand-coins'
+  'Wellness/Beauty/Spa': 'bath'
 };
 
 export function resolveGroupIcon(id: string | null | undefined): IconName {

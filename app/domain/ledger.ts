@@ -1,10 +1,10 @@
 import type { IsoDate, YearMonth } from './dates.js';
 import { isoDate } from './dates.js';
 import type { CategoryId, TxId } from './ids.js';
+import { isNonSpending } from './buckets.js';
 import { cents, type Cents } from './money.js';
 import {
   fullyLinkedRepayment,
-  isPaidForSomeone,
   linkedFromRepayment,
   repaymentNetAmount,
   type PaybackLink
@@ -92,7 +92,7 @@ function isCounted(
   if (covered.has(tx.id)) return false;
   const decision = decisions.get(tx.id);
   if (!decision || decision.verdict.type === 'exclude') return false;
-  if (decision.verdict.type === 'category' && isPaidForSomeone(decision.verdict.category)) return false;
+  if (decision.verdict.type === 'category' && isNonSpending(decision.verdict.category)) return false;
   if (fullyLinkedRepayment(tx.chf.amount, linkedFromRepayment(paybacks, tx.id))) return false;
   return true;
 }
@@ -147,7 +147,7 @@ function txLines(
   if (decision.verdict.type === 'exclude') return [];
   const linkedIn = linkedFromRepayment(paybacks, tx.id);
   if (decision.verdict.type === 'category') {
-    if (isPaidForSomeone(decision.verdict.category)) return [];
+    if (isNonSpending(decision.verdict.category)) return [];
     const amount = repaymentNetAmount(tx.chf.amount, linkedIn);
     if (amount === null) return [];
     return [
@@ -167,7 +167,7 @@ function txLines(
   }
   if (fullyLinkedRepayment(tx.chf.amount, linkedIn)) return [];
   return decision.verdict.parts.flatMap((part, n) => {
-    if (isPaidForSomeone(part.category)) return [];
+    if (isNonSpending(part.category)) return [];
     return [
       {
         lineId: txLineId(tx.id, n),

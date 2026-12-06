@@ -13,6 +13,7 @@ import {
   postDecision,
   postPayback,
   undoDecision,
+  unlinkSelfTransfer,
   type CardJson,
   type Category,
   type DecisionBody,
@@ -22,6 +23,7 @@ import {
   type TxCardJson,
   type VerdictJson
 } from './api.js';
+import { IGNORE_ID, isIgnore } from './buckets.js';
 import { CATEGORY_ICONS, categoryIconSvg, groupIconSvg } from './category-icon.js';
 import { applyCategoryPaint, categoryPaint } from './color.js';
 import {
@@ -116,6 +118,7 @@ let pickerTarget: PickerTarget = 'change';
 let pickerCard: TxCardJson | null = null;
 let pickerAddGroup: string | null = null;
 let pickerAddError = '';
+let pendingIgnore: { card: TxCardJson; remember: boolean } | null = null;
 let sheetCard: CardJson | null = null;
 let splitPartIndex = 0;
 let splitMode: 'even' | 'custom' = 'even';
@@ -221,6 +224,10 @@ function applyDisabled(): void {
   if (splitSave instanceof HTMLButtonElement) splitSave.disabled = writes;
   const noteSave = document.getElementById('note-save');
   if (noteSave instanceof HTMLButtonElement) noteSave.disabled = writes;
+  for (const id of ['btn-unlink', 'btn-add-reason']) {
+    const extra = document.getElementById(id);
+    if (extra instanceof HTMLButtonElement) extra.disabled = writes;
+  }
   for (const btn of listEl.querySelectorAll<HTMLButtonElement>(
     'button.part-chip, button.row-action-split, button.row-avatar, button.row-cat'
   )) {
@@ -346,23 +353,44 @@ function createSubTag(flag: string): HTMLSpanElement {
   return node;
 }
 
+function addReasonTag(card: TxCardJson): HTMLButtonElement {
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = 'sub-tag info reason-tag press';
+  node.textContent = 'Add a reason';
+  node.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sheetCard = card;
+    openNote();
+  });
+  return node;
+}
+
+function resetNoteChrome(): void {
+  $('note-title').textContent = 'Note';
+  noteText.placeholder = 'Optional note';
+}
+
 function fillSubline(
   sub: HTMLElement,
   bits: string[],
   flags: string[],
+  extras: HTMLElement[] = [],
   conf?: { text: string; low: boolean }
 ): void {
   const prefix = bits.join(' · ');
   const hasConf = Boolean(conf?.text);
-  if (flags.length === 0 && !hasConf) {
+  if (flags.length === 0 && extras.length === 0 && !hasConf) {
     sub.textContent = prefix;
     return;
   }
   sub.classList.add('has-tags');
-  const parts: Array<{ flag?: string; text?: string; conf?: { text: string; low: boolean } }> = [];
+  const parts: Array<{ flag?: string; text?: string; node?: HTMLElement; conf?: { text: string; low: boolean } }> =
+    [];
   if (prefix) parts.push({ text: prefix });
   if (conf?.text) parts.push({ conf });
   for (const flag of flags) parts.push({ flag });
+  for (const node of extras) parts.push({ node });
   parts.forEach((part, i) => {
     const bit = document.createElement('span');
     bit.className = 'sub-tag-bit';
@@ -372,7 +400,8 @@ function fillSubline(
       confEl.className = part.conf.low ? 'row-conf low' : 'row-conf';
       confEl.textContent = part.conf.text;
       bit.appendChild(confEl);
-    } else bit.append(part.text ?? '');
+    } else if (part.node) bit.appendChild(part.node);
+    else bit.append(part.text ?? '');
     if (i < parts.length - 1) bit.append(' ·');
     sub.appendChild(bit);
   });
@@ -513,14 +542,21 @@ function renderListTx(card: TxCardJson): HTMLElement {
   }
   const sub = document.createElement('div');
   sub.className = 'row-sub';
+  const bits = [sourceLabel(card.tx.source)];
+  if (card.self_transfer?.linked) {
+    bits.push(`linked · ${sourceLabel(card.self_transfer.counterpart.source)}`);
+  }
+  const extras: HTMLElement[] = [];
+  if (isIgnore(catId) && !card.decision?.note?.trim()) extras.push(addReasonTag(card));
   const lowConf =
     !card.decision &&
     card.suggestion.confidence > 0 &&
     card.suggestion.confidence < ATTENTION_CONFIDENCE;
   fillSubline(
     sub,
-    [sourceLabel(card.tx.source)],
+    bits,
     [...anomalyFlags(card), ...paybackSubTags(card)],
+    extras,
     lowConf ? { text: formatConfidenceShort(card.suggestion.confidence), low: true } : undefined
   );
   ident.appendChild(sub);
@@ -776,11 +812,34 @@ function renderDetail(): void {
   why.append(whyText, whyConf);
   detailBody.appendChild(why);
   appendDetailTags(detailBody, [...anomalyFlags(card), ...paybackSubTags(card)]);
+  if (card.self_transfer) {
+    const box = document.createElement('div');
+    box.className = 'counterpart';
+    const label = document.createElement('div');
+    label.className = 'counterpart-label';
+    label.textContent = 'Linked transfer';
+    const line = document.createElement('div');
+    line.className = 'counterpart-line';
+    const other = card.self_transfer.counterpart;
+    line.textContent = `${other.merchant_raw} · ${sourceLabel(other.source)} · ${formatBookedOn(other.booked_on)} · ${formatSignedChf(other.amount_cents)}`;
+    box.append(label, line);
+    if (card.self_transfer.linked) {
+      box.appendChild(actionButton('btn-unlink', 'Unlink', 'btn-secondary'));
+    }
+    detailBody.appendChild(box);
+  }
   if (card.decision?.note) {
     const note = document.createElement('p');
     note.className = 'sheet-copy';
     note.textContent = card.decision.note;
     detailBody.appendChild(note);
+  } else if (isIgnore(verdictCategoryId(verdict))) {
+    const missing = document.createElement('button');
+    missing.type = 'button';
+    missing.className = 'sub-tag info reason-tag press';
+    missing.id = 'btn-add-reason';
+    missing.textContent = 'Add a reason';
+    detailBody.appendChild(missing);
   }
 
   const rememberLabel = document.createElement('label');
@@ -799,7 +858,6 @@ function renderDetail(): void {
       confirmable ? 'btn-secondary span-2' : 'btn-primary span-2'
     ),
     actionButton('btn-split', 'Split', 'btn-ghost'),
-    actionButton('btn-exclude', 'Exclude', 'btn-ghost'),
     actionButton('btn-note', 'Note', 'btn-ghost span-2')
   );
   appendPaybackActions(card);
@@ -1057,6 +1115,11 @@ async function selectCategory(id: string): Promise<void> {
   if (pickerTarget === 'change') {
     const card = pickerCard;
     if (!card) return;
+    if (isIgnore(id)) {
+      pendingIgnore = { card, remember: remember() };
+      openIgnoreNote(card);
+      return;
+    }
     await postDecisionAndReload(changeCategoryBody(card, id, remember()));
     return;
   }
@@ -1191,10 +1254,11 @@ async function saveSplit(): Promise<void> {
   }, undefined, sheetRemember());
 }
 
-async function excludeCard(): Promise<void> {
-  const card = splitCard();
-  if (!card) return;
-  await postFor(card, { type: 'exclude', reason: 'transfer' }, undefined, sheetRemember());
+function openIgnoreNote(card: TxCardJson): void {
+  $('note-title').textContent = 'Why ignore?';
+  noteText.placeholder = 'Short reason';
+  noteText.value = card.decision?.note ?? '';
+  openSheet(noteEl);
 }
 
 async function openPaybackPicker(): Promise<void> {
@@ -1323,21 +1387,62 @@ async function giftCurrent(): Promise<void> {
 function openNote(): void {
   const card = splitCard();
   if (!card) return;
+  pendingIgnore = null;
+  if (isIgnore(verdictCategoryId(activeVerdict(card)))) {
+    openIgnoreNote(card);
+    return;
+  }
+  resetNoteChrome();
   noteText.value = card.decision?.note ?? '';
   openSheet(noteEl);
 }
 
 async function saveNote(): Promise<void> {
+  const pending = pendingIgnore;
+  pendingIgnore = null;
+  if (pending) {
+    dismissSheet(noteEl);
+    resetNoteChrome();
+    await postFor(
+      pending.card,
+      { type: 'category', category: IGNORE_ID },
+      noteText.value.trim(),
+      pending.remember
+    );
+    return;
+  }
   const card = splitCard();
   if (!card) return;
-  const verdict = confirmVerdict(card);
+  const verdict = isIgnore(verdictCategoryId(activeVerdict(card)))
+    ? { type: 'category' as const, category: IGNORE_ID }
+    : confirmVerdict(card);
   if (!verdict) {
     dismissSheet(noteEl);
+    resetNoteChrome();
     openPicker('change', card);
     return;
   }
   dismissSheet(noteEl);
-  await postFor(card, verdict, noteText.value, sheetRemember());
+  resetNoteChrome();
+  await postFor(card, verdict, noteText.value.trim(), sheetRemember());
+}
+
+async function unlinkCurrent(): Promise<void> {
+  const card = splitCard();
+  if (!card || monthClosed()) {
+    if (monthClosed()) showMessage('This month is closed.', 'error');
+    return;
+  }
+  setBusy(true);
+  try {
+    await unlinkSelfTransfer(card.tx.id);
+    showMessage('');
+    await reload();
+  } catch (err) {
+    handleWriteError(err);
+  } finally {
+    setBusy(false);
+  }
 }
 
 async function ackCurrent(): Promise<void> {
@@ -1427,9 +1532,6 @@ function onDetailClick(e: Event): void {
     case 'btn-split':
       openSplit();
       break;
-    case 'btn-exclude':
-      void excludeCard();
-      break;
     case 'btn-link-payback':
     case 'btn-this-payback':
       void openPaybackPicker();
@@ -1441,7 +1543,11 @@ function onDetailClick(e: Event): void {
       void giftCurrent();
       break;
     case 'btn-note':
+    case 'btn-add-reason':
       openNote();
+      break;
+    case 'btn-unlink':
+      void unlinkCurrent();
       break;
     case 'btn-ack':
       void ackCurrent();
@@ -1506,6 +1612,10 @@ followKeyboard();
 
 detailEl.addEventListener('close', () => {
   if (!pickerEl.open && !splitEl.open && !noteEl.open) sheetCard = null;
+});
+noteEl.addEventListener('close', () => {
+  pendingIgnore = null;
+  resetNoteChrome();
 });
 
 async function runRefresh(): Promise<void> {

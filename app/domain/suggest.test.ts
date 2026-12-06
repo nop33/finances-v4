@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { categoryId, merchantKey } from './ids.js';
+import { SELF_TRANSFER_ID } from './buckets.js';
+import { isoDate } from './dates.js';
+import { categoryId, merchantKey, txId } from './ids.js';
 import { explain } from './explain.js';
 import type { ExcludeRule } from './exclude.js';
 import { merchantKeyFromRaw, type MerchantMemory } from './merchant.js';
 import { cents } from './money.js';
-import { memoryConfidence, suggest, type CategorisationRule, type SuggestContext, type SuggestTx } from './suggest.js';
+import {
+  applySelfTransferMatch,
+  memoryConfidence,
+  suggest,
+  type CategorisationRule,
+  type SuggestContext,
+  type SuggestTx
+} from './suggest.js';
 import type { Suggestion, SuggestionVerdict } from './types.js';
 
 const COFFEE = categoryId('coffee');
@@ -76,7 +85,7 @@ const CASES: Array<{
       excludeRules: [EXCLUDE_BROKER],
       categorisationRules: [{ pattern: 'example broker', category: COFFEE }]
     }),
-    wantVerdict: { type: 'exclude', reason: 'transfer' },
+    wantVerdict: { type: 'category', category: SELF_TRANSFER_ID },
     wantReasons: ['exclude_rule'],
     wantFlags: [],
     wantConfidence: 0.99,
@@ -108,6 +117,24 @@ const CASES: Array<{
     wantReasons: ['memory'],
     wantFlags: [],
     wantConfidence: memoryConfidence(1)
+  },
+  {
+    name: 'learned Self transfer uses own-account explanation',
+    tx: { merchantRaw: 'Example Exchange' },
+    ctx: ctx({
+      memory: [
+        memory({
+          merchantKey: merchantKeyFromRaw('Example Exchange'),
+          verdict: { type: 'category', category: SELF_TRANSFER_ID },
+          uses: 1
+        })
+      ]
+    }),
+    wantVerdict: { type: 'category', category: SELF_TRANSFER_ID },
+    wantReasons: ['own_account'],
+    wantFlags: [],
+    wantConfidence: memoryConfidence(1),
+    explainIncludes: 'you marked Example Exchange as your own account'
   },
   {
     name: 'categorisation rule when there is no memory',
@@ -201,7 +228,7 @@ test('fixed coverage adds a reason without changing exclude → memory → rule 
     { merchantRaw: 'Example Broker Out', fixed },
     ctx({ excludeRules: [EXCLUDE_BROKER] })
   );
-  assert.deepEqual(excluded.verdict, { type: 'exclude', reason: 'transfer' });
+  assert.deepEqual(excluded.verdict, { type: 'category', category: SELF_TRANSFER_ID });
   assert.deepEqual(reasonTs(excluded), ['exclude_rule']);
   assert.equal(excluded.flags.includes('fixed_changed'), false);
 
@@ -221,4 +248,39 @@ test('fixed coverage adds a reason without changing exclude → memory → rule 
   assert.deepEqual(remembered.verdict, { type: 'category', category: COFFEE });
   assert.deepEqual(reasonTs(remembered), ['memory', 'fixed_bill']);
   assert.equal(remembered.flags.includes('fixed_changed'), false);
+});
+
+test('unique pair overlay replaces a spending suggestion; ambiguous only fills none', () => {
+  const none: Suggestion = {
+    verdict: { type: 'none' },
+    confidence: 0,
+    reasons: [{ t: 'none' }],
+    flags: ['new_merchant']
+  };
+  const coffee: Suggestion = {
+    verdict: { type: 'category', category: COFFEE },
+    confidence: memoryConfidence(2),
+    reasons: [{ t: 'memory', merchantKey: merchantKey('cafe example'), uses: 2, category: COFFEE }],
+    flags: []
+  };
+  const unique = {
+    counterpartId: txId('tx-in'),
+    counterpartSource: 'neon',
+    counterpartAccount: 'neon-chf',
+    counterpartDate: isoDate('2026-11-12'),
+    counterpartMerchant: 'Example Vault',
+    counterpartAmount: cents(-5000),
+    unique: true,
+    confidence: 0.9
+  };
+  const fromCoffee = applySelfTransferMatch(coffee, unique);
+  assert.deepEqual(fromCoffee.verdict, { type: 'category', category: SELF_TRANSFER_ID });
+  assert.equal(fromCoffee.reasons[0]?.t, 'self_transfer_pair');
+  const fromNoneUnique = applySelfTransferMatch(none, unique);
+  assert.equal(fromNoneUnique.flags.includes('new_merchant'), false);
+  const amb = applySelfTransferMatch(coffee, { ...unique, unique: false, confidence: 0.45 });
+  assert.deepEqual(amb.verdict, coffee.verdict);
+  const filled = applySelfTransferMatch(none, { ...unique, unique: false, confidence: 0.45 });
+  assert.deepEqual(filled.verdict, { type: 'category', category: SELF_TRANSFER_ID });
+  assert.equal(filled.confidence, 0.45);
 });

@@ -83,6 +83,18 @@ export type PaybackCandidateJson = {
   outflow_part?: number;
 };
 
+export type SelfTransferJson = {
+  linked: boolean;
+  counterpart: {
+    id: string;
+    source: string;
+    account: string;
+    booked_on: string;
+    merchant_raw: string;
+    amount_cents: number;
+  };
+};
+
 export type TxCardJson = {
   kind: 'tx';
   tx: TxJson;
@@ -91,6 +103,7 @@ export type TxCardJson = {
   needs_attention?: boolean;
   explanation: string;
   payback?: PaybackJson | null;
+  self_transfer?: SelfTransferJson | null;
 };
 
 export type FlagCardJson = {
@@ -180,6 +193,13 @@ export function undoDecision(txId: string, expectedRev: number): Promise<{ ok: t
   return request(`/ui/v1/decisions/${encodeURIComponent(txId)}/undo`, {
     method: 'POST',
     body: JSON.stringify({ expected_rev: expectedRev })
+  });
+}
+
+export function unlinkSelfTransfer(txId: string): Promise<{ ok: true }> {
+  return request('/ui/v1/self-transfers/unlink', {
+    method: 'POST',
+    body: JSON.stringify({ tx_id: txId })
   });
 }
 

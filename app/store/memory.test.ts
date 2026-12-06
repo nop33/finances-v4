@@ -221,7 +221,7 @@ test('stored rules feed suggest: exclude wins and explain mentions it', () => {
         categorisationRules: toCategorisationRules(listCategorisationRules(db))
       }
     );
-    assert.deepEqual(excluded.verdict, { type: 'exclude', reason: 'transfer' });
+    assert.deepEqual(excluded.verdict, { type: 'category', category: 'Exclude/Self-transfer' });
     assert.match(explain(excluded.reasons), /exclude rule: Example broker transfer/);
 
     const remembered = suggest(
