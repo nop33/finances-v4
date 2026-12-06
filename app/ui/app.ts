@@ -36,6 +36,7 @@ import {
   merchantInitials,
   sourceLabel
 } from './format.js';
+import { createLucideIcon } from './lucide.js';
 import {
   displaySign,
   formatAmountNumber,
@@ -45,6 +46,7 @@ import {
   isReceived,
   parseChfToCents
 } from './money.js';
+import { refreshToNewestBuild } from './refresh.js';
 import { dismissSheet, followKeyboard, openSheet, pullDownToClose } from './sheet.js';
 import { activeVerdict, filterCards, groupByDay, summariseMonth, type ListFilter } from './summary.js';
 
@@ -57,6 +59,7 @@ const progressFill = $('progress-fill');
 const closedEl = $('closed');
 const messageEl = $('message');
 const undoEl = $<HTMLButtonElement>('undo');
+const refreshEl = $<HTMLButtonElement>('refresh');
 const titleEl = $('title');
 const listEl = $('list');
 const summaryEl = $('summary');
@@ -1140,6 +1143,8 @@ categoryFilterEl.addEventListener('change', () => {
 });
 markAllEl.addEventListener('click', () => openMarkAll());
 undoEl.addEventListener('click', () => void undoLast());
+refreshEl.append(createLucideIcon('refresh-cw'));
+refreshEl.addEventListener('click', () => void runRefresh());
 detailActions.addEventListener('click', onDetailClick);
 detailBody.addEventListener('click', onDetailClick);
 pickerSearch.addEventListener('input', () => renderPicker(pickerSearch.value));
@@ -1172,6 +1177,27 @@ followKeyboard();
 detailEl.addEventListener('close', () => {
   if (!pickerEl.open && !splitEl.open && !noteEl.open) sheetCard = null;
 });
+
+async function runRefresh(): Promise<void> {
+  if (refreshEl.classList.contains('is-spinning')) return;
+  refreshEl.classList.add('is-spinning');
+  try {
+    await refreshToNewestBuild({
+      getRegistration: async () => {
+        if (!('serviceWorker' in navigator)) return undefined;
+        return navigator.serviceWorker.getRegistration();
+      },
+      onControllerChange: (handler) => {
+        navigator.serviceWorker.addEventListener('controllerchange', handler, { once: true });
+      },
+      reload: () => {
+        location.reload();
+      }
+    });
+  } catch {
+    location.reload();
+  }
+}
 
 function registerServiceWorker(): void {
   if (!window.isSecureContext || !('serviceWorker' in navigator)) return;
