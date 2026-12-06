@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { categoryId, cents, explain, merchantKey, suggest } from '../domain/index.js';
+import {
+  categoryId,
+  cents,
+  explain,
+  isoDate,
+  merchantKey,
+  PAID_FOR_SOMEONE_ID,
+  suggest
+} from '../domain/index.js';
 import { openStore, type Db } from '../store/connection.js';
 import {
   getDecision,
@@ -17,12 +25,16 @@ import {
 import {
   ackBill,
   addManual,
+  convertPaidToGift,
   decide,
   evenSplit,
+  linkPayback,
+  listPaybackCandidates,
   progress,
   queue,
   StaleRevisionError,
   undo,
+  unlinkPayback,
   type Card,
   type FlagCard,
   type TxCard
@@ -479,6 +491,74 @@ test('same decide payload against the current rev is a no-op; money stays intege
     assert.equal(again.decidedBy, 'ui');
     assert.equal(getDecision(db, 'tx-cafe')?.rev, 0);
     assert.ok(Number.isInteger(getRawTransaction(db, 'tx-cafe')?.chf.amount));
+  } finally {
+    db.close();
+  }
+});
+
+test('payback links net, are idempotent, and convert to the generic gift leaf', () => {
+  const db = openStore();
+  try {
+    seedBase(db);
+    db.prepare(
+      `INSERT INTO category (id, "group", leaf, tier, active, sheet_column)
+       VALUES ('Gifts/Donations/Gift', 'Gifts/Donations', 'Gift', 'gifting', 1, NULL)`
+    ).run();
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-course',
+        bookedOn: '2024-10-01',
+        merchantRaw: 'Example Course',
+        merchantKey: 'example course',
+        original: { amount: 18500, currency: 'CHF' },
+        chf: { amount: 18500, fx: null, status: 'ok' }
+      })
+    );
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-in',
+        bookedOn: '2024-10-12',
+        merchantRaw: 'Example Transfer',
+        merchantKey: 'example transfer',
+        original: { amount: -18500, currency: 'CHF' },
+        chf: { amount: -18500, fx: null, status: 'ok' }
+      })
+    );
+
+    decide(db, 'tx-course', { type: 'category', category: PAID_FOR_SOMEONE_ID }, { by: 'ui' });
+    const waiting = txCards(queue(db, '2024-10', 'full', isoDate('2024-10-20'))).find(
+      (card) => card.tx.id === 'tx-course'
+    );
+    assert.equal(waiting?.payback?.status, 'waiting');
+    assert.equal(waiting?.suggestion.flags.includes('payback_overdue'), false);
+
+    const overdue = txCards(queue(db, '2024-10', 'full', isoDate('2024-10-31'))).find(
+      (card) => card.tx.id === 'tx-course'
+    );
+    assert.equal(overdue?.suggestion.flags.includes('payback_overdue'), true);
+
+    const candidates = listPaybackCandidates(db, 'tx-course');
+    assert.equal(candidates.role, 'outflow');
+    assert.equal(candidates.candidates[0]?.tx.id, 'tx-in');
+
+    const link = linkPayback(db, { repaymentTxId: 'tx-in', outflowTxId: 'tx-course' });
+    const again = linkPayback(db, { repaymentTxId: 'tx-in', outflowTxId: 'tx-course', amountCents: 1 });
+    assert.equal(again.id, link.id);
+    assert.equal(again.amount, 18500);
+
+    const paid = txCards(queue(db, '2024-10', 'full', isoDate('2024-11-20'))).find(
+      (card) => card.tx.id === 'tx-course'
+    );
+    assert.equal(paid?.payback?.status, 'paid_back');
+    assert.equal(paid?.suggestion.flags.includes('payback_overdue'), false);
+
+    unlinkPayback(db, link.id);
+    const gift = convertPaidToGift(db, 'tx-course', { by: 'ui', expectedRev: 0 });
+    assert.deepEqual(gift.verdict, { type: 'category', category: categoryId('Gifts/Donations/Gift') });
+    const afterGift = txCards(queue(db, '2024-10')).find((card) => card.tx.id === 'tx-course');
+    assert.equal(afterGift?.payback, null);
   } finally {
     db.close();
   }

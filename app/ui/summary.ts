@@ -1,5 +1,11 @@
 import type { CardJson, Category, TxCardJson, VerdictJson } from './api.js';
 
+export const PAID_FOR_SOMEONE_ID = 'Exclude/Paid-for-someone';
+
+export function isPaidForSomeone(id: string | null | undefined): boolean {
+  return id === PAID_FOR_SOMEONE_ID;
+}
+
 export type ListFilter = 'all' | 'open' | 'flags';
 
 export type DayGroup = {
@@ -95,14 +101,23 @@ export function summariseMonth(cards: readonly CardJson[], categories: readonly 
       excludedCents += card.tx.chf.amount_cents;
       continue;
     }
-    spendCents += card.tx.chf.amount_cents;
+    const linkedIn = card.payback?.role === 'repayment' ? card.payback.linked_cents : 0;
+    const fullyLinked = linkedIn > 0 && linkedIn >= Math.abs(card.tx.chf.amount_cents);
+    if (fullyLinked) continue;
     if (verdict.type === 'none') {
-      add('uncategorised', 'Open', 'Uncategorised', card.tx.chf.amount_cents);
+      const remaining = card.tx.chf.amount_cents + linkedIn;
+      spendCents += remaining;
+      add('uncategorised', 'Open', 'Uncategorised', remaining);
     } else if (verdict.type === 'category') {
+      if (isPaidForSomeone(verdict.category)) continue;
+      const remaining = card.tx.chf.amount_cents + linkedIn;
+      spendCents += remaining;
       const cat = labels.get(verdict.category);
-      add(verdict.category, cat?.group ?? 'Other', cat?.leaf ?? verdict.category, card.tx.chf.amount_cents);
+      add(verdict.category, cat?.group ?? 'Other', cat?.leaf ?? verdict.category, remaining);
     } else {
       for (const part of verdict.parts) {
+        if (isPaidForSomeone(part.category)) continue;
+        spendCents += part.amount_cents;
         const cat = labels.get(part.category);
         add(part.category, cat?.group ?? 'Other', cat?.leaf ?? part.category, part.amount_cents);
       }

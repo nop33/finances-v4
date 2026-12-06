@@ -43,12 +43,18 @@ test('flag labels are sentence case; warn flags include near_duplicate and unusu
   assert.equal(flagLabel('near_duplicate'), 'Near duplicate');
   assert.equal(flagLabel('unusual_amount'), 'Unusual amount');
   assert.equal(flagLabel('fixed_changed'), 'Fixed changed');
+  assert.equal(flagLabel('payback_overdue'), 'Payback overdue');
+  assert.equal(flagLabel('paid_back'), 'Paid back');
+  assert.equal(flagLabel('waiting_for_payback'), 'Waiting for payback');
   assert.equal(flagLabel('custom_note'), 'Custom note');
   assert.equal(isWarnFlag('fx_missing'), true);
   assert.equal(isWarnFlag('fixed_changed'), true);
   assert.equal(isWarnFlag('near_duplicate'), true);
   assert.equal(isWarnFlag('unusual_amount'), true);
+  assert.equal(isWarnFlag('payback_overdue'), true);
   assert.equal(isWarnFlag('new_merchant'), false);
   assert.equal(isWarnFlag('pending'), false);
+  assert.equal(isWarnFlag('paid_back'), false);
+  assert.equal(isWarnFlag('waiting_for_payback'), false);
   assert.ok('alert-triangle' in ICON_PATHS);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isoDate, monthsInRange, nextYearMonth, yearMonth } from './dates.js';
+import { addDays, daysBetween, isoDate, monthsInRange, nextYearMonth, yearMonth } from './dates.js';
 
 test('YearMonth is YYYY-MM', () => {
   assert.equal(yearMonth('2024-10'), '2024-10');
@@ -35,4 +35,11 @@ test('IsoDate is a real YYYY-MM-DD calendar date', () => {
   assert.throws(() => isoDate('2024-1-1'));
   assert.throws(() => isoDate('2024-10'));
   assert.throws(() => isoDate(''));
+});
+
+test('daysBetween is signed calendar days and addDays stays on IsoDate', () => {
+  assert.equal(daysBetween(isoDate('2026-11-01'), isoDate('2026-12-01')), 30);
+  assert.equal(daysBetween(isoDate('2026-11-01'), isoDate('2026-11-01')), 0);
+  assert.equal(daysBetween(isoDate('2026-11-10'), isoDate('2026-11-01')), -9);
+  assert.equal(addDays(isoDate('2026-11-01'), 30), '2026-12-01');
 });

@@ -22,7 +22,8 @@ export const GROUP_COLORS: Record<string, string> = {
   Transport: '#7B5CF0',
   Traveling: '#2AA7F5',
   'Wellness/Beauty': '#FB7185',
-  Work: '#C026D3'
+  Work: '#C026D3',
+  Exclude: '#0F766E'
 };
 
 export const UNKNOWN_GROUP_COLOR = '#6B7280';

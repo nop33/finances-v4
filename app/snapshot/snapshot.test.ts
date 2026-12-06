@@ -50,7 +50,8 @@ const ROUND_TRIP_TABLES = [
   'snapshot_log',
   'month',
   'category',
-  'import_batch'
+  'import_batch',
+  'payback_link'
 ] as const;
 
 function dumpTables(db: Db): Record<string, unknown[]> {
@@ -165,8 +166,8 @@ function withTempDir(fn: (dir: string) => Promise<void> | void): Promise<void> {
     .finally(() => rmSync(dir, { recursive: true, force: true }));
 }
 
-test('SCHEMA_VERSION includes 0009_aggregate_meta', () => {
-  assert.equal(SCHEMA_VERSION, 9);
+test('SCHEMA_VERSION includes 0010_payback', () => {
+  assert.equal(SCHEMA_VERSION, 10);
 });
 
 test('dated snapshot name is finances-YYYYMMDD.sqlite in local time', () => {
@@ -303,7 +304,8 @@ test('restore of an older schema file is allowed and openStore migrates', async 
     seedSynthetic(db);
     db.exec('DROP TABLE aggregate_change');
     db.exec('DROP TABLE aggregate_meta');
-    db.prepare('DELETE FROM schema_migration WHERE id = 9').run();
+    db.exec('DROP TABLE payback_link');
+    db.prepare('DELETE FROM schema_migration WHERE id >= 9').run();
     db.close();
 
     const result = restoreSnapshot({ from: oldPath, to: destPath });
