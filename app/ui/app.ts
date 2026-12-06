@@ -65,8 +65,6 @@ const refreshEl = $<HTMLButtonElement>('refresh');
 const titleEl = $('title');
 const listEl = $('list');
 const summaryEl = $('summary');
-const searchEl = $<HTMLInputElement>('search');
-const categoryFilterEl = $<HTMLSelectElement>('category-filter');
 const markAllEl = $<HTMLButtonElement>('mark-all');
 const pickerEl = $<HTMLDialogElement>('picker');
 const pickerList = $('picker-list');
@@ -100,7 +98,6 @@ let categories: Category[] = [];
 let cards: CardJson[] = [];
 let view: View = 'list';
 let listFilter: ListFilter = 'all';
-let categoryFilter = '';
 let lastUndo: { txId: string; expectedRev: number } | null = null;
 let pickerTarget: PickerTarget = 'change';
 let pickerCard: TxCardJson | null = null;
@@ -175,9 +172,14 @@ function paintForVerdict(verdict: VerdictJson) {
 }
 
 function shownCards(): CardJson[] {
-  return filterCards(cards, searchEl.value, listFilter, {
-    category: categoryFilter,
-    label: categoryLabel
+  return filterCards(cards, listFilter);
+}
+
+function paintFilterChips(): void {
+  document.querySelectorAll<HTMLButtonElement>('.chips .chip').forEach((chip) => {
+    const on = chip.dataset.filter === listFilter;
+    chip.classList.toggle('active', on);
+    chip.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
 }
 
@@ -576,23 +578,6 @@ function renderSummary(): void {
   summaryEl.appendChild(list);
 }
 
-function fillCategoryFilter(): void {
-  const current = categoryFilterEl.value;
-  categoryFilterEl.replaceChildren();
-  const all = document.createElement('option');
-  all.value = '';
-  all.textContent = 'All categories';
-  categoryFilterEl.appendChild(all);
-  for (const cat of categories) {
-    const opt = document.createElement('option');
-    opt.value = cat.id;
-    opt.textContent = `${cat.group} / ${cat.leaf}`;
-    categoryFilterEl.appendChild(opt);
-  }
-  categoryFilterEl.value = categories.some((row) => row.id === current) ? current : '';
-  categoryFilter = categoryFilterEl.value;
-}
-
 function openDetail(card: CardJson): void {
   closeOpenReveal();
   sheetCard = findCard(card) ?? card;
@@ -791,7 +776,6 @@ async function load(): Promise<void> {
   const fromUrl = new URLSearchParams(location.search).get('month');
   monthEl.value = fromUrl || saved || months.at(-1)?.ym || ymNow();
   fillMonths();
-  fillCategoryFilter();
   if (fromUrl || saved) monthEl.value = fromUrl || saved || monthEl.value;
   await reload();
 }
@@ -1220,23 +1204,15 @@ document.querySelectorAll<HTMLButtonElement>('.tab-bar .tab').forEach((btn) => {
 document.querySelectorAll<HTMLButtonElement>('.chips .chip').forEach((btn) => {
   btn.addEventListener('click', () => {
     const next = btn.dataset.filter;
-    if (next === 'all' || next === 'open' || next === 'reviewed' || next === 'flags') {
-      listFilter = next;
-      document.querySelectorAll('.chips .chip').forEach((chip) => {
-        chip.classList.toggle('active', chip === btn);
-      });
-      renderList();
-    }
+    if (next !== 'open' && next !== 'flags') return;
+    listFilter = listFilter === next ? 'all' : next;
+    paintFilterChips();
+    renderList();
   });
 });
 monthEl.addEventListener('change', () => {
   lastUndo = null;
   void reload();
-});
-searchEl.addEventListener('input', () => renderList());
-categoryFilterEl.addEventListener('change', () => {
-  categoryFilter = categoryFilterEl.value;
-  renderList();
 });
 markAllEl.addEventListener('click', () => openMarkAll());
 undoEl.addEventListener('click', () => void undoLast());

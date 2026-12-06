@@ -203,9 +203,11 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(page.text, /sheet-grabber/);
     assert.doesNotMatch(page.text, /modal-close|detail-close|picker-close|split-close|note-close|confirm-all-close|&times;/);
     assert.match(page.text, /id="mark-all"/);
-    assert.match(page.text, /id="category-filter"/);
     assert.match(page.text, /id="refresh"/);
     assert.match(page.text, /aria-label="Refresh"/);
+    assert.match(page.text, /data-filter="open"/);
+    assert.match(page.text, /data-filter="flags"/);
+    assert.doesNotMatch(page.text, /id="category-filter"|id="search"|data-filter="all"|data-filter="reviewed"/);
     assert.doesNotMatch(page.text, /id="review-view"|id="card-container"|data-view="review"/);
     assert.doesNotMatch(appJs.text, /bindSwipe|flyOff|swipe-stamp/);
     assert.match(appJs.text, /changeCategoryBody|openDetail|markAllShown/);

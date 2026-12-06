@@ -29,6 +29,10 @@
           <span class="vh">Month</span>
           <select id="month" aria-label="Month"></select>
         </label>
+        <div class="chips" role="group" aria-label="Filter cards">
+          <button type="button" class="chip press" data-filter="open" aria-pressed="false">Unreviewed</button>
+          <button type="button" class="chip press" data-filter="flags" aria-pressed="false">Flags</button>
+        </div>
       </div>
       <div class="progress-block">
         <div id="progress" class="progress-label">Loading…</div>
@@ -42,23 +46,8 @@
 
     <main class="main">
       <section id="list-view" class="view" aria-label="Review">
-        <div class="list-toolbar">
-          <input type="search" id="search" placeholder="Search merchant, category, source" autocomplete="off">
-          <label class="field">
-            <span class="vh">Category</span>
-            <select id="category-filter" aria-label="Filter by category">
-              <option value="">All categories</option>
-            </select>
-          </label>
-          <div class="chips" role="tablist" aria-label="Filter cards">
-            <button type="button" class="chip press active" data-filter="all">All</button>
-            <button type="button" class="chip press" data-filter="open">Unreviewed</button>
-            <button type="button" class="chip press" data-filter="reviewed">Reviewed</button>
-            <button type="button" class="chip press" data-filter="flags">Flags</button>
-          </div>
-          <button type="button" id="mark-all" class="btn btn-secondary press">Mark all shown as reviewed</button>
-        </div>
         <div id="list" class="list"></div>
+        <button type="button" id="mark-all" class="btn btn-secondary press">Mark all shown as reviewed</button>
       </section>
 
       <section id="summary-view" class="view" hidden aria-label="Month summary">
