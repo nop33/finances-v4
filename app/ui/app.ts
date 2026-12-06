@@ -16,7 +16,7 @@ import {
   type TxCardJson,
   type VerdictJson
 } from './api.js';
-import { categoryIconSvg } from './category-icon.js';
+import { categoryIconSvg, groupIconSvg } from './category-icon.js';
 import { applyCategoryPaint, categoryPaint } from './color.js';
 import {
   changeCategoryBody,
@@ -211,7 +211,9 @@ function applyDisabled(): void {
   if (splitSave instanceof HTMLButtonElement) splitSave.disabled = writes;
   const noteSave = document.getElementById('note-save');
   if (noteSave instanceof HTMLButtonElement) noteSave.disabled = writes;
-  for (const btn of listEl.querySelectorAll<HTMLButtonElement>('.part-chip, .row-action-split, .row-check')) {
+  for (const btn of listEl.querySelectorAll<HTMLButtonElement>(
+    'button.part-chip, button.row-action-split, button.row-check, button.row-avatar, button.row-cat'
+  )) {
     btn.disabled = writes;
   }
 }
@@ -265,11 +267,46 @@ function initialsAvatar(name: string, key: string, large = false): HTMLElement {
 
 function categoryAvatar(categoryId: string | null | undefined, large = false): HTMLElement {
   const node = document.createElement('div');
-  const paint = categoryId && categoryId !== 'uncategorised' ? paintForCategory(categoryId) : null;
-  node.className = `avatar${large ? ' avatar-lg' : ''}${paint ? ' avatar-cat' : ''}`;
+  const paint = paintForCategory(categoryId && categoryId !== 'uncategorised' ? categoryId : 'uncategorised');
+  node.className = `avatar avatar-cat${large ? ' avatar-lg' : ''}`;
   node.setAttribute('aria-hidden', 'true');
-  node.appendChild(categoryIconSvg(categoryId));
+  if (!categoryId || categoryId === 'uncategorised') node.textContent = '?';
+  else node.appendChild(groupIconSvg(categoryId));
   applyCategoryPaint(node, paint);
+  return node;
+}
+
+function listCategoryAvatar(
+  categoryId: string | null | undefined,
+  opts: { merchant: string; picker: boolean; split?: boolean }
+): HTMLElement {
+  const node = document.createElement(opts.picker ? 'button' : 'div');
+  if (opts.picker && node instanceof HTMLButtonElement) {
+    node.type = 'button';
+    node.dataset.openPicker = '';
+    node.title = 'Change category';
+    node.setAttribute('aria-label', `Change category for ${opts.merchant}`);
+  }
+  node.className = opts.picker ? 'row-avatar press' : 'row-avatar';
+  applyCategoryPaint(
+    node,
+    paintForCategory(categoryId && categoryId !== 'uncategorised' ? categoryId : 'uncategorised')
+  );
+  node.appendChild(opts.split ? splitAvatar(categoryId ?? null) : categoryAvatar(categoryId));
+  return node;
+}
+
+function rowCategoryName(verdict: VerdictJson, card: TxCardJson): HTMLButtonElement {
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = `row-cat press${verdict.type === 'none' ? ' none' : ''}${verdict.type === 'exclude' ? ' exclude' : ''}`;
+  const label = document.createElement('span');
+  label.textContent = verdict.type === 'none' ? 'Pick category' : verdictLabel(verdict);
+  if (verdict.type === 'category') node.append(categoryIconSvg(verdict.category), label);
+  else node.append(label);
+  node.title = card.decision ? 'Saved — tap to change' : 'Suggested — tap to change';
+  node.setAttribute('aria-label', `Change category for ${card.tx.merchant_raw}`);
+  applyCategoryPaint(node, paintForVerdict(verdict));
   return node;
 }
 
@@ -289,14 +326,17 @@ function fillSubline(sub: HTMLElement, bits: string[], flags: string[]): void {
     return;
   }
   sub.classList.add('has-tags');
-  if (prefix) sub.append(prefix);
-  for (const flag of flags) {
+  const bitsAndFlags: Array<{ flag?: string; text?: string }> = [];
+  if (prefix) bitsAndFlags.push({ text: prefix });
+  for (const flag of flags) bitsAndFlags.push({ flag });
+  bitsAndFlags.forEach((part, i) => {
     const bit = document.createElement('span');
     bit.className = 'sub-tag-bit';
-    if (sub.childNodes.length > 0) bit.append(' · ');
-    bit.appendChild(createSubTag(flag));
+    if (part.flag) bit.appendChild(createSubTag(part.flag));
+    else bit.append(part.text ?? '');
+    if (i < bitsAndFlags.length - 1) bit.append(' ·');
     sub.appendChild(bit);
-  }
+  });
 }
 
 function appendDetailTags(parent: HTMLElement, flags: string[]): void {
@@ -329,7 +369,11 @@ function categoryChip(verdict: VerdictJson, opts: { button?: boolean; id?: strin
   if (opts.button && node instanceof HTMLButtonElement) node.type = 'button';
   if (opts.id) node.id = opts.id;
   node.className = `chip-cat${opts.button ? ' press' : ''}${verdict.type === 'none' ? ' none' : ''}${verdict.type === 'exclude' ? ' exclude' : ''}`;
-  node.textContent = verdict.type === 'none' ? 'Pick category' : verdictLabel(verdict);
+  if (verdict.type === 'category') {
+    node.append(categoryIconSvg(verdict.category), verdictLabel(verdict));
+  } else {
+    node.textContent = verdict.type === 'none' ? 'Pick category' : verdictLabel(verdict);
+  }
   applyCategoryPaint(node, paintForVerdict(verdict));
   return node;
 }
@@ -402,7 +446,7 @@ function paintRowCheck(btn: HTMLButtonElement, done: boolean, merchant: string):
   btn.setAttribute('aria-label', done ? `Unreview ${merchant}` : `Confirm ${merchant}`);
 }
 
-function appendRowCheck(tools: HTMLElement, card: TxCardJson): void {
+function appendRowCheck(parent: HTMLElement, card: TxCardJson): void {
   const check = document.createElement('button');
   check.type = 'button';
   check.className = 'row-check';
@@ -413,7 +457,14 @@ function appendRowCheck(tools: HTMLElement, card: TxCardJson): void {
     e.stopPropagation();
     void toggleRowReviewed(card, check);
   });
-  tools.appendChild(check);
+  parent.appendChild(check);
+}
+
+function bindOpenPicker(el: HTMLElement, card: TxCardJson, partIndex?: number): void {
+  el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openPicker(partIndex === undefined ? 'change' : 'change-part', card, partIndex);
+  });
 }
 
 function actionButton(id: string, label: string, className: string): HTMLButtonElement {
@@ -441,59 +492,61 @@ function renderListTx(card: TxCardJson): HTMLElement {
   const node = document.createElement('div');
   node.className = `row${card.decision ? ' reviewed' : ' open'}`;
   const verdict = activeVerdict(card);
-  const main = document.createElement('button');
-  main.type = 'button';
-  main.className = 'row-main press';
+  const split = verdict.type === 'split';
+  const catId = verdictCategoryId(verdict);
+  const main = document.createElement('div');
+  main.className = 'row-main';
+  const avatar = listCategoryAvatar(catId, {
+    merchant: card.tx.merchant_raw,
+    picker: !split,
+    split
+  });
+  if (!split) bindOpenPicker(avatar, card);
   const ident = document.createElement('div');
   ident.className = 'row-id';
   const title = document.createElement('div');
   title.className = 'row-title';
   title.textContent = card.tx.merchant_raw;
+  ident.appendChild(title);
+  if (!split) {
+    const cat = rowCategoryName(verdict, card);
+    cat.disabled = monthClosed() || busy;
+    bindOpenPicker(cat, card);
+    ident.appendChild(cat);
+  }
   const sub = document.createElement('div');
   sub.className = 'row-sub';
   const conf = formatConfidenceShort(card.suggestion.confidence);
   const bits = [sourceLabel(card.tx.source)];
   if (conf) bits.push(conf);
   fillSubline(sub, bits, anomalyFlags(card));
-  ident.append(title, sub);
+  ident.appendChild(sub);
+  const end = document.createElement('div');
+  end.className = 'row-end';
   const amt = document.createElement('div');
   const cents = card.tx.chf.amount_cents;
   amt.className = `row-amt${isReceived(cents) ? ' accept' : ''}`;
   amt.textContent = formatSignedChf(cents);
-  const split = verdict.type === 'split';
-  main.append(
-    split ? splitAvatar(verdictCategoryId(verdict)) : categoryAvatar(verdictCategoryId(verdict)),
-    ident,
-    amt
-  );
-
-  const tools = document.createElement('div');
-  tools.className = 'row-tools';
+  end.appendChild(amt);
+  if (!split) appendRowCheck(end, card);
+  if (avatar instanceof HTMLButtonElement) avatar.disabled = monthClosed() || busy;
+  main.append(avatar, ident, end);
+  node.appendChild(main);
   if (split) {
+    const parts = document.createElement('div');
+    parts.className = 'row-parts';
     const stack = document.createElement('div');
     stack.className = 'part-stack';
     const writes = monthClosed() || busy;
     verdict.parts.forEach((part, i) => {
       const chip = splitPartChip(part, writes);
-      chip.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openPicker('change-part', card, i);
-      });
+      bindOpenPicker(chip, card, i);
       stack.appendChild(chip);
     });
-    tools.appendChild(stack);
-    appendRowCheck(tools, card);
-  } else {
-    const chip = categoryChip(verdict, { button: true });
-    chip.title = card.decision ? 'Saved — tap to change' : 'Suggested — tap to change';
-    chip.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openPicker('change', card);
-    });
-    tools.appendChild(chip);
-    appendRowCheck(tools, card);
+    parts.appendChild(stack);
+    appendRowCheck(parts, card);
+    node.appendChild(parts);
   }
-  node.append(main, tools);
 
   const host = document.createElement('article');
   host.className = 'row-swipe';
@@ -947,13 +1000,13 @@ function renderPicker(search: string): void {
     wrap.className = 'category-group';
     const name = document.createElement('div');
     name.className = 'category-group-name';
-    name.textContent = group;
+    name.append(groupIconSvg(group), group);
     wrap.appendChild(name);
     for (const cat of cats) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'category-item press';
-      btn.textContent = cat.leaf;
+      btn.append(categoryIconSvg(cat.id), cat.leaf);
       applyCategoryPaint(btn, categoryPaint(cat.id));
       btn.addEventListener('click', () => void selectCategory(cat.id));
       wrap.appendChild(btn);

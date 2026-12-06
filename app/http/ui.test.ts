@@ -200,6 +200,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.sub-tag\.info/);
     assert.match(css.text, /\.sub-tag\.warn/);
     assert.match(css.text, /\.row-sub\.has-tags/);
+    assert.match(css.text, /\.row-sub\.has-tags[\s\S]{0,120}flex-wrap:\s*wrap/);
     assert.doesNotMatch(css.text, /\.flags\s*\{/);
     assert.doesNotMatch(css.text, /\.flag\s*\{/);
     assert.doesNotMatch(css.text, /\.flag\.warn/);
@@ -208,6 +209,11 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /@keyframes row-check-pop/);
     assert.match(css.text, /prefers-reduced-motion:\s*reduce[\s\S]*\.row-check/);
     assert.doesNotMatch(css.text, /\.row-check\s*\{[^}]*--color-accent-soft/);
+    assert.match(css.text, /\.row-avatar\s*\{/);
+    assert.match(css.text, /\.row-cat\.none/);
+    assert.match(css.text, /\.row-end\s*\{/);
+    assert.match(css.text, /\.row-parts\s*\{/);
+    assert.doesNotMatch(css.text, /\.row-tools\s*\{/);
     assert.match(page.text, /tab-bar/);
     assert.match(page.text, /data-view="list"/);
     assert.match(page.text, /data-view="summary"/);
@@ -230,6 +236,12 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(appJs.text, /toggleRowReviewed/);
     assert.match(appJs.text, /playCheckPop/);
     assert.doesNotMatch(appJs.text, /className = ['"]row-check press['"]/);
+    assert.match(appJs.text, /row-avatar/);
+    assert.match(appJs.text, /row-cat/);
+    assert.match(appJs.text, /Pick category/);
+    assert.match(appJs.text, /bindOpenPicker|stopPropagation/);
+    assert.match(appJs.text, /dataset\.openPicker|data-open-picker/);
+    assert.doesNotMatch(appJs.text, /row-tools/);
     assert.doesNotMatch(appJs.text, /detail-close|picker-close|split-close|note-close|confirm-all-close/);
     assert.doesNotMatch(css.text, /modal-close/);
 
@@ -250,7 +262,12 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     const iconJs = await call(origin, '/ui/category-icon.js');
     assert.equal(iconJs.status, 200);
     assert.match(iconJs.text, /resolveCategoryIcon/);
+    assert.match(iconJs.text, /resolveGroupIcon/);
+    assert.match(iconJs.text, /GROUP_ICONS/);
     assert.match(iconJs.text, /circle-help/);
+    assert.match(appJs.text, /groupIconSvg/);
+    assert.match(css.text, /\.row-cat svg/);
+    assert.match(css.text, /\.category-group-name svg/);
 
     const sheetJs = await call(origin, '/ui/sheet.js');
     assert.equal(sheetJs.status, 200);
@@ -261,6 +278,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.equal(swipeJs.status, 200);
     assert.match(swipeJs.text, /snapRevealX|decideRevealSnap/);
     assert.match(swipeJs.text, /touchstart|touchmove/);
+    assert.match(swipeJs.text, /rowTapIntent/);
+    assert.match(swipeJs.text, /intent !== ['"]detail['"]/);
     assert.doesNotMatch(swipeJs.text, /bindSwipe|flyOff|swipe-stamp/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/swipe\.js/);
 

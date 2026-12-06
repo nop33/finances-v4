@@ -1,21 +1,41 @@
+import { categoryGroup } from './color.js';
 import { createLucideIcon, type IconName } from './lucide.js';
 
 export const UNCATEGORISED_ICON = 'circle-help' as const satisfies IconName;
 export const FALLBACK_ICON = 'circle-dollar-sign' as const satisfies IconName;
 
-/** Exact category id, then group id. Group keys may contain a slash. */
-export const CATEGORY_ICONS: Record<string, IconName> = {
+/** One Lucide icon per top-level group. Keys match GROUP_COLORS. */
+export const GROUP_ICONS: Record<string, IconName> = {
+  'Admin/bank-fees': 'landmark',
+  Backups: 'cloud',
+  Education: 'book-open',
   Food: 'utensils',
+  'Gifts/Donations': 'gift',
+  Health: 'heart-pulse',
+  Hobbies: 'headphones',
+  Home: 'house',
+  Pension: 'piggy-bank',
+  Recreation: 'party-popper',
+  'Security/Safety': 'shield',
+  Shopping: 'shopping-bag',
+  Telecommunication: 'smartphone',
+  Transport: 'train-front',
+  Traveling: 'plane',
+  'Wellness/Beauty': 'sparkles',
+  Work: 'laptop'
+};
+
+/** Exact leaf id, then group id. Group keys may contain a slash. */
+export const CATEGORY_ICONS: Record<string, IconName> = {
+  ...GROUP_ICONS,
   'Food/Groceries': 'shopping-basket',
   'Food/Restaurants': 'utensils',
 
-  Home: 'house',
   'Home/Rent': 'key-round',
   'Home/Electricity': 'zap',
   'Home/Internet': 'wifi',
   'Home/Cleaning-service': 'sparkles',
 
-  Transport: 'train-front',
   'Transport/Bus/trains': 'train-front',
   'Transport/SBB-tickets': 'train-front',
   'Transport/SBB-travelcard': 'train-front',
@@ -24,12 +44,10 @@ export const CATEGORY_ICONS: Record<string, IconName> = {
   'Transport/Rental': 'car',
   'Transport/Speed-ticket-fines': 'siren',
 
-  Traveling: 'plane',
   'Traveling/Flights/Tickets': 'plane',
   'Traveling/Accommodation': 'bed-double',
   'Traveling/Car-rental/gas': 'car',
 
-  Health: 'heart-pulse',
   'Health/Gym': 'dumbbell',
   'Health/Medicine': 'pill',
   'Health/Teeth-care': 'smile',
@@ -37,11 +55,9 @@ export const CATEGORY_ICONS: Record<string, IconName> = {
   'Health/Downdog-Yoga': 'flower-2',
   'Health/Headspace': 'flower-2',
 
-  Shopping: 'shopping-bag',
   'Shopping/Clothes': 'shirt',
   'Shopping/Pokemon': 'pokeball',
 
-  Education: 'book-open',
   'Education/AI-Tools': 'bot',
   'Education/Courses': 'graduation-cap',
   'Education/Udemy': 'graduation-cap',
@@ -49,7 +65,6 @@ export const CATEGORY_ICONS: Record<string, IconName> = {
   'Education/German': 'languages',
   'Education/Vocaduo': 'languages',
 
-  Hobbies: 'headphones',
   'Hobbies/Music': 'headphones',
   'Hobbies/Spotify': 'headphones',
   'Hobbies/SoundCloud': 'headphones',
@@ -58,7 +73,6 @@ export const CATEGORY_ICONS: Record<string, IconName> = {
   'Hobbies/Domains': 'globe',
   'Hobbies/Sports': 'trophy',
 
-  Recreation: 'party-popper',
   'Recreation/Alcohol': 'wine',
   'Recreation/Cinema': 'clapperboard',
   'Recreation/Clubbing/Concert': 'ticket',
@@ -68,14 +82,12 @@ export const CATEGORY_ICONS: Record<string, IconName> = {
   'Recreation/Exhibitions': 'landmark',
   'Recreation/Pharmacy': 'pill',
 
-  'Gifts/Donations': 'gift',
   'Gifts/Donations/Sent-to-mom': 'hand-heart',
   'Gifts/Donations/Sent-to-grandma': 'hand-heart',
   'Gifts/Donations/Donations': 'heart-handshake',
   'Gifts/Donations/Verein': 'heart-handshake',
   'Gifts/Donations/Crypto-gifts': 'bitcoin',
 
-  'Security/Safety': 'shield',
   'Security/Safety/ZKB-safe-deposit-box': 'vault',
   'Security/Safety/BCN-safe-deposit-box': 'vault',
   'Security/Safety/Password-manager': 'key-round',
@@ -84,17 +96,15 @@ export const CATEGORY_ICONS: Record<string, IconName> = {
   'Security/Safety/Legal-insurance': 'umbrella',
   'Security/Safety/Privatpflichtversicherung': 'umbrella',
 
-  Telecommunication: 'smartphone',
-  'Admin/bank-fees': 'landmark',
-  Backups: 'cloud',
-  Pension: 'piggy-bank',
-
-  'Wellness/Beauty': 'sparkles',
   'Wellness/Beauty/Haircut': 'scissors',
-  'Wellness/Beauty/Spa': 'bath',
-
-  Work: 'laptop'
+  'Wellness/Beauty/Spa': 'bath'
 };
+
+export function resolveGroupIcon(id: string | null | undefined): IconName {
+  if (!id || id === 'uncategorised') return UNCATEGORISED_ICON;
+  const group = categoryGroup(id);
+  return GROUP_ICONS[group] ?? FALLBACK_ICON;
+}
 
 export function resolveCategoryIcon(id: string | null | undefined): IconName {
   if (!id || id === 'uncategorised') return UNCATEGORISED_ICON;
@@ -102,12 +112,16 @@ export function resolveCategoryIcon(id: string | null | undefined): IconName {
   if (exact) return exact;
   const slash = id.lastIndexOf('/');
   if (slash > 0) {
-    const group = CATEGORY_ICONS[id.slice(0, slash)];
-    if (group) return group;
+    const parent = CATEGORY_ICONS[id.slice(0, slash)] ?? GROUP_ICONS[categoryGroup(id)];
+    if (parent) return parent;
   }
   return FALLBACK_ICON;
 }
 
 export function categoryIconSvg(id: string | null | undefined): SVGSVGElement {
   return createLucideIcon(resolveCategoryIcon(id));
+}
+
+export function groupIconSvg(id: string | null | undefined): SVGSVGElement {
+  return createLucideIcon(resolveGroupIcon(id));
 }
