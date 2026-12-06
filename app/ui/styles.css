@@ -883,17 +883,6 @@ dialog.sheet-closing::backdrop {
   font-weight: 600;
 }
 
-.modal-close {
-  background: var(--color-surface-2);
-  border: 0;
-  font-size: 28px;
-  width: var(--tap);
-  height: var(--tap);
-  border-radius: 50%;
-  color: var(--color-ink-muted);
-  line-height: 1;
-}
-
 .category-group { margin-bottom: 12px; }
 .category-group-name {
   font-size: var(--fs-xs);

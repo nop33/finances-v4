@@ -501,10 +501,6 @@ function openDetail(card: CardJson): void {
   openSheet(detailEl);
 }
 
-function closeDetail(): void {
-  dismissSheet(detailEl);
-}
-
 function renderDetail(): void {
   const card = sheetCard;
   detailBody.replaceChildren();
@@ -652,7 +648,7 @@ function refreshOpenSheets(): void {
       sheetCard = next;
       if (detailEl.open) renderDetail();
     } else if (detailEl.open) {
-      closeDetail();
+      dismissSheet(detailEl);
       sheetCard = null;
     }
   }
@@ -1136,10 +1132,7 @@ markAllEl.addEventListener('click', () => openMarkAll());
 undoEl.addEventListener('click', () => void undoLast());
 detailActions.addEventListener('click', onDetailClick);
 detailBody.addEventListener('click', onDetailClick);
-$('detail-close').addEventListener('click', () => closeDetail());
-$('picker-close').addEventListener('click', () => dismissSheet(pickerEl));
 pickerSearch.addEventListener('input', () => renderPicker(pickerSearch.value));
-$('split-close').addEventListener('click', () => dismissSheet(splitEl));
 $('split-even').addEventListener('click', () => {
   splitMode = 'even';
   splitAdd.hidden = true;
@@ -1155,9 +1148,7 @@ splitAdd.addEventListener('click', () => {
   renderSplitRows();
 });
 $('split-save').addEventListener('click', () => void saveSplit());
-$('note-close').addEventListener('click', () => dismissSheet(noteEl));
 $('note-save').addEventListener('click', () => void saveNote());
-$('confirm-all-close').addEventListener('click', () => dismissSheet(confirmAllEl));
 $('confirm-all-cancel').addEventListener('click', () => dismissSheet(confirmAllEl));
 $('confirm-all-ok').addEventListener('click', () => void markAllShown());
 $('manual-form').addEventListener('submit', (e) => void submitManual(e));

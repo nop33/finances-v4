@@ -201,11 +201,14 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(page.text, /data-view="summary"/);
     assert.match(page.text, /<dialog id="detail" class="dialog-sheet"/);
     assert.match(page.text, /sheet-grabber/);
+    assert.doesNotMatch(page.text, /modal-close|detail-close|picker-close|split-close|note-close|confirm-all-close|&times;/);
     assert.match(page.text, /id="mark-all"/);
     assert.match(page.text, /id="category-filter"/);
     assert.doesNotMatch(page.text, /id="review-view"|id="card-container"|data-view="review"/);
     assert.doesNotMatch(appJs.text, /bindSwipe|flyOff|swipe-stamp/);
     assert.match(appJs.text, /changeCategoryBody|openDetail|markAllShown/);
+    assert.doesNotMatch(appJs.text, /detail-close|picker-close|split-close|note-close|confirm-all-close/);
+    assert.doesNotMatch(css.text, /modal-close/);
 
     const colorJs = await call(origin, '/ui/color.js');
     assert.equal(colorJs.status, 200);
