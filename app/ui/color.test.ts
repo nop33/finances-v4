@@ -1,6 +1,31 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { categoryPaint, hash32 } from './color.js';
+import {
+  GROUP_COLORS,
+  UNKNOWN_GROUP_COLOR,
+  categoryGroup,
+  categoryPaint
+} from './color.js';
+
+const GROUPS = [
+  'Admin/bank-fees',
+  'Backups',
+  'Education',
+  'Food',
+  'Gifts/Donations',
+  'Health',
+  'Hobbies',
+  'Home',
+  'Pension',
+  'Recreation',
+  'Security/Safety',
+  'Shopping',
+  'Telecommunication',
+  'Transport',
+  'Traveling',
+  'Wellness/Beauty',
+  'Work'
+] as const;
 
 function parseHsl(value: string): { h: number; s: number; l: number } {
   const match = /^hsl\((\d+) (\d+)% (\d+)%\)$/.exec(value);
@@ -8,53 +33,65 @@ function parseHsl(value: string): { h: number; s: number; l: number } {
   return { h: Number(match[1]), s: Number(match[2]), l: Number(match[3]) };
 }
 
-function hueDist(a: number, b: number): number {
-  const d = Math.abs(a - b) % 360;
-  return Math.min(d, 360 - d);
+function hslToRgb(h: number, s: number, l: number): { r: number; g: number; b: number } {
+  s /= 100;
+  l /= 100;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number): number => {
+    const k = (n + h / 30) % 12;
+    return l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+  };
+  return { r: f(0) * 255, g: f(8) * 255, b: f(4) * 255 };
 }
 
-test('categoryPaint is stable for an id and differs across leaf ids', () => {
-  const a = categoryPaint('coffee', 'want');
-  const b = categoryPaint('coffee', 'want');
-  assert.deepEqual(a, b);
-  assert.equal(hash32('coffee'), hash32('coffee'));
-  const snacks = categoryPaint('snacks', 'want');
-  const rent = categoryPaint('living-rent', 'need');
-  assert.notEqual(a.hue, snacks.hue);
-  assert.notEqual(a.bg, snacks.bg);
-  assert.ok(hueDist(a.hue, rent.hue) > 40);
+function channel(c: number): number {
+  const x = c / 255;
+  return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+}
+
+function relLum(rgb: { r: number; g: number; b: number }): number {
+  return 0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b);
+}
+
+function contrast(a: string, b: string): number {
+  const la = relLum(hslToRgb(parseHsl(a).h, parseHsl(a).s, parseHsl(a).l));
+  const lb = relLum(hslToRgb(parseHsl(b).h, parseHsl(b).s, parseHsl(b).l));
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+test('listed groups map to distinct colours and leaves inherit the group', () => {
+  assert.deepEqual(Object.keys(GROUP_COLORS).sort(), [...GROUPS].sort());
+  const bars = GROUPS.map((group) => categoryPaint(group).bar);
+  assert.equal(new Set(bars).size, GROUPS.length);
+  for (const group of GROUPS) {
+    assert.equal(categoryPaint(group).bar, GROUP_COLORS[group]);
+  }
+  assert.equal(categoryGroup('Food/Restaurants'), 'Food');
+  assert.equal(categoryGroup('Security/Safety/VPN'), 'Security/Safety');
+  assert.equal(categoryGroup('Admin/bank-fees'), 'Admin/bank-fees');
+  assert.equal(categoryPaint('Food/Restaurants').bar, categoryPaint('Food').bar);
+  assert.equal(categoryPaint('Food/Groceries').bar, categoryPaint('Food').bar);
+  assert.equal(categoryPaint('Security/Safety/VPN').bar, categoryPaint('Security/Safety').bar);
+  assert.equal(categoryPaint('Gifts/Donations/Verein').bar, categoryPaint('Gifts/Donations').bar);
+  assert.equal(categoryPaint('Admin/bank-fees/Wire').bar, categoryPaint('Admin/bank-fees').bar);
+  assert.equal(categoryPaint('Wellness/Beauty/Haircut').bar, categoryPaint('Wellness/Beauty').bar);
+  assert.equal(categoryPaint('Unknown/Thing').bar, UNKNOWN_GROUP_COLOR);
+  assert.equal(categoryPaint('uncategorised').bar, UNKNOWN_GROUP_COLOR);
+  assert.notEqual(categoryPaint('Food').bar, categoryPaint('Shopping').bar);
+  assert.notEqual(categoryPaint('Education').bar, categoryPaint('Work').bar);
+  assert.notEqual(categoryPaint('Health').bar, categoryPaint('Education').bar);
 });
 
-test('related tiers share hue families while leaves stay distinguishable', () => {
-  const wants = ['coffee', 'snacks', 'eating-out', 'fun', 'clothes'].map((id) => categoryPaint(id, 'want'));
-  const needs = ['living-rent', 'health', 'transit', 'groceries'].map((id) => categoryPaint(id, 'need'));
-  const gifts = ['gifts', 'charity'].map((id) => categoryPaint(id, 'gifting'));
-  const saves = ['invest', 'emergency'].map((id) => categoryPaint(id, 'savings'));
-
-  const family = (rows: typeof wants, centre: number): void => {
-    for (const row of rows) assert.ok(hueDist(row.hue, centre) <= 30, `${row.hue} vs ${centre}`);
-    const hues = new Set(rows.map((row) => row.hue));
-    assert.equal(hues.size, rows.length);
-  };
-
-  family(wants, 22);
-  family(needs, 212);
-  family(gifts, 304);
-  family(saves, 148);
-});
-
-test('chip ink stays darker than the light fill', () => {
-  const samples = [
-    categoryPaint('coffee', 'want'),
-    categoryPaint('living-rent', 'need'),
-    categoryPaint('gifts', 'gifting'),
-    categoryPaint('invest', 'savings')
-  ];
-  for (const paint of samples) {
+test('chip ink stays darker than the light fill with contrast at least 4.5:1', () => {
+  const samples = [...GROUPS, 'Unknown/Thing', 'Food/Restaurants', 'Security/Safety/VPN'];
+  for (const id of samples) {
+    const paint = categoryPaint(id);
     const bg = parseHsl(paint.bg);
     const ink = parseHsl(paint.ink);
-    assert.ok(ink.l <= 32, paint.ink);
-    assert.ok(bg.l >= 86, paint.bg);
-    assert.ok(bg.l - ink.l >= 50);
+    assert.ok(ink.l <= 32, `${id} ${paint.ink}`);
+    assert.ok(bg.l >= 86, `${id} ${paint.bg}`);
+    assert.ok(contrast(paint.bg, paint.ink) >= 4.5, `${id} contrast ${contrast(paint.bg, paint.ink)}`);
   }
 });

@@ -36,7 +36,15 @@ import {
   merchantInitials,
   sourceLabel
 } from './format.js';
-import { formatAmountNumber, formatChf, formatMoney, parseChfToCents } from './money.js';
+import {
+  displaySign,
+  formatAmountNumber,
+  formatChf,
+  formatSignedChf,
+  formatSignedMoney,
+  isReceived,
+  parseChfToCents
+} from './money.js';
 import { dismissSheet, followKeyboard, openSheet, pullDownToClose } from './sheet.js';
 import { activeVerdict, filterCards, groupByDay, summariseMonth, type ListFilter } from './summary.js';
 
@@ -145,15 +153,14 @@ function categoryLeaf(id: string): string {
 }
 
 function paintForCategory(id: string) {
-  const cat = categoryOf(id);
-  return categoryPaint(id, cat?.tier ?? 'want');
+  return categoryPaint(id);
 }
 
 function verdictLabel(verdict: VerdictJson | null | undefined): string {
   if (!verdict || verdict.type === 'none') return 'Uncategorised';
   if (verdict.type === 'category') return categoryLeaf(verdict.category);
   if (verdict.type === 'exclude') return `Exclude · ${verdict.reason}`;
-  return verdict.parts.map((part) => `${categoryLeaf(part.category)} ${formatChf(part.amount_cents)}`).join(' + ');
+  return verdict.parts.map((part) => `${categoryLeaf(part.category)} ${formatSignedChf(part.amount_cents)}`).join(' + ');
 }
 
 function paintForVerdict(verdict: VerdictJson) {
@@ -245,10 +252,11 @@ function initialsAvatar(name: string, key: string, large = false): HTMLElement {
 
 function categoryAvatar(categoryId: string | null | undefined, large = false): HTMLElement {
   const node = document.createElement('div');
-  node.className = `avatar${large ? ' avatar-lg' : ''}`;
+  const paint = categoryId && categoryId !== 'uncategorised' ? paintForCategory(categoryId) : null;
+  node.className = `avatar${large ? ' avatar-lg' : ''}${paint ? ' avatar-cat' : ''}`;
   node.setAttribute('aria-hidden', 'true');
   node.appendChild(categoryIconSvg(categoryId));
-  if (categoryId && categoryId !== 'uncategorised') applyCategoryPaint(node, paintForCategory(categoryId));
+  applyCategoryPaint(node, paint);
   return node;
 }
 
@@ -268,7 +276,7 @@ function appendFlags(parent: HTMLElement, flags: string[]): void {
 function fxLine(card: TxCardJson): string {
   const original = card.tx.original;
   if (original.currency === 'CHF') return '';
-  const amount = formatMoney(original.amount_cents, original.currency);
+  const amount = formatSignedMoney(original.amount_cents, original.currency);
   if (card.tx.chf.status === 'fx_missing' || !card.tx.chf.fx) return `${amount} · rate missing`;
   const rate = formatRate(card.tx.chf.fx.rate);
   return rate ? `${amount} at ${rate}` : amount;
@@ -331,8 +339,9 @@ function renderListTx(card: TxCardJson): HTMLElement {
   sub.textContent = bits.join(' · ');
   ident.append(title, sub);
   const amt = document.createElement('div');
-  amt.className = 'row-amt';
-  amt.textContent = formatChf(card.tx.chf.amount_cents);
+  const cents = card.tx.chf.amount_cents;
+  amt.className = `row-amt${isReceived(cents) ? ' accept' : ''}`;
+  amt.textContent = formatSignedChf(cents);
   main.append(categoryAvatar(verdictCategoryId(verdict)), ident, amt);
   main.addEventListener('click', () => openDetail(card));
 
@@ -501,10 +510,6 @@ function openDetail(card: CardJson): void {
   openSheet(detailEl);
 }
 
-function closeDetail(): void {
-  dismissSheet(detailEl);
-}
-
 function renderDetail(): void {
   const card = sheetCard;
   detailBody.replaceChildren();
@@ -545,14 +550,15 @@ function renderDetail(): void {
   ident.append(merchant, meta);
   head.append(categoryAvatar(verdictCategoryId(activeVerdict(card)), true), ident);
 
+  const cents = card.tx.chf.amount_cents;
   const amount = document.createElement('div');
-  amount.className = 'amount';
+  amount.className = `amount${isReceived(cents) ? ' accept' : ''}`;
   const ccy = document.createElement('span');
   ccy.className = 'amount-ccy';
-  ccy.textContent = 'CHF';
+  ccy.textContent = `${displaySign(cents)}CHF`;
   const num = document.createElement('span');
   num.className = 'amount-num';
-  num.textContent = formatAmountNumber(card.tx.chf.amount_cents);
+  num.textContent = formatAmountNumber(Math.abs(cents));
   amount.append(ccy, num);
 
   detailBody.append(head, amount);
@@ -652,7 +658,7 @@ function refreshOpenSheets(): void {
       sheetCard = next;
       if (detailEl.open) renderDetail();
     } else if (detailEl.open) {
-      closeDetail();
+      dismissSheet(detailEl);
       sheetCard = null;
     }
   }
@@ -761,7 +767,7 @@ function renderPicker(search: string): void {
       btn.type = 'button';
       btn.className = 'category-item press';
       btn.textContent = cat.leaf;
-      applyCategoryPaint(btn, categoryPaint(cat.id, cat.tier));
+      applyCategoryPaint(btn, categoryPaint(cat.id));
       btn.addEventListener('click', () => void selectCategory(cat.id));
       wrap.appendChild(btn);
     }
@@ -843,7 +849,7 @@ function renderSplitRows(): void {
     return;
   }
   const sum = customParts.reduce((n, part) => n + part.amount_cents, 0);
-  splitStatus.textContent = `${formatChf(sum)} of ${formatChf(card.tx.chf.amount_cents)}`;
+  splitStatus.textContent = `${formatSignedChf(sum)} of ${formatSignedChf(card.tx.chf.amount_cents)}`;
   customParts.forEach((part, i) => {
     const row = document.createElement('div');
     row.className = 'split-row';
@@ -866,7 +872,7 @@ function renderSplitRows(): void {
         customParts[i]!.amount_cents = 0;
       }
       const totalAmt = customParts.reduce((n, row) => n + row.amount_cents, 0);
-      splitStatus.textContent = `${formatChf(totalAmt)} of ${formatChf(card.tx.chf.amount_cents)}`;
+      splitStatus.textContent = `${formatSignedChf(totalAmt)} of ${formatSignedChf(card.tx.chf.amount_cents)}`;
     });
     row.append(cat, amt);
     splitRows.appendChild(row);
@@ -891,7 +897,7 @@ async function saveSplit(): Promise<void> {
   }
   const sum = customParts.reduce((n, part) => n + part.amount_cents, 0);
   if (sum !== card.tx.chf.amount_cents) {
-    splitStatus.textContent = `${formatChf(sum)} of ${formatChf(card.tx.chf.amount_cents)} — must match.`;
+    splitStatus.textContent = `${formatSignedChf(sum)} of ${formatSignedChf(card.tx.chf.amount_cents)} — must match.`;
     return;
   }
   dismissSheet(splitEl);
@@ -1136,10 +1142,7 @@ markAllEl.addEventListener('click', () => openMarkAll());
 undoEl.addEventListener('click', () => void undoLast());
 detailActions.addEventListener('click', onDetailClick);
 detailBody.addEventListener('click', onDetailClick);
-$('detail-close').addEventListener('click', () => closeDetail());
-$('picker-close').addEventListener('click', () => dismissSheet(pickerEl));
 pickerSearch.addEventListener('input', () => renderPicker(pickerSearch.value));
-$('split-close').addEventListener('click', () => dismissSheet(splitEl));
 $('split-even').addEventListener('click', () => {
   splitMode = 'even';
   splitAdd.hidden = true;
@@ -1155,9 +1158,7 @@ splitAdd.addEventListener('click', () => {
   renderSplitRows();
 });
 $('split-save').addEventListener('click', () => void saveSplit());
-$('note-close').addEventListener('click', () => dismissSheet(noteEl));
 $('note-save').addEventListener('click', () => void saveNote());
-$('confirm-all-close').addEventListener('click', () => dismissSheet(confirmAllEl));
 $('confirm-all-cancel').addEventListener('click', () => dismissSheet(confirmAllEl));
 $('confirm-all-ok').addEventListener('click', () => void markAllShown());
 $('manual-form').addEventListener('submit', (e) => void submitManual(e));

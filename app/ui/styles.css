@@ -279,6 +279,11 @@ h1 {
   pointer-events: none;
 }
 
+.avatar-cat {
+  background: var(--cat-bar);
+  color: #fff;
+}
+
 .avatar-0 { background: var(--avatar-0); color: var(--avatar-0-ink); }
 .avatar-1 { background: var(--avatar-1); color: var(--avatar-1-ink); }
 .avatar-2 { background: var(--avatar-2); color: var(--avatar-2-ink); }
@@ -607,6 +612,15 @@ h1 {
   letter-spacing: -0.02em;
 }
 
+.row-amt.accept,
+.amount.accept {
+  color: var(--color-accept);
+}
+
+.amount.accept .amount-ccy {
+  color: var(--color-accept);
+}
+
 .row-tools {
   display: flex;
   flex-wrap: wrap;
@@ -881,17 +895,6 @@ dialog.sheet-closing::backdrop {
   font-size: var(--fs-sm);
   color: var(--color-ink-muted);
   font-weight: 600;
-}
-
-.modal-close {
-  background: var(--color-surface-2);
-  border: 0;
-  font-size: 28px;
-  width: var(--tap);
-  height: var(--tap);
-  border-radius: 50%;
-  color: var(--color-ink-muted);
-  line-height: 1;
 }
 
 .category-group { margin-bottom: 12px; }

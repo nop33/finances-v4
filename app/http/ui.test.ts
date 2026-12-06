@@ -201,16 +201,21 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(page.text, /data-view="summary"/);
     assert.match(page.text, /<dialog id="detail" class="dialog-sheet"/);
     assert.match(page.text, /sheet-grabber/);
+    assert.doesNotMatch(page.text, /modal-close|detail-close|picker-close|split-close|note-close|confirm-all-close|&times;/);
     assert.match(page.text, /id="mark-all"/);
     assert.match(page.text, /id="category-filter"/);
     assert.doesNotMatch(page.text, /id="review-view"|id="card-container"|data-view="review"/);
     assert.doesNotMatch(appJs.text, /bindSwipe|flyOff|swipe-stamp/);
     assert.match(appJs.text, /changeCategoryBody|openDetail|markAllShown/);
+    assert.doesNotMatch(appJs.text, /detail-close|picker-close|split-close|note-close|confirm-all-close/);
+    assert.doesNotMatch(css.text, /modal-close/);
 
     const colorJs = await call(origin, '/ui/color.js');
     assert.equal(colorJs.status, 200);
     assert.match(colorJs.text, /categoryPaint/);
+    assert.match(colorJs.text, /GROUP_COLORS/);
     assert.doesNotMatch(colorJs.text, /bgDark|inkDark|cat-bg-dark|cat-ink-dark/);
+    assert.doesNotMatch(colorJs.text, /TIER_HUE|hash32|TIER_SPAN/);
 
     const lucideJs = await call(origin, '/ui/lucide.js');
     assert.equal(lucideJs.status, 200);
@@ -244,6 +249,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     const money = await call(origin, '/ui/money.js');
     assert.equal(money.status, 200);
     assert.match(money.text, /formatChf/);
+    assert.match(money.text, /formatSignedChf/);
+    assert.match(money.text, /\\u2212|−/);
 
     const months = await call(origin, '/ui/v1/months');
     assert.equal(months.status, 200);
