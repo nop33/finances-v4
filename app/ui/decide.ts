@@ -91,3 +91,47 @@ export function markAllTxBodies(cards: readonly CardJson[], remember: boolean): 
 export function unackedFlags(cards: readonly CardJson[]): FlagCardJson[] {
   return cards.filter((card): card is FlagCardJson => card.kind === 'fixed_flag' && !card.ack);
 }
+
+export const TREATS_LEAF = 'Treats';
+
+type CategoryRef = { id: string; leaf?: string };
+
+/** Prefer a real id (`Recreation/Treats`) over the display leaf (`Treats`). */
+export function categoryIdByLeaf(
+  leaf: string,
+  map: Record<string, unknown>,
+  live: readonly CategoryRef[] = []
+): string | undefined {
+  const fromLiveLeaf = live.find((row) => row.leaf === leaf)?.id;
+  if (fromLiveLeaf) return fromLiveLeaf;
+  const ids = [...live.map((row) => row.id), ...Object.keys(map)];
+  const suffix = `/${leaf}`;
+  return ids.find((id) => id.endsWith(suffix)) ?? (ids.includes(leaf) ? leaf : undefined);
+}
+
+export function defaultSplitExtraCategory(
+  map: Record<string, unknown>,
+  live: readonly CategoryRef[] = [],
+  chosen?: string
+): string {
+  if (chosen) return chosen;
+  return categoryIdByLeaf(TREATS_LEAF, map, live) ?? '';
+}
+
+export function initialSplitDraft(
+  currentCategory: string,
+  extraCategory: string,
+  totalCents: number
+): {
+  even: { a: string; b: string };
+  parts: Array<{ category: string; amount_cents: number }>;
+} {
+  const first = Math.trunc(totalCents / 2);
+  return {
+    even: { a: currentCategory, b: extraCategory },
+    parts: [
+      { category: currentCategory, amount_cents: first },
+      { category: extraCategory, amount_cents: totalCents - first }
+    ]
+  };
+}
