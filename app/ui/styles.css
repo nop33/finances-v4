@@ -607,6 +607,15 @@ h1 {
   letter-spacing: -0.02em;
 }
 
+.row-amt.accept,
+.amount.accept {
+  color: var(--color-accept);
+}
+
+.amount.accept .amount-ccy {
+  color: var(--color-accept);
+}
+
 .row-tools {
   display: flex;
   flex-wrap: wrap;

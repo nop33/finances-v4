@@ -247,6 +247,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     const money = await call(origin, '/ui/money.js');
     assert.equal(money.status, 200);
     assert.match(money.text, /formatChf/);
+    assert.match(money.text, /formatSignedChf/);
+    assert.match(money.text, /\\u2212|−/);
 
     const months = await call(origin, '/ui/v1/months');
     assert.equal(months.status, 200);

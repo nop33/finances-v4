@@ -36,7 +36,15 @@ import {
   merchantInitials,
   sourceLabel
 } from './format.js';
-import { formatAmountNumber, formatChf, formatMoney, parseChfToCents } from './money.js';
+import {
+  displaySign,
+  formatAmountNumber,
+  formatChf,
+  formatSignedChf,
+  formatSignedMoney,
+  isReceived,
+  parseChfToCents
+} from './money.js';
 import { dismissSheet, followKeyboard, openSheet, pullDownToClose } from './sheet.js';
 import { activeVerdict, filterCards, groupByDay, summariseMonth, type ListFilter } from './summary.js';
 
@@ -153,7 +161,7 @@ function verdictLabel(verdict: VerdictJson | null | undefined): string {
   if (!verdict || verdict.type === 'none') return 'Uncategorised';
   if (verdict.type === 'category') return categoryLeaf(verdict.category);
   if (verdict.type === 'exclude') return `Exclude · ${verdict.reason}`;
-  return verdict.parts.map((part) => `${categoryLeaf(part.category)} ${formatChf(part.amount_cents)}`).join(' + ');
+  return verdict.parts.map((part) => `${categoryLeaf(part.category)} ${formatSignedChf(part.amount_cents)}`).join(' + ');
 }
 
 function paintForVerdict(verdict: VerdictJson) {
@@ -268,7 +276,7 @@ function appendFlags(parent: HTMLElement, flags: string[]): void {
 function fxLine(card: TxCardJson): string {
   const original = card.tx.original;
   if (original.currency === 'CHF') return '';
-  const amount = formatMoney(original.amount_cents, original.currency);
+  const amount = formatSignedMoney(original.amount_cents, original.currency);
   if (card.tx.chf.status === 'fx_missing' || !card.tx.chf.fx) return `${amount} · rate missing`;
   const rate = formatRate(card.tx.chf.fx.rate);
   return rate ? `${amount} at ${rate}` : amount;
@@ -331,8 +339,9 @@ function renderListTx(card: TxCardJson): HTMLElement {
   sub.textContent = bits.join(' · ');
   ident.append(title, sub);
   const amt = document.createElement('div');
-  amt.className = 'row-amt';
-  amt.textContent = formatChf(card.tx.chf.amount_cents);
+  const cents = card.tx.chf.amount_cents;
+  amt.className = `row-amt${isReceived(cents) ? ' accept' : ''}`;
+  amt.textContent = formatSignedChf(cents);
   main.append(categoryAvatar(verdictCategoryId(verdict)), ident, amt);
   main.addEventListener('click', () => openDetail(card));
 
@@ -541,14 +550,15 @@ function renderDetail(): void {
   ident.append(merchant, meta);
   head.append(categoryAvatar(verdictCategoryId(activeVerdict(card)), true), ident);
 
+  const cents = card.tx.chf.amount_cents;
   const amount = document.createElement('div');
-  amount.className = 'amount';
+  amount.className = `amount${isReceived(cents) ? ' accept' : ''}`;
   const ccy = document.createElement('span');
   ccy.className = 'amount-ccy';
-  ccy.textContent = 'CHF';
+  ccy.textContent = `${displaySign(cents)}CHF`;
   const num = document.createElement('span');
   num.className = 'amount-num';
-  num.textContent = formatAmountNumber(card.tx.chf.amount_cents);
+  num.textContent = formatAmountNumber(Math.abs(cents));
   amount.append(ccy, num);
 
   detailBody.append(head, amount);
@@ -839,7 +849,7 @@ function renderSplitRows(): void {
     return;
   }
   const sum = customParts.reduce((n, part) => n + part.amount_cents, 0);
-  splitStatus.textContent = `${formatChf(sum)} of ${formatChf(card.tx.chf.amount_cents)}`;
+  splitStatus.textContent = `${formatSignedChf(sum)} of ${formatSignedChf(card.tx.chf.amount_cents)}`;
   customParts.forEach((part, i) => {
     const row = document.createElement('div');
     row.className = 'split-row';
@@ -862,7 +872,7 @@ function renderSplitRows(): void {
         customParts[i]!.amount_cents = 0;
       }
       const totalAmt = customParts.reduce((n, row) => n + row.amount_cents, 0);
-      splitStatus.textContent = `${formatChf(totalAmt)} of ${formatChf(card.tx.chf.amount_cents)}`;
+      splitStatus.textContent = `${formatSignedChf(totalAmt)} of ${formatSignedChf(card.tx.chf.amount_cents)}`;
     });
     row.append(cat, amt);
     splitRows.appendChild(row);
@@ -887,7 +897,7 @@ async function saveSplit(): Promise<void> {
   }
   const sum = customParts.reduce((n, part) => n + part.amount_cents, 0);
   if (sum !== card.tx.chf.amount_cents) {
-    splitStatus.textContent = `${formatChf(sum)} of ${formatChf(card.tx.chf.amount_cents)} — must match.`;
+    splitStatus.textContent = `${formatSignedChf(sum)} of ${formatSignedChf(card.tx.chf.amount_cents)} — must match.`;
     return;
   }
   dismissSheet(splitEl);
