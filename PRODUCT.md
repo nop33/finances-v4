@@ -41,7 +41,7 @@ Owner-pinned for the web UI:
 - Calm banking-app layout (Revolut as layout reference): clean cards, big clear amounts, soft neutrals, merchant initial avatars, bottom tab bar, one accent colour.
 - Playful interaction patterns (Rainbow wallet as pattern reference, not its colours): chunky very-rounded pill buttons and cards, bold friendly rounded typography, generous spacing, springy press/scale on taps, smooth bouncy sheet and page transitions.
 - No gradients.
-- Light and dark via `prefers-color-scheme`.
+- Light theme only. OS `prefers-color-scheme: dark` is ignored.
 - System font stack. Amounts use tabular numerals and CHF formatting.
 
 ## Evidence on Hand

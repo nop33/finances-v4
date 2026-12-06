@@ -43,16 +43,18 @@ test('related tiers share hue families while leaves stay distinguishable', () =>
   family(saves, 148);
 });
 
-test('chip ink stays darker than the light fill and lighter than the dark fill', () => {
-  const paint = categoryPaint('coffee', 'want');
-  const bg = parseHsl(paint.bg);
-  const ink = parseHsl(paint.ink);
-  const bgDark = parseHsl(paint.bgDark);
-  const inkDark = parseHsl(paint.inkDark);
-  assert.ok(ink.l <= 32);
-  assert.ok(bg.l >= 86);
-  assert.ok(inkDark.l >= 80);
-  assert.ok(bgDark.l <= 28);
-  assert.ok(bg.l - ink.l >= 50);
-  assert.ok(inkDark.l - bgDark.l >= 50);
+test('chip ink stays darker than the light fill', () => {
+  const samples = [
+    categoryPaint('coffee', 'want'),
+    categoryPaint('living-rent', 'need'),
+    categoryPaint('gifts', 'gifting'),
+    categoryPaint('invest', 'savings')
+  ];
+  for (const paint of samples) {
+    const bg = parseHsl(paint.bg);
+    const ink = parseHsl(paint.ink);
+    assert.ok(ink.l <= 32, paint.ink);
+    assert.ok(bg.l >= 86, paint.bg);
+    assert.ok(bg.l - ink.l >= 50);
+  }
 });

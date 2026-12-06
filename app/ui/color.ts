@@ -2,8 +2,6 @@ export type CategoryPaint = {
   hue: number;
   bg: string;
   ink: string;
-  bgDark: string;
-  inkDark: string;
   bar: string;
 };
 
@@ -40,8 +38,6 @@ export function categoryPaint(id: string, tier = 'want'): CategoryPaint {
     hue,
     bg: hsl(hue, 58 + satShift, 90),
     ink: hsl(hue, 62, 26),
-    bgDark: hsl(hue, 36 + (satShift % 5), 22),
-    inkDark: hsl(hue, 58, 88),
     bar: hsl(hue, 58, 46)
   };
 }
@@ -50,14 +46,10 @@ export function applyCategoryPaint(el: HTMLElement, paint: CategoryPaint | null)
   if (!paint) {
     el.style.removeProperty('--cat-bg');
     el.style.removeProperty('--cat-ink');
-    el.style.removeProperty('--cat-bg-dark');
-    el.style.removeProperty('--cat-ink-dark');
     el.style.removeProperty('--cat-bar');
     return;
   }
   el.style.setProperty('--cat-bg', paint.bg);
   el.style.setProperty('--cat-ink', paint.ink);
-  el.style.setProperty('--cat-bg-dark', paint.bgDark);
-  el.style.setProperty('--cat-ink-dark', paint.inkDark);
   el.style.setProperty('--cat-bar', paint.bar);
 }
