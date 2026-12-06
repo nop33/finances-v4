@@ -154,6 +154,19 @@ function bindDismiss(): void {
   );
 }
 
+export type RowTapIntent = 'picker' | 'detail' | 'none';
+
+type ClosestTarget = { closest(selector: string): unknown };
+
+/** Map a click inside a review row to picker / detail / ignore. */
+export function rowTapIntent(target: ClosestTarget | null): RowTapIntent {
+  if (!target) return 'none';
+  if (target.closest('.row-check, .part-chip, .row-action')) return 'none';
+  if (target.closest('.row-avatar[data-open-picker], .row-cat')) return 'picker';
+  if (target.closest('.row-main')) return 'detail';
+  return 'none';
+}
+
 export function bindRowReveal(wrap: HTMLElement, opts: { onTap: () => void; onSplit: () => void }): void {
   bindDismiss();
   const front = frontOf(wrap);
@@ -274,11 +287,13 @@ export function bindRowReveal(wrap: HTMLElement, opts: { onTap: () => void; onSp
     true
   );
 
-  main.addEventListener('click', () => {
+  main.addEventListener('click', (event) => {
     if (revealOffset(wrap) !== 0) {
       applyReveal(wrap, 0);
       return;
     }
+    const intent = rowTapIntent(event.target instanceof Element ? event.target : null);
+    if (intent !== 'detail') return;
     opts.onTap();
   });
 }

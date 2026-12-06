@@ -7,6 +7,7 @@ import {
   endDragSnap,
   moveDrag,
   pointerAxis,
+  rowTapIntent,
   snapRevealX,
   startDrag
 } from './swipe.js';
@@ -59,4 +60,30 @@ test('moveDrag / endDragSnap: horizontal opens, vertical and jitter stay closed'
   flick = moveDrag(flick, 170, 200, 20, width);
   assert.ok(flick.vx <= -REVEAL_FLICK_VX);
   assert.equal(endDragSnap(flick, width), -80);
+});
+
+function tapTarget(...hits: string[]): { closest(selector: string): unknown } {
+  return {
+    closest(selector: string) {
+      const needles = selector.split(',').map((part) => part.trim());
+      return needles.some((needle) => hits.includes(needle)) ? {} : null;
+    }
+  };
+}
+
+test('avatar and category name open the picker; the row body opens the sheet', () => {
+  assert.equal(rowTapIntent(tapTarget('.row-avatar[data-open-picker]', '.row-main')), 'picker');
+  assert.equal(rowTapIntent(tapTarget('.row-cat', '.row-main')), 'picker');
+  assert.equal(rowTapIntent(tapTarget('.row-title', '.row-main')), 'detail');
+  assert.equal(rowTapIntent(tapTarget('.row-sub', '.row-main')), 'detail');
+  assert.equal(rowTapIntent(tapTarget('.row-amt', '.row-main')), 'detail');
+  assert.equal(rowTapIntent(tapTarget('.row-main')), 'detail');
+});
+
+test('check, part chips, split action, and a non-picker split avatar do not open the sheet', () => {
+  assert.equal(rowTapIntent(tapTarget('.row-check', '.row-main')), 'none');
+  assert.equal(rowTapIntent(tapTarget('.part-chip')), 'none');
+  assert.equal(rowTapIntent(tapTarget('.row-action')), 'none');
+  assert.equal(rowTapIntent(tapTarget('.row-avatar', '.row-main')), 'detail');
+  assert.equal(rowTapIntent(null), 'none');
 });
