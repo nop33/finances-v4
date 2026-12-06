@@ -59,6 +59,7 @@ export const CATEGORY_ICONS: Record<string, IconName> = {
   'Hobbies/Sports': 'trophy',
 
   Recreation: 'party-popper',
+  'Recreation/Treats': 'party-popper',
   'Recreation/Alcohol': 'wine',
   'Recreation/Cinema': 'clapperboard',
   'Recreation/Clubbing/Concert': 'ticket',
