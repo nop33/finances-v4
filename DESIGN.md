@@ -11,10 +11,6 @@ colors:
   accent-soft: "#e4ecff"
   accept: "#0f8a5f"
   warn: "#b45309"
-  bg-dark: "#0c0f14"
-  surface-dark: "#161b22"
-  ink-dark: "#f2f4f7"
-  accent-dark: "#6b9cff"
 typography:
   ui:
     fontFamily: "ui-rounded, SF Pro Rounded, system-ui, sans-serif"
@@ -52,11 +48,11 @@ components:
 
 ## Overview
 
-Finances is a one-person monthly close on a phone. The visual world is a calm banking surface (soft neutrals, one blue accent, big tabular CHF amounts, merchant initial avatars, bottom tabs) with Rainbow-like control language: chunky pills, 28px cards, springy press. Light and dark follow `prefers-color-scheme`. No gradients.
+Finances is a one-person monthly close on a phone. The visual world is a calm banking surface (soft neutrals, one blue accent, big tabular CHF amounts, merchant initial avatars, bottom tabs) with Rainbow-like control language: chunky pills, 28px cards, springy press. Light only; OS dark preference is ignored. No gradients.
 
 ## Colors
 
-Restrained. `--color-bg` / `--color-surface` / `--color-ink` carry the shell. `--color-accent` (`#1d4ed8` light, `#6b9cff` dark) is for primary actions, the active tab, and progress only. Each leaf category has a stable colour from its id, in a hue family for its tier (need / want / gifting / savings). Semantic red is for true problems (`fx_missing`), not for “new merchant”.
+Restrained. `--color-bg` / `--color-surface` / `--color-ink` carry the shell. `--color-accent` (`#1d4ed8`) is for primary actions, the active tab, and progress only. Each leaf category has a stable colour from its id, in a hue family for its tier (need / want / gifting / savings). Semantic red is for true problems (`fx_missing`), not for “new merchant”.
 
 ## Typography
 

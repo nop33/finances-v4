@@ -64,51 +64,6 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #0c0f14;
-    --color-surface: #161b22;
-    --color-surface-2: #1e2530;
-    --color-ink: #f2f4f7;
-    --color-ink-muted: #a8b0bb;
-    --color-ink-faint: #8b95a3;
-    --color-line: #2a313c;
-    --color-accent: #6b9cff;
-    --color-accent-soft: #1c2c4d;
-    --color-accept: #3dcf96;
-    --color-accept-soft: #143528;
-    --color-warn: #f0b354;
-    --color-warn-soft: #3a2a14;
-    --color-danger: #f07067;
-    --color-danger-soft: #3a1816;
-    --color-banner: #3a2a14;
-    --color-banner-ink: #f8e7d2;
-    --color-ok: #143528;
-    --color-ok-ink: #b7f0d4;
-    --color-error: #3a1816;
-    --color-error-ink: #f8d9d6;
-    --avatar-0: #24365c;
-    --avatar-0-ink: #c5d6ff;
-    --avatar-1: #1b3b36;
-    --avatar-1-ink: #b7efe4;
-    --avatar-2: #3a2a1e;
-    --avatar-2-ink: #f1d3b8;
-    --avatar-3: #322448;
-    --avatar-3-ink: #e0c8ff;
-    --avatar-4: #3a1e2a;
-    --avatar-4-ink: #f5c0d2;
-    --avatar-5: #2a331c;
-    --avatar-5-ink: #d5e8ae;
-    --avatar-6: #1c3340;
-    --avatar-6-ink: #b9def0;
-    --avatar-7: #3a2e1c;
-    --avatar-7-ink: #f0d6a8;
-    --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.38);
-    --shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.5);
-    color-scheme: dark;
-  }
-}
-
 * { margin: 0; padding: 0; box-sizing: border-box; }
 [hidden] { display: none !important; }
 
@@ -392,13 +347,6 @@ h1 {
 .chip-cat.exclude {
   background: var(--color-warn-soft);
   color: var(--color-warn);
-}
-
-@media (prefers-color-scheme: dark) {
-  .chip-cat:not(.none):not(.exclude) {
-    background: var(--cat-bg-dark, var(--color-accent-soft));
-    color: var(--cat-ink-dark, var(--color-accent));
-  }
 }
 
 .why {
@@ -746,12 +694,6 @@ h1 {
   border-radius: inherit;
 }
 
-@media (prefers-color-scheme: dark) {
-  .bar > span {
-    background: var(--cat-bar, var(--color-accent));
-  }
-}
-
 .form {
   display: flex;
   flex-direction: column;
@@ -959,14 +901,6 @@ dialog.sheet-closing::backdrop {
   font: inherit;
   font-size: var(--fs-body);
   font-weight: 650;
-}
-
-@media (prefers-color-scheme: dark) {
-  .category-item,
-  .split-cat {
-    background: var(--cat-bg-dark, var(--color-surface-2));
-    color: var(--cat-ink-dark, var(--color-ink));
-  }
 }
 
 .split-modes {

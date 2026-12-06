@@ -192,7 +192,9 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.equal(css.status, 200);
     assert.match(css.headers.get('content-type') ?? '', /text\/css/);
     assert.match(css.text, /\[hidden\]/);
-    assert.match(css.text, /prefers-color-scheme/);
+    assert.match(css.text, /color-scheme:\s*light/);
+    assert.doesNotMatch(css.text, /prefers-color-scheme:\s*dark/);
+    assert.doesNotMatch(css.text, /--cat-bg-dark|--cat-ink-dark/);
     assert.match(css.text, /--color-accent/);
     assert.match(page.text, /tab-bar/);
     assert.match(page.text, /data-view="list"/);
@@ -208,6 +210,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     const colorJs = await call(origin, '/ui/color.js');
     assert.equal(colorJs.status, 200);
     assert.match(colorJs.text, /categoryPaint/);
+    assert.doesNotMatch(colorJs.text, /bgDark|inkDark|cat-bg-dark|cat-ink-dark/);
 
     const sheetJs = await call(origin, '/ui/sheet.js');
     assert.equal(sheetJs.status, 200);
@@ -556,8 +559,9 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(page.text, /href="\/manifest\.webmanifest"/);
     assert.match(page.text, /apple-touch-icon\.png/);
     assert.match(page.text, /viewport-fit=cover/);
-    assert.match(page.text, /prefers-color-scheme: light/);
-    assert.match(page.text, /prefers-color-scheme: dark/);
+    assert.match(page.text, /<meta name="color-scheme" content="light">/);
+    assert.match(page.text, /<meta name="theme-color" content="#f3f4f6">/);
+    assert.doesNotMatch(page.text, /prefers-color-scheme/);
     assert.match(page.text, /apple-mobile-web-app-capable/);
     assert.match(page.text, /apple-mobile-web-app-status-bar-style/);
     assert.match(page.text, /Update available, tap to reload/);
@@ -580,7 +584,7 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.equal(manifest.start_url, '/');
     assert.equal(manifest.scope, '/');
     assert.equal(manifest.display, 'standalone');
-    assert.equal(manifest.theme_color, '#1d4ed8');
+    assert.equal(manifest.theme_color, '#f3f4f6');
     assert.equal(manifest.background_color, '#f3f4f6');
     assert.ok(manifest.icons.some((icon) => icon.sizes === '192x192' && icon.type === 'image/png'));
     assert.ok(
