@@ -235,6 +235,11 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(sheetJs.text, /pullDownToClose/);
     assert.match(sheetJs.text, /showModal/);
 
+    const swipeJs = await call(origin, '/ui/swipe.js');
+    assert.equal(swipeJs.status, 200);
+    assert.match(swipeJs.text, /snapRevealX/);
+    assert.doesNotMatch(swipeJs.text, /bindSwipe|flyOff|swipe-stamp/);
+
     const decideJs = await call(origin, '/ui/decide.js');
     assert.equal(decideJs.status, 200);
     assert.match(decideJs.text, /changeCategoryBody/);

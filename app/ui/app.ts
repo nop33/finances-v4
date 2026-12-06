@@ -50,6 +50,7 @@ import {
 import { refreshToNewestBuild } from './refresh.js';
 import { dismissSheet, followKeyboard, openSheet, pullDownToClose } from './sheet.js';
 import { activeVerdict, filterCards, groupByDay, summariseMonth, type ListFilter } from './summary.js';
+import { bindRowReveal, closeOpenReveal } from './swipe.js';
 
 type View = 'list' | 'summary' | 'manual';
 type PickerTarget = 'change' | 'change-part' | 'split-a' | 'split-b' | 'split-part';
@@ -206,7 +207,9 @@ function applyDisabled(): void {
   if (splitSave instanceof HTMLButtonElement) splitSave.disabled = writes;
   const noteSave = document.getElementById('note-save');
   if (noteSave instanceof HTMLButtonElement) noteSave.disabled = writes;
-  for (const btn of listEl.querySelectorAll<HTMLButtonElement>('.part-chip')) btn.disabled = writes;
+  for (const btn of listEl.querySelectorAll<HTMLButtonElement>('.part-chip, .row-action-split')) {
+    btn.disabled = writes;
+  }
 }
 
 function setBusy(next: boolean): void {
@@ -224,6 +227,7 @@ function handleWriteError(err: unknown): void {
 }
 
 function setView(next: View): void {
+  if (next !== 'list') closeOpenReveal();
   view = next;
   titleEl.textContent = titles[next];
   for (const [name, el] of Object.entries(views)) el.hidden = name !== next;
@@ -374,7 +378,7 @@ function sameCard(a: CardJson, b: CardJson): boolean {
 }
 
 function renderListTx(card: TxCardJson): HTMLElement {
-  const node = document.createElement('article');
+  const node = document.createElement('div');
   node.className = `row${card.decision ? ' reviewed' : ' open'}`;
   const verdict = activeVerdict(card);
   const main = document.createElement('button');
@@ -403,7 +407,6 @@ function renderListTx(card: TxCardJson): HTMLElement {
     ident,
     amt
   );
-  main.addEventListener('click', () => openDetail(card));
 
   const tools = document.createElement('div');
   tools.className = 'row-tools';
@@ -434,7 +437,34 @@ function renderListTx(card: TxCardJson): HTMLElement {
     appendRowCheck(tools, card);
   }
   node.append(main, tools);
-  return node;
+
+  const host = document.createElement('article');
+  host.className = 'row-swipe';
+  const actions = document.createElement('div');
+  actions.className = 'row-actions';
+  actions.setAttribute('aria-hidden', 'true');
+  const splitBtn = document.createElement('button');
+  splitBtn.type = 'button';
+  splitBtn.className = 'row-action row-action-split press';
+  splitBtn.setAttribute('aria-label', `Split ${card.tx.merchant_raw}`);
+  splitBtn.disabled = monthClosed() || busy;
+  const icon = document.createElement('span');
+  icon.className = 'row-action-icon';
+  icon.appendChild(createLucideIcon('scissors'));
+  const label = document.createElement('span');
+  label.className = 'row-action-label';
+  label.textContent = 'Split';
+  splitBtn.append(icon, label);
+  actions.appendChild(splitBtn);
+  host.append(actions, node);
+  bindRowReveal(host, {
+    onTap: () => openDetail(card),
+    onSplit: () => {
+      sheetCard = card;
+      openSplit();
+    }
+  });
+  return host;
 }
 
 function renderFlagRow(card: FlagCardJson): HTMLElement {
@@ -463,6 +493,7 @@ function renderFlagRow(card: FlagCardJson): HTMLElement {
 }
 
 function renderList(): void {
+  closeOpenReveal();
   const matches = shownCards();
   listEl.replaceChildren();
   const canMark = !monthClosed() && (markAllTxBodies(matches, true).length > 0 || unackedFlags(matches).length > 0);
@@ -563,6 +594,7 @@ function fillCategoryFilter(): void {
 }
 
 function openDetail(card: CardJson): void {
+  closeOpenReveal();
   sheetCard = findCard(card) ?? card;
   renderDetail();
   openSheet(detailEl);
@@ -792,6 +824,7 @@ async function confirmCard(card: TxCardJson, fromList = false): Promise<void> {
 }
 
 function openPicker(target: PickerTarget, card?: TxCardJson, partIndex?: number): void {
+  closeOpenReveal();
   pickerTarget = target;
   if (partIndex !== undefined) splitPartIndex = partIndex;
   pickerCard = card ?? (sheetCard?.kind === 'tx' ? sheetCard : null);
@@ -880,6 +913,7 @@ function splitCard(): TxCardJson | undefined {
 }
 
 function openSplit(): void {
+  closeOpenReveal();
   const card = splitCard();
   if (!card) return;
   splitMode = 'even';
