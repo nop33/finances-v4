@@ -287,6 +287,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.equal(decideJs.status, 200);
     assert.match(decideJs.text, /changeCategoryBody/);
     assert.match(decideJs.text, /expected_rev/);
+    assert.match(decideJs.text, /defaultSplitExtraCategory|categoryIdByLeaf/);
 
     assert.equal((await call(origin, '/ui/motion.js')).status, 404);
 

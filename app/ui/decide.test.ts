@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardJson, TxCardJson } from './api.js';
+import { CATEGORY_ICONS } from './category-icon.js';
 import {
+  categoryIdByLeaf,
   changeCategoryBody,
   changeSplitPartBody,
   confirmBody,
   confirmVerdict,
+  defaultSplitExtraCategory,
+  initialSplitDraft,
   markAllTxBodies,
   unackedFlags
 } from './decide.js';
@@ -157,4 +161,37 @@ test('sheet undo and exclude payloads follow the existing decision shape', () =>
   const body = confirmBody(card, false);
   assert.equal(body?.expected_rev, 3);
   assert.equal(body?.remember, false);
+});
+
+test('new split parts after the first default to Treats from the category map', () => {
+  const treatsId = categoryIdByLeaf('Treats', CATEGORY_ICONS);
+  assert.equal(treatsId, 'Recreation/Treats');
+  assert.notEqual(treatsId, 'Treats');
+
+  assert.equal(defaultSplitExtraCategory(CATEGORY_ICONS), 'Recreation/Treats');
+  assert.equal(defaultSplitExtraCategory(CATEGORY_ICONS, [], 'Food/Groceries'), 'Food/Groceries');
+  assert.equal(
+    defaultSplitExtraCategory(CATEGORY_ICONS, [], 'Recreation/Treats'),
+    'Recreation/Treats'
+  );
+  assert.equal(
+    defaultSplitExtraCategory({ Treats: true }, [{ id: 'Recreation/Treats', leaf: 'Treats' }]),
+    'Recreation/Treats'
+  );
+
+  const extra = defaultSplitExtraCategory(CATEGORY_ICONS);
+  assert.deepEqual(initialSplitDraft('Food/Restaurants', extra, 2000), {
+    even: { a: 'Food/Restaurants', b: 'Recreation/Treats' },
+    parts: [
+      { category: 'Food/Restaurants', amount_cents: 1000 },
+      { category: 'Recreation/Treats', amount_cents: 1000 }
+    ]
+  });
+  assert.deepEqual(initialSplitDraft('Recreation/Treats', extra, 1500), {
+    even: { a: 'Recreation/Treats', b: 'Recreation/Treats' },
+    parts: [
+      { category: 'Recreation/Treats', amount_cents: 750 },
+      { category: 'Recreation/Treats', amount_cents: 750 }
+    ]
+  });
 });
