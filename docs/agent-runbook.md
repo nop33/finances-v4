@@ -15,7 +15,7 @@ Placeholders only: `$APP_BASE`, `$AGENT_TOKEN`, `$DRIVE_FOLDER`, `$SPLITWISE_ME`
 - Give the app Google credentials, or send `$AGENT_TOKEN` to Drive/Sheets.
 - Encrypt snapshots. They are plain SQLite.
 - Reopen a month unless the owner asks.
-- Change the app's category list. The app owns it.
+- Invent a subcategory. `POST /agent/v1/categories` is only for when the owner asks to add a leaf.
 
 ## Safe to re-run
 
@@ -30,6 +30,7 @@ Placeholders only: `$APP_BASE`, `$AGENT_TOKEN`, `$DRIVE_FOLDER`, `$SPLITWISE_ME`
 Not safe to fire blindly:
 
 - `POST /agent/v1/manual-entries`: not content-idempotent; the same Twint body creates a new row. Look at the queue first.
+- `POST /agent/v1/categories`: not idempotent; a duplicate `(group, leaf)` is 409. Only when the owner asks to add a leaf: `{ "group": "<existing group>", "leaf": "<name>" }`.
 - `GET /agent/v1/snapshot`: records a `snapshot_log` row, so a later GET is a different file.
 
 ## 0. Preflight
@@ -110,7 +111,7 @@ When the owner answers, `POST /agent/v1/decisions`:
 From `GET /agent/v1/months/YYYY-MM/mirror` (and the category-to-column mapping the app already stored):
 
 - **v4 Ledger**: one row per clean transaction, stable order by date then `line_id`: date, source, merchant, CHF amount (integer cents), category, Splitwise adjustment, reviewed. Replace the month's rows. Same month in -> identical rows out.
-- **v4 Expences**: one monthly row, values in the mapping's column order (spreadsheet letters). Unmapped categories: stop and tell the owner; do not drop them.
+- **v4 Expences**: one monthly row, values in the mapping's column order (spreadsheet letters). User-created leaves append extra columns after the existing C–CL layout (header = leaf name). Never shift or overwrite C–CL. Unmapped categories: stop and tell the owner; do not drop them.
 
 Ack hash is `ledgerHash({ lines })`, the same 64-hex `hash` / `ledger_hash` the API returns. Do not hash the sheet cells instead.
 

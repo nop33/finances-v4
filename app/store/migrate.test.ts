@@ -50,13 +50,15 @@ test('openStore enables foreign keys and applies numbered migrations', () => {
       applied.map((row) => ({ id: row.id, name: row.name })),
       MIGRATIONS.map((m) => ({ id: m.id, name: m.name }))
     );
-    assert.equal(SCHEMA_VERSION, 10);
-    assert.equal(MIGRATIONS.at(-1)?.name, '0010_payback');
+    assert.equal(SCHEMA_VERSION, 11);
+    assert.equal(MIGRATIONS.at(-1)?.name, '0011_user_leaves');
     const paid = db.prepare('SELECT id, sheet_column FROM category WHERE id = ?').get(
       'Exclude/Paid-for-someone'
     ) as { id: string; sheet_column: string | null } | undefined;
     assert.equal(paid?.id, 'Exclude/Paid-for-someone');
     assert.equal(paid?.sheet_column, null);
+    const cols = db.prepare(`PRAGMA table_info(category)`).all() as Array<{ name: string }>;
+    assert.ok(cols.some((col) => col.name === 'user_created'));
     for (const name of TABLES) {
       assert.ok(tableNames(db).includes(name), name);
     }

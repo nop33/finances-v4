@@ -38,6 +38,7 @@ import {
 import { exportAgentSnapshot } from '../snapshot/export.js';
 import {
   SCHEMA_VERSION,
+  createUserLeaf,
   getLatestMonthClose,
   getMonth,
   getRawTransaction,
@@ -48,7 +49,8 @@ import {
   putSnapshotAck,
   runInTransaction,
   type Db,
-  type RawTransaction
+  type RawTransaction,
+  type StoredCategory
 } from '../store/index.js';
 import { HttpError, sendError } from './errors.js';
 import { tryServeUi } from './static.js';
@@ -56,6 +58,7 @@ import {
   parseAckBody,
   parseAggregateBody,
   parseCloseBody,
+  parseCreateCategoryBody,
   parseDecisionBatch,
   parseGiftBody,
   parseIngestBody,
@@ -146,6 +149,18 @@ function csvCell(value: string | number | boolean | null): string {
 
 function money(amount: number, currency: string): { amount_cents: number; currency: string } {
   return { amount_cents: amount, currency };
+}
+
+function categoryJson(row: StoredCategory) {
+  return {
+    id: row.id,
+    group: row.group,
+    leaf: row.leaf,
+    tier: row.tier,
+    active: row.active,
+    sheet_column: row.sheetColumn,
+    user_created: Boolean(row.userCreated)
+  };
 }
 
 function verdictJson(verdict: Verdict | SuggestionVerdict): unknown {
@@ -676,16 +691,16 @@ const ROUTES: Route[] = [
     method: 'GET',
     pattern: /^\/agent\/v1\/categories$/,
     async handle({ res, opts }) {
-      sendJson(res, 200, {
-        categories: listCategories(opts.db).map((row) => ({
-          id: row.id,
-          group: row.group,
-          leaf: row.leaf,
-          tier: row.tier,
-          active: row.active,
-          sheet_column: row.sheetColumn
-        }))
-      });
+      sendJson(res, 200, { categories: listCategories(opts.db).map(categoryJson) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/agent\/v1\/categories$/,
+    async handle({ req, res, opts }) {
+      const body = parseCreateCategoryBody(await readJson(req));
+      const category = createUserLeaf(opts.db, body);
+      sendJson(res, 200, { category: categoryJson(category) });
     }
   },
   {
@@ -775,16 +790,16 @@ const ROUTES: Route[] = [
     method: 'GET',
     pattern: /^\/ui\/v1\/categories$/,
     async handle({ res, opts }) {
-      sendJson(res, 200, {
-        categories: listCategories(opts.db).map((row) => ({
-          id: row.id,
-          group: row.group,
-          leaf: row.leaf,
-          tier: row.tier,
-          active: row.active,
-          sheet_column: row.sheetColumn
-        }))
-      });
+      sendJson(res, 200, { categories: listCategories(opts.db).map(categoryJson) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/ui\/v1\/categories$/,
+    async handle({ req, res, opts }) {
+      const body = parseCreateCategoryBody(await readJson(req));
+      const category = createUserLeaf(opts.db, body);
+      sendJson(res, 200, { category: categoryJson(category) });
     }
   },
   {

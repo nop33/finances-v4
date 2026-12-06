@@ -1,7 +1,9 @@
 import {
+  ApiError,
   ackFlag,
   addManualEntry,
   convertToGift,
+  createCategory,
   deletePayback,
   getProgress,
   getQueue,
@@ -112,6 +114,8 @@ let listFilter: ListFilter = 'all';
 let lastUndo: { txId: string; expectedRev: number } | null = null;
 let pickerTarget: PickerTarget = 'change';
 let pickerCard: TxCardJson | null = null;
+let pickerAddGroup: string | null = null;
+let pickerAddError = '';
 let sheetCard: CardJson | null = null;
 let splitPartIndex = 0;
 let splitMode: 'even' | 'custom' = 'even';
@@ -1012,12 +1016,103 @@ function openPicker(target: PickerTarget, card?: TxCardJson, partIndex?: number)
   if (partIndex !== undefined) splitPartIndex = partIndex;
   pickerCard = card ?? (sheetCard?.kind === 'tx' ? sheetCard : null);
   pickerSearch.value = '';
+  pickerAddGroup = null;
+  pickerAddError = '';
   $('picker-title').textContent = target === 'change' || target === 'change-part' ? 'Choose category' : 'Split category';
   const justOne = $<HTMLInputElement>('just-one');
   justOne.checked = false;
   justOne.parentElement?.toggleAttribute('hidden', target !== 'change' && target !== 'change-part');
   renderPicker('');
   openSheet(pickerEl);
+}
+
+function cancelPickerAdd(): void {
+  if (pickerAddGroup === null) return;
+  pickerAddGroup = null;
+  pickerAddError = '';
+  renderPicker(pickerSearch.value);
+}
+
+function openPickerAdd(group: string): void {
+  pickerAddGroup = group;
+  pickerAddError = '';
+  renderPicker(pickerSearch.value);
+}
+
+function addLeafMessage(err: unknown): string {
+  if (err instanceof ApiError && err.status === 409) return 'Already exists in this group';
+  if (err instanceof Error && /invalid category name/i.test(err.message)) return 'Enter a name';
+  return err instanceof Error ? err.message : 'Could not add category';
+}
+
+async function submitPickerAdd(group: string, leaf: string): Promise<void> {
+  const name = leaf.trim();
+  if (!name) {
+    pickerAddError = 'Enter a name';
+    renderPicker(pickerSearch.value);
+    return;
+  }
+  if (monthClosed()) {
+    pickerAddError = 'This month is closed.';
+    renderPicker(pickerSearch.value);
+    return;
+  }
+  setBusy(true);
+  try {
+    const result = await createCategory({ group, leaf: name });
+    if (!categories.some((row) => row.id === result.category.id)) {
+      categories = [...categories, result.category];
+    }
+    pickerAddGroup = null;
+    pickerAddError = '';
+    await selectCategory(result.category.id);
+  } catch (err) {
+    pickerAddError = addLeafMessage(err);
+    renderPicker(pickerSearch.value);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function renderPickerAddForm(group: string): HTMLElement {
+  const form = document.createElement('form');
+  form.className = 'category-add-form';
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    void submitPickerAdd(group, input.value);
+  });
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.autocomplete = 'off';
+  input.placeholder = 'New subcategory';
+  input.setAttribute('aria-label', `New ${group} subcategory`);
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    cancelPickerAdd();
+  });
+  input.addEventListener('blur', () => {
+    requestAnimationFrame(() => {
+      if (pickerAddGroup !== group) return;
+      if (form.contains(document.activeElement)) return;
+      cancelPickerAdd();
+    });
+  });
+  const confirm = document.createElement('button');
+  confirm.type = 'submit';
+  confirm.className = 'category-add-confirm press';
+  confirm.textContent = 'Add';
+  confirm.addEventListener('mousedown', (e) => e.preventDefault());
+  form.append(input, confirm);
+  if (pickerAddError) {
+    const err = document.createElement('div');
+    err.className = 'category-add-error';
+    err.textContent = pickerAddError;
+    form.appendChild(err);
+  }
+  queueMicrotask(() => input.focus());
+  return form;
 }
 
 function renderPicker(search: string): void {
@@ -1035,8 +1130,23 @@ function renderPicker(search: string): void {
     wrap.className = 'category-group';
     const name = document.createElement('div');
     name.className = 'category-group-name';
-    name.append(groupIconSvg(group), group);
+    const label = document.createElement('span');
+    label.className = 'category-group-label';
+    label.append(groupIconSvg(group), group);
+    name.appendChild(label);
+    if (pickerAddGroup !== group) {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'category-add press';
+      add.append(createLucideIcon('plus'), 'Add');
+      add.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPickerAdd(group);
+      });
+      name.appendChild(add);
+    }
     wrap.appendChild(name);
+    if (pickerAddGroup === group) wrap.appendChild(renderPickerAddForm(group));
     for (const cat of cats) {
       const btn = document.createElement('button');
       btn.type = 'button';

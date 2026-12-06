@@ -186,6 +186,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.equal(apiJs.status, 200);
     assert.match(apiJs.text, /\/ui\/v1\/decisions/);
     assert.match(apiJs.text, /\/ui\/v1\/manual-entries/);
+    assert.match(apiJs.text, /\/ui\/v1\/categories/);
     assert.match(apiJs.text, /mode=/);
 
     const css = await call(origin, '/ui/styles.css');
@@ -258,6 +259,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(lucideJs.text, /createLucideIcon/);
     assert.match(lucideJs.text, /refresh-cw/);
     assert.match(lucideJs.text, /alert-triangle/);
+    assert.match(lucideJs.text, /plus/);
 
     const iconJs = await call(origin, '/ui/category-icon.js');
     assert.equal(iconJs.status, 200);
@@ -266,8 +268,11 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(iconJs.text, /GROUP_ICONS/);
     assert.match(iconJs.text, /circle-help/);
     assert.match(appJs.text, /groupIconSvg/);
+    assert.match(appJs.text, /createCategory|category-add/);
     assert.match(css.text, /\.row-cat svg/);
     assert.match(css.text, /\.category-group-name svg/);
+    assert.match(css.text, /\.category-add\b/);
+    assert.match(css.text, /\.category-add-form/);
 
     const sheetJs = await call(origin, '/ui/sheet.js');
     assert.equal(sheetJs.status, 200);
@@ -804,6 +809,50 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.equal(refreshJs.status, 200);
     assert.match(refreshJs.text, /registration\.update/);
     assert.match(refreshJs.text, /skipWaiting/);
+  });
+});
+
+test('POST /ui/v1/categories creates a leaf and rejects a duplicate in the same group', async () => {
+  await withServer(async ({ origin, db }) => {
+    seedUiFixture(db);
+    const created = await call(origin, '/ui/v1/categories', {
+      method: 'POST',
+      body: { group: 'Food', leaf: 'Matcha' }
+    });
+    assert.equal(created.status, 200);
+    const cat = (created.json as {
+      category: { id: string; group: string; leaf: string; user_created: boolean; sheet_column: string };
+    }).category;
+    assert.equal(cat.id, 'Food/Matcha');
+    assert.equal(cat.group, 'Food');
+    assert.equal(cat.leaf, 'Matcha');
+    assert.equal(cat.user_created, true);
+    assert.equal(cat.sheet_column, 'C');
+
+    const listed = await call(origin, '/ui/v1/categories');
+    const cats = (listed.json as { categories: Array<{ id: string; group: string }> }).categories;
+    assert.ok(cats.some((row) => row.id === 'Food/Matcha' && row.group === 'Food'));
+
+    const decided = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-cafe',
+        expected_rev: 0,
+        verdict: { type: 'category', category: 'Food/Matcha' },
+        remember: true
+      }
+    });
+    assert.equal(decided.status, 200);
+    assert.equal(
+      (decided.json as { decision: { verdict: { category: string } } }).decision.verdict.category,
+      'Food/Matcha'
+    );
+
+    const dup = await call(origin, '/ui/v1/categories', {
+      method: 'POST',
+      body: { group: 'Food', leaf: 'MATCHA' }
+    });
+    assert.equal(dup.status, 409);
   });
 });
 

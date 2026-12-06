@@ -320,6 +320,15 @@ export function parseGiftBody(value: unknown): { txId: string; expectedRev: numb
   return parsed;
 }
 
+export function parseCreateCategoryBody(value: unknown): { group: string; leaf: string } {
+  const obj = asObject(value, 'body');
+  rejectUnknown(obj, ['group', 'leaf'], 'body');
+  return {
+    group: requiredString(obj, 'group', 'body'),
+    leaf: requiredString(obj, 'leaf', 'body')
+  };
+}
+
 export function parseAckBody(value: unknown): { month: string; billId: string; kind: 'missing' | 'fixed_changed' } {
   const obj = asObject(value, 'body');
   rejectUnknown(obj, ['month', 'bill_id', 'kind'], 'body');

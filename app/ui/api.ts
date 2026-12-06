@@ -19,6 +19,7 @@ export type Category = {
   tier: string;
   active: boolean;
   sheet_column: string | null;
+  user_created?: boolean;
 };
 
 export type VerdictJson =
@@ -168,6 +169,10 @@ export function getProgress(ym: string): Promise<Progress> {
 
 export function listCategories(): Promise<{ categories: Category[] }> {
   return request('/ui/v1/categories');
+}
+
+export function createCategory(body: { group: string; leaf: string }): Promise<{ category: Category }> {
+  return request('/ui/v1/categories', { method: 'POST', body: JSON.stringify(body) });
 }
 
 export function postDecision(body: DecisionBody): Promise<{ decision: DecisionJson }> {
