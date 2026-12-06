@@ -394,6 +394,7 @@ h1 {
 .chip-cat {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   max-width: 100%;
   min-height: 32px;
   padding: 0 12px;
@@ -407,6 +408,12 @@ h1 {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.chip-cat svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 
 .chip-cat.press {
@@ -803,7 +810,9 @@ div.row-avatar {
 }
 
 .row-cat {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   max-width: 100%;
   margin: 2px 0 0;
   padding: 0;
@@ -818,8 +827,19 @@ div.row-avatar {
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   cursor: pointer;
+}
+
+.row-cat svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.row-cat > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .row-cat.none {
@@ -1189,14 +1209,26 @@ dialog.sheet-closing::backdrop {
 
 .category-group { margin-bottom: 12px; }
 .category-group-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-xs);
   font-weight: 750;
   color: var(--color-ink-muted);
   margin: 12px 0 8px;
 }
 
+.category-group-name svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
 .category-item,
 .split-cat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   text-align: left;
   padding: 0 16px;
@@ -1209,6 +1241,13 @@ dialog.sheet-closing::backdrop {
   font: inherit;
   font-size: var(--fs-body);
   font-weight: 650;
+}
+
+.category-item svg,
+.split-cat svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
 }
 
 .split-modes {

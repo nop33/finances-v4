@@ -262,7 +262,12 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     const iconJs = await call(origin, '/ui/category-icon.js');
     assert.equal(iconJs.status, 200);
     assert.match(iconJs.text, /resolveCategoryIcon/);
+    assert.match(iconJs.text, /resolveGroupIcon/);
+    assert.match(iconJs.text, /GROUP_ICONS/);
     assert.match(iconJs.text, /circle-help/);
+    assert.match(appJs.text, /groupIconSvg/);
+    assert.match(css.text, /\.row-cat svg/);
+    assert.match(css.text, /\.category-group-name svg/);
 
     const sheetJs = await call(origin, '/ui/sheet.js');
     assert.equal(sheetJs.status, 200);

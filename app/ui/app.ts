@@ -16,7 +16,7 @@ import {
   type TxCardJson,
   type VerdictJson
 } from './api.js';
-import { categoryIconSvg } from './category-icon.js';
+import { categoryIconSvg, groupIconSvg } from './category-icon.js';
 import { applyCategoryPaint, categoryPaint } from './color.js';
 import {
   changeCategoryBody,
@@ -271,7 +271,7 @@ function categoryAvatar(categoryId: string | null | undefined, large = false): H
   node.className = `avatar avatar-cat${large ? ' avatar-lg' : ''}`;
   node.setAttribute('aria-hidden', 'true');
   if (!categoryId || categoryId === 'uncategorised') node.textContent = '?';
-  else node.appendChild(categoryIconSvg(categoryId));
+  else node.appendChild(groupIconSvg(categoryId));
   applyCategoryPaint(node, paint);
   return node;
 }
@@ -300,7 +300,10 @@ function rowCategoryName(verdict: VerdictJson, card: TxCardJson): HTMLButtonElem
   const node = document.createElement('button');
   node.type = 'button';
   node.className = `row-cat press${verdict.type === 'none' ? ' none' : ''}${verdict.type === 'exclude' ? ' exclude' : ''}`;
-  node.textContent = verdict.type === 'none' ? 'Pick category' : verdictLabel(verdict);
+  const label = document.createElement('span');
+  label.textContent = verdict.type === 'none' ? 'Pick category' : verdictLabel(verdict);
+  if (verdict.type === 'category') node.append(categoryIconSvg(verdict.category), label);
+  else node.append(label);
   node.title = card.decision ? 'Saved — tap to change' : 'Suggested — tap to change';
   node.setAttribute('aria-label', `Change category for ${card.tx.merchant_raw}`);
   applyCategoryPaint(node, paintForVerdict(verdict));
@@ -366,7 +369,11 @@ function categoryChip(verdict: VerdictJson, opts: { button?: boolean; id?: strin
   if (opts.button && node instanceof HTMLButtonElement) node.type = 'button';
   if (opts.id) node.id = opts.id;
   node.className = `chip-cat${opts.button ? ' press' : ''}${verdict.type === 'none' ? ' none' : ''}${verdict.type === 'exclude' ? ' exclude' : ''}`;
-  node.textContent = verdict.type === 'none' ? 'Pick category' : verdictLabel(verdict);
+  if (verdict.type === 'category') {
+    node.append(categoryIconSvg(verdict.category), verdictLabel(verdict));
+  } else {
+    node.textContent = verdict.type === 'none' ? 'Pick category' : verdictLabel(verdict);
+  }
   applyCategoryPaint(node, paintForVerdict(verdict));
   return node;
 }
@@ -993,13 +1000,13 @@ function renderPicker(search: string): void {
     wrap.className = 'category-group';
     const name = document.createElement('div');
     name.className = 'category-group-name';
-    name.textContent = group;
+    name.append(groupIconSvg(group), group);
     wrap.appendChild(name);
     for (const cat of cats) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'category-item press';
-      btn.textContent = cat.leaf;
+      btn.append(categoryIconSvg(cat.id), cat.leaf);
       applyCategoryPaint(btn, categoryPaint(cat.id));
       btn.addEventListener('click', () => void selectCategory(cat.id));
       wrap.appendChild(btn);
