@@ -8,6 +8,8 @@ const PRECACHE = [
   '/ui/money.js',
   '/ui/format.js',
   '/ui/color.js',
+  '/ui/lucide.js',
+  '/ui/category-icon.js',
   '/ui/decide.js',
   '/ui/sheet.js',
   '/ui/summary.js',
