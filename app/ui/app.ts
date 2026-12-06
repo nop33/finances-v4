@@ -20,12 +20,14 @@ import { categoryIconSvg } from './category-icon.js';
 import { applyCategoryPaint, categoryPaint } from './color.js';
 import {
   changeCategoryBody,
+  changeSplitPartVerdict,
   confirmBody,
   confirmVerdict,
   decisionBody,
   markAllTxBodies,
   unackedFlags
 } from './decide.js';
+import { createLucideIcon } from './lucide.js';
 import {
   avatarTone,
   formatBookedOn,
@@ -49,7 +51,7 @@ import { dismissSheet, followKeyboard, openSheet, pullDownToClose } from './shee
 import { activeVerdict, filterCards, groupByDay, summariseMonth, type ListFilter } from './summary.js';
 
 type View = 'list' | 'summary' | 'manual';
-type PickerTarget = 'change' | 'split-a' | 'split-b' | 'split-part';
+type PickerTarget = 'change' | 'change-part' | 'split-a' | 'split-b' | 'split-part';
 
 const monthEl = $<HTMLSelectElement>('month');
 const progressEl = $('progress');
@@ -202,6 +204,7 @@ function applyDisabled(): void {
   if (splitSave instanceof HTMLButtonElement) splitSave.disabled = writes;
   const noteSave = document.getElementById('note-save');
   if (noteSave instanceof HTMLButtonElement) noteSave.disabled = writes;
+  for (const btn of listEl.querySelectorAll<HTMLButtonElement>('.chip-split-part')) btn.disabled = writes;
 }
 
 function setBusy(next: boolean): void {
@@ -297,6 +300,33 @@ function categoryChip(verdict: VerdictJson, opts: { button?: boolean; id?: strin
   return node;
 }
 
+function splitAvatar(categoryId: string | null): HTMLElement {
+  const node = categoryAvatar(categoryId);
+  const badge = document.createElement('span');
+  badge.className = 'avatar-split-badge';
+  badge.setAttribute('aria-hidden', 'true');
+  badge.appendChild(createLucideIcon('scissors'));
+  node.appendChild(badge);
+  return node;
+}
+
+function splitPartChip(part: { category: string; amount_cents: number }, disabled: boolean): HTMLButtonElement {
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = 'chip-cat chip-split-part press';
+  node.disabled = disabled;
+  node.title = 'Change this part';
+  const name = document.createElement('span');
+  name.className = 'chip-split-leaf';
+  name.textContent = categoryLeaf(part.category);
+  const amt = document.createElement('span');
+  amt.className = 'chip-split-amt';
+  amt.textContent = formatSignedChf(part.amount_cents);
+  node.append(categoryIconSvg(part.category), name, amt);
+  applyCategoryPaint(node, paintForCategory(part.category));
+  return node;
+}
+
 function actionButton(id: string, label: string, className: string): HTMLButtonElement {
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -342,18 +372,25 @@ function renderListTx(card: TxCardJson): HTMLElement {
   const cents = card.tx.chf.amount_cents;
   amt.className = `row-amt${isReceived(cents) ? ' accept' : ''}`;
   amt.textContent = formatSignedChf(cents);
-  main.append(categoryAvatar(verdictCategoryId(verdict)), ident, amt);
+  const split = verdict.type === 'split';
+  main.append(
+    split ? splitAvatar(verdictCategoryId(verdict)) : categoryAvatar(verdictCategoryId(verdict)),
+    ident,
+    amt
+  );
   main.addEventListener('click', () => openDetail(card));
 
   const tools = document.createElement('div');
   tools.className = 'row-tools';
-  const chip = categoryChip(verdict, { button: true });
-  chip.title = card.decision ? 'Saved — tap to change' : 'Suggested — tap to change';
-  chip.addEventListener('click', (e) => {
-    e.stopPropagation();
-    openPicker('change', card);
-  });
-  tools.appendChild(chip);
+  if (!split) {
+    const chip = categoryChip(verdict, { button: true });
+    chip.title = card.decision ? 'Saved — tap to change' : 'Suggested — tap to change';
+    chip.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openPicker('change', card);
+    });
+    tools.appendChild(chip);
+  }
   appendFlags(tools, anomalyFlags(card));
   if (card.decision) {
     const done = document.createElement('span');
@@ -375,7 +412,22 @@ function renderListTx(card: TxCardJson): HTMLElement {
     });
     tools.appendChild(check);
   }
-  node.append(main, tools);
+  if (split) {
+    const parts = document.createElement('div');
+    parts.className = 'row-split-parts';
+    const writes = monthClosed() || busy;
+    verdict.parts.forEach((part, i) => {
+      const chip = splitPartChip(part, writes);
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPicker('change-part', card, i);
+      });
+      parts.appendChild(chip);
+    });
+    node.append(main, parts, tools);
+  } else {
+    node.append(main, tools);
+  }
   return node;
 }
 
@@ -733,14 +785,15 @@ async function confirmCard(card: TxCardJson, fromList = false): Promise<void> {
   await postFor(card, verdict, undefined, fromList ? true : sheetRemember());
 }
 
-function openPicker(target: PickerTarget, card?: TxCardJson): void {
+function openPicker(target: PickerTarget, card?: TxCardJson, partIndex?: number): void {
   pickerTarget = target;
+  if (partIndex !== undefined) splitPartIndex = partIndex;
   pickerCard = card ?? (sheetCard?.kind === 'tx' ? sheetCard : null);
   pickerSearch.value = '';
-  $('picker-title').textContent = target === 'change' ? 'Choose category' : 'Split category';
+  $('picker-title').textContent = target === 'change' || target === 'change-part' ? 'Choose category' : 'Split category';
   const justOne = $<HTMLInputElement>('just-one');
   justOne.checked = false;
-  justOne.parentElement?.toggleAttribute('hidden', target !== 'change');
+  justOne.parentElement?.toggleAttribute('hidden', target !== 'change' && target !== 'change-part');
   renderPicker('');
   openSheet(pickerEl);
 }
@@ -781,6 +834,14 @@ async function selectCategory(id: string): Promise<void> {
     const card = pickerCard;
     if (!card) return;
     await postDecisionAndReload(changeCategoryBody(card, id, remember()));
+    return;
+  }
+  if (pickerTarget === 'change-part') {
+    const card = pickerCard;
+    if (!card) return;
+    const verdict = changeSplitPartVerdict(card, splitPartIndex, id);
+    if (!verdict) return;
+    await postFor(card, verdict, undefined, remember());
     return;
   }
   if (pickerTarget === 'split-a') evenCats.a = id;
@@ -859,8 +920,7 @@ function renderSplitRows(): void {
     cat.textContent = part.category ? categoryLabel(part.category) : 'Category';
     applyCategoryPaint(cat, part.category ? paintForCategory(part.category) : null);
     cat.addEventListener('click', () => {
-      splitPartIndex = i;
-      openPicker('split-part', card);
+      openPicker('split-part', card, i);
     });
     const amt = document.createElement('input');
     amt.inputMode = 'decimal';

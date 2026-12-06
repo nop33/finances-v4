@@ -44,6 +44,34 @@ export function changeCategoryBody(card: TxCardJson, category: string, remember:
   return decisionBody(card, { type: 'category', category }, remember);
 }
 
+export function changeSplitPartVerdict(
+  card: TxCardJson,
+  partIndex: number,
+  category: string
+): DecisionBody['verdict'] | null {
+  const verdict = card.decision?.verdict ?? card.suggestion.verdict;
+  if (verdict.type !== 'split') return null;
+  if (partIndex < 0 || partIndex >= verdict.parts.length) return null;
+  return {
+    type: 'split',
+    parts: verdict.parts.map((part, i) => ({
+      category: i === partIndex ? category : part.category,
+      amount_cents: part.amount_cents
+    }))
+  };
+}
+
+export function changeSplitPartBody(
+  card: TxCardJson,
+  partIndex: number,
+  category: string,
+  remember: boolean
+): DecisionBody | null {
+  const verdict = changeSplitPartVerdict(card, partIndex, category);
+  if (!verdict) return null;
+  return decisionBody(card, verdict, remember);
+}
+
 export function confirmBody(card: TxCardJson, remember: boolean): DecisionBody | null {
   const verdict = confirmVerdict(card);
   if (!verdict) return null;
