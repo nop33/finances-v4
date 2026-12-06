@@ -13,6 +13,7 @@ const PRECACHE = [
   '/ui/refresh.js',
   '/ui/decide.js',
   '/ui/sheet.js',
+  '/ui/swipe.js',
   '/ui/summary.js',
   '/ui/icon.svg',
   '/ui/icons/icon-192.png',
