@@ -204,6 +204,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(page.text, /modal-close|detail-close|picker-close|split-close|note-close|confirm-all-close|&times;/);
     assert.match(page.text, /id="mark-all"/);
     assert.match(page.text, /id="category-filter"/);
+    assert.match(page.text, /id="refresh"/);
+    assert.match(page.text, /aria-label="Refresh"/);
     assert.doesNotMatch(page.text, /id="review-view"|id="card-container"|data-view="review"/);
     assert.doesNotMatch(appJs.text, /bindSwipe|flyOff|swipe-stamp/);
     assert.match(appJs.text, /changeCategoryBody|openDetail|markAllShown/);
@@ -221,6 +223,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.equal(lucideJs.status, 200);
     assert.match(lucideJs.text, /ISC License/);
     assert.match(lucideJs.text, /createLucideIcon/);
+    assert.match(lucideJs.text, /refresh-cw/);
 
     const iconJs = await call(origin, '/ui/category-icon.js');
     assert.equal(iconJs.status, 200);
@@ -633,6 +636,7 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(sw.text, /\/ui\/color\.js/);
     assert.match(sw.text, /\/ui\/lucide\.js/);
     assert.match(sw.text, /\/ui\/category-icon\.js/);
+    assert.match(sw.text, /\/ui\/refresh\.js/);
     assert.match(sw.text, /\/ui\/sheet\.js/);
     assert.match(sw.text, /\/ui\/decide\.js/);
     assert.doesNotMatch(sw.text, /\/ui\/motion\.js/);
@@ -645,6 +649,13 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     const appJs = await call(origin, '/ui/app.js');
     assert.match(appJs.text, /isSecureContext/);
     assert.match(appJs.text, /serviceWorker/);
+    assert.match(appJs.text, /refreshToNewestBuild/);
+    assert.match(appJs.text, /createLucideIcon\('refresh-cw'\)/);
+
+    const refreshJs = await call(origin, '/ui/refresh.js');
+    assert.equal(refreshJs.status, 200);
+    assert.match(refreshJs.text, /registration\.update/);
+    assert.match(refreshJs.text, /skipWaiting/);
   });
 });
 

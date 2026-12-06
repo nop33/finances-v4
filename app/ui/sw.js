@@ -10,6 +10,7 @@ const PRECACHE = [
   '/ui/color.js',
   '/ui/lucide.js',
   '/ui/category-icon.js',
+  '/ui/refresh.js',
   '/ui/decide.js',
   '/ui/sheet.js',
   '/ui/summary.js',

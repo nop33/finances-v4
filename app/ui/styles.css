@@ -126,6 +126,41 @@ body {
   margin-bottom: 4px;
 }
 
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap);
+  height: var(--tap);
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+}
+
+.icon-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+.icon-btn.is-spinning svg {
+  animation: icon-spin 0.7s linear infinite;
+}
+
+@keyframes icon-spin {
+  to { transform: rotate(360deg); }
+}
+
 h1 {
   font-size: var(--fs-xl);
   font-weight: 750;
@@ -972,7 +1007,8 @@ dialog.sheet-closing::backdrop {
   .view,
   dialog.dialog-sheet[open],
   dialog.dialog-sheet[open]::backdrop,
-  .progress-fill {
+  .progress-fill,
+  .icon-btn.is-spinning svg {
     transition: none;
     animation: none;
     transform: none;
