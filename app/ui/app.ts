@@ -38,7 +38,6 @@ import {
   merchantInitials,
   sourceLabel
 } from './format.js';
-import { createLucideIcon } from './lucide.js';
 import {
   displaySign,
   formatAmountNumber,
@@ -207,7 +206,7 @@ function applyDisabled(): void {
   if (splitSave instanceof HTMLButtonElement) splitSave.disabled = writes;
   const noteSave = document.getElementById('note-save');
   if (noteSave instanceof HTMLButtonElement) noteSave.disabled = writes;
-  for (const btn of listEl.querySelectorAll<HTMLButtonElement>('.chip-split-part')) btn.disabled = writes;
+  for (const btn of listEl.querySelectorAll<HTMLButtonElement>('.part-chip')) btn.disabled = writes;
 }
 
 function setBusy(next: boolean): void {
@@ -316,18 +315,41 @@ function splitAvatar(categoryId: string | null): HTMLElement {
 function splitPartChip(part: { category: string; amount_cents: number }, disabled: boolean): HTMLButtonElement {
   const node = document.createElement('button');
   node.type = 'button';
-  node.className = 'chip-cat chip-split-part press';
+  node.className = 'part-chip press';
   node.disabled = disabled;
   node.title = 'Change this part';
   const name = document.createElement('span');
-  name.className = 'chip-split-leaf';
+  name.className = 'part-leaf';
   name.textContent = categoryLeaf(part.category);
   const amt = document.createElement('span');
-  amt.className = 'chip-split-amt';
-  amt.textContent = formatSignedChf(part.amount_cents);
+  amt.className = 'part-amt';
+  amt.textContent = formatChf(Math.abs(part.amount_cents));
   node.append(categoryIconSvg(part.category), name, amt);
   applyCategoryPaint(node, paintForCategory(part.category));
   return node;
+}
+
+function appendRowCheck(tools: HTMLElement, card: TxCardJson): void {
+  if (card.decision) {
+    const done = document.createElement('span');
+    done.className = 'row-check done';
+    done.title = 'Reviewed';
+    done.textContent = '✓';
+    tools.appendChild(done);
+    return;
+  }
+  const check = document.createElement('button');
+  check.type = 'button';
+  check.className = 'row-check press';
+  check.title = 'Confirm as correct';
+  check.setAttribute('aria-label', `Confirm ${card.tx.merchant_raw}`);
+  check.textContent = '✓';
+  check.disabled = monthClosed() || busy;
+  check.addEventListener('click', (e) => {
+    e.stopPropagation();
+    void confirmCard(card, true);
+  });
+  tools.appendChild(check);
 }
 
 function actionButton(id: string, label: string, className: string): HTMLButtonElement {
@@ -385,39 +407,9 @@ function renderListTx(card: TxCardJson): HTMLElement {
 
   const tools = document.createElement('div');
   tools.className = 'row-tools';
-  if (!split) {
-    const chip = categoryChip(verdict, { button: true });
-    chip.title = card.decision ? 'Saved — tap to change' : 'Suggested — tap to change';
-    chip.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openPicker('change', card);
-    });
-    tools.appendChild(chip);
-  }
-  appendFlags(tools, anomalyFlags(card));
-  if (card.decision) {
-    const done = document.createElement('span');
-    done.className = 'row-check done';
-    done.title = 'Reviewed';
-    done.textContent = '✓';
-    tools.appendChild(done);
-  } else {
-    const check = document.createElement('button');
-    check.type = 'button';
-    check.className = 'row-check press';
-    check.title = 'Confirm as correct';
-    check.setAttribute('aria-label', `Confirm ${card.tx.merchant_raw}`);
-    check.textContent = '✓';
-    check.disabled = monthClosed() || busy;
-    check.addEventListener('click', (e) => {
-      e.stopPropagation();
-      void confirmCard(card, true);
-    });
-    tools.appendChild(check);
-  }
   if (split) {
-    const parts = document.createElement('div');
-    parts.className = 'row-split-parts';
+    const stack = document.createElement('div');
+    stack.className = 'part-stack';
     const writes = monthClosed() || busy;
     verdict.parts.forEach((part, i) => {
       const chip = splitPartChip(part, writes);
@@ -425,12 +417,23 @@ function renderListTx(card: TxCardJson): HTMLElement {
         e.stopPropagation();
         openPicker('change-part', card, i);
       });
-      parts.appendChild(chip);
+      stack.appendChild(chip);
     });
-    node.append(main, parts, tools);
+    tools.appendChild(stack);
+    appendRowCheck(tools, card);
+    appendFlags(tools, anomalyFlags(card));
   } else {
-    node.append(main, tools);
+    const chip = categoryChip(verdict, { button: true });
+    chip.title = card.decision ? 'Saved — tap to change' : 'Suggested — tap to change';
+    chip.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openPicker('change', card);
+    });
+    tools.appendChild(chip);
+    appendFlags(tools, anomalyFlags(card));
+    appendRowCheck(tools, card);
   }
+  node.append(main, tools);
   return node;
 }
 
