@@ -60,3 +60,25 @@ export function sourceLabel(source: string): string {
   if (!source) return source;
   return source.charAt(0).toUpperCase() + source.slice(1);
 }
+
+const WARN_FLAGS = new Set(['fx_missing', 'fixed_changed', 'near_duplicate', 'unusual_amount']);
+
+export function isWarnFlag(flag: string): boolean {
+  return WARN_FLAGS.has(flag);
+}
+
+const FLAG_LABELS: Record<string, string> = {
+  new_merchant: 'New merchant',
+  pending: 'Pending',
+  fx_missing: 'FX missing',
+  near_duplicate: 'Near duplicate',
+  unusual_amount: 'Unusual amount',
+  fixed_changed: 'Fixed changed'
+};
+
+export function flagLabel(flag: string): string {
+  const known = FLAG_LABELS[flag];
+  if (known) return known;
+  const text = flag.replaceAll('_', ' ');
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}

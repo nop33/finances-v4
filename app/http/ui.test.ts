@@ -196,6 +196,18 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(css.text, /prefers-color-scheme:\s*dark/);
     assert.doesNotMatch(css.text, /--cat-bg-dark|--cat-ink-dark/);
     assert.match(css.text, /--color-accent/);
+    assert.match(css.text, /--color-warn:\s*#b45309/);
+    assert.match(css.text, /\.sub-tag\.info/);
+    assert.match(css.text, /\.sub-tag\.warn/);
+    assert.match(css.text, /\.row-sub\.has-tags/);
+    assert.doesNotMatch(css.text, /\.flags\s*\{/);
+    assert.doesNotMatch(css.text, /\.flag\s*\{/);
+    assert.doesNotMatch(css.text, /\.flag\.warn/);
+    assert.match(css.text, /\.row-check\.done/);
+    assert.match(css.text, /2px dashed var\(--color-ink-muted\)/);
+    assert.match(css.text, /@keyframes row-check-pop/);
+    assert.match(css.text, /prefers-reduced-motion:\s*reduce[\s\S]*\.row-check/);
+    assert.doesNotMatch(css.text, /\.row-check\s*\{[^}]*--color-accent-soft/);
     assert.match(page.text, /tab-bar/);
     assert.match(page.text, /data-view="list"/);
     assert.match(page.text, /data-view="summary"/);
@@ -211,6 +223,13 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(page.text, /id="review-view"|id="card-container"|data-view="review"/);
     assert.doesNotMatch(appJs.text, /bindSwipe|flyOff|swipe-stamp/);
     assert.match(appJs.text, /changeCategoryBody|openDetail|markAllShown/);
+    assert.match(appJs.text, /sub-tag/);
+    assert.match(appJs.text, /fillSubline|createSubTag/);
+    assert.doesNotMatch(appJs.text, /appendFlags|className = ['"]flag['"]|className = ['"]flags['"]/);
+    assert.doesNotMatch(appJs.text, /bits\.push\(['"]Reviewed['"]\)/);
+    assert.match(appJs.text, /toggleRowReviewed/);
+    assert.match(appJs.text, /playCheckPop/);
+    assert.doesNotMatch(appJs.text, /className = ['"]row-check press['"]/);
     assert.doesNotMatch(appJs.text, /detail-close|picker-close|split-close|note-close|confirm-all-close/);
     assert.doesNotMatch(css.text, /modal-close/);
 
@@ -226,6 +245,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(lucideJs.text, /ISC License/);
     assert.match(lucideJs.text, /createLucideIcon/);
     assert.match(lucideJs.text, /refresh-cw/);
+    assert.match(lucideJs.text, /alert-triangle/);
 
     const iconJs = await call(origin, '/ui/category-icon.js');
     assert.equal(iconJs.status, 200);

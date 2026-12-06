@@ -30,11 +30,13 @@ import {
 import { createLucideIcon } from './lucide.js';
 import {
   avatarTone,
+  flagLabel,
   formatBookedOn,
   formatConfidence,
   formatConfidenceShort,
   formatDayHeading,
   formatRate,
+  isWarnFlag,
   merchantInitials,
   sourceLabel
 } from './format.js';
@@ -209,7 +211,7 @@ function applyDisabled(): void {
   if (splitSave instanceof HTMLButtonElement) splitSave.disabled = writes;
   const noteSave = document.getElementById('note-save');
   if (noteSave instanceof HTMLButtonElement) noteSave.disabled = writes;
-  for (const btn of listEl.querySelectorAll<HTMLButtonElement>('.part-chip, .row-action-split')) {
+  for (const btn of listEl.querySelectorAll<HTMLButtonElement>('.part-chip, .row-action-split, .row-check')) {
     btn.disabled = writes;
   }
 }
@@ -271,17 +273,41 @@ function categoryAvatar(categoryId: string | null | undefined, large = false): H
   return node;
 }
 
-function appendFlags(parent: HTMLElement, flags: string[]): void {
-  if (flags.length === 0) return;
-  const wrap = document.createElement('div');
-  wrap.className = 'flags';
-  for (const flag of flags) {
-    const chip = document.createElement('span');
-    chip.className = flag === 'fx_missing' || flag === 'fixed_changed' ? 'flag warn' : 'flag';
-    chip.textContent = flag.replaceAll('_', ' ');
-    wrap.appendChild(chip);
+function createSubTag(flag: string): HTMLSpanElement {
+  const node = document.createElement('span');
+  const warn = isWarnFlag(flag);
+  node.className = warn ? 'sub-tag warn' : 'sub-tag info';
+  if (warn) node.appendChild(createLucideIcon('alert-triangle'));
+  node.append(flagLabel(flag));
+  return node;
+}
+
+function fillSubline(sub: HTMLElement, bits: string[], flags: string[]): void {
+  const prefix = bits.join(' · ');
+  if (flags.length === 0) {
+    sub.textContent = prefix;
+    return;
   }
-  parent.appendChild(wrap);
+  sub.classList.add('has-tags');
+  if (prefix) sub.append(prefix);
+  for (const flag of flags) {
+    const bit = document.createElement('span');
+    bit.className = 'sub-tag-bit';
+    if (sub.childNodes.length > 0) bit.append(' · ');
+    bit.appendChild(createSubTag(flag));
+    sub.appendChild(bit);
+  }
+}
+
+function appendDetailTags(parent: HTMLElement, flags: string[]): void {
+  if (flags.length === 0) return;
+  const line = document.createElement('div');
+  line.className = 'sub-tags';
+  for (let i = 0; i < flags.length; i++) {
+    if (i > 0) line.append(' · ');
+    line.appendChild(createSubTag(flags[i]!));
+  }
+  parent.appendChild(line);
 }
 
 function fxLine(card: TxCardJson): string {
@@ -335,25 +361,57 @@ function splitPartChip(part: { category: string; amount_cents: number }, disable
   return node;
 }
 
-function appendRowCheck(tools: HTMLElement, card: TxCardJson): void {
-  if (card.decision) {
-    const done = document.createElement('span');
-    done.className = 'row-check done';
-    done.title = 'Reviewed';
-    done.textContent = '✓';
-    tools.appendChild(done);
-    return;
+function prefersReducedMotion(): boolean {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function waitCheckMotion(btn: HTMLElement): Promise<void> {
+  if (prefersReducedMotion()) {
+    btn.classList.remove('pop');
+    return Promise.resolve();
   }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      btn.removeEventListener('animationend', onEnd);
+      btn.classList.remove('pop');
+      resolve();
+    };
+    const onEnd = (ev: AnimationEvent): void => {
+      if (ev.target === btn) finish();
+    };
+    btn.addEventListener('animationend', onEnd);
+    window.setTimeout(finish, 280);
+  });
+}
+
+function playCheckPop(btn: HTMLElement): Promise<void> {
+  btn.classList.remove('pop');
+  void btn.offsetWidth;
+  if (prefersReducedMotion()) return Promise.resolve();
+  btn.classList.add('pop');
+  return waitCheckMotion(btn);
+}
+
+function paintRowCheck(btn: HTMLButtonElement, done: boolean, merchant: string): void {
+  btn.classList.toggle('done', done);
+  btn.setAttribute('aria-pressed', done ? 'true' : 'false');
+  btn.title = done ? 'Mark unreviewed' : 'Confirm as correct';
+  btn.setAttribute('aria-label', done ? `Unreview ${merchant}` : `Confirm ${merchant}`);
+}
+
+function appendRowCheck(tools: HTMLElement, card: TxCardJson): void {
   const check = document.createElement('button');
   check.type = 'button';
-  check.className = 'row-check press';
-  check.title = 'Confirm as correct';
-  check.setAttribute('aria-label', `Confirm ${card.tx.merchant_raw}`);
+  check.className = 'row-check';
   check.textContent = '✓';
+  paintRowCheck(check, Boolean(card.decision), card.tx.merchant_raw);
   check.disabled = monthClosed() || busy;
   check.addEventListener('click', (e) => {
     e.stopPropagation();
-    void confirmCard(card, true);
+    void toggleRowReviewed(card, check);
   });
   tools.appendChild(check);
 }
@@ -396,8 +454,7 @@ function renderListTx(card: TxCardJson): HTMLElement {
   const conf = formatConfidenceShort(card.suggestion.confidence);
   const bits = [sourceLabel(card.tx.source)];
   if (conf) bits.push(conf);
-  if (card.decision) bits.push('Reviewed');
-  sub.textContent = bits.join(' · ');
+  fillSubline(sub, bits, anomalyFlags(card));
   ident.append(title, sub);
   const amt = document.createElement('div');
   const cents = card.tx.chf.amount_cents;
@@ -426,7 +483,6 @@ function renderListTx(card: TxCardJson): HTMLElement {
     });
     tools.appendChild(stack);
     appendRowCheck(tools, card);
-    appendFlags(tools, anomalyFlags(card));
   } else {
     const chip = categoryChip(verdict, { button: true });
     chip.title = card.decision ? 'Saved — tap to change' : 'Suggested — tap to change';
@@ -435,7 +491,6 @@ function renderListTx(card: TxCardJson): HTMLElement {
       openPicker('change', card);
     });
     tools.appendChild(chip);
-    appendFlags(tools, anomalyFlags(card));
     appendRowCheck(tools, card);
   }
   node.append(main, tools);
@@ -667,7 +722,7 @@ function renderDetail(): void {
     : formatConfidence(card.suggestion.confidence);
   why.append(whyText, whyConf);
   detailBody.appendChild(why);
-  appendFlags(detailBody, anomalyFlags(card));
+  appendDetailTags(detailBody, anomalyFlags(card));
   if (card.decision?.note) {
     const note = document.createElement('p');
     note.className = 'sheet-copy';
@@ -798,13 +853,69 @@ async function postFor(card: TxCardJson, verdict: DecisionBody['verdict'], note?
   }
 }
 
-async function confirmCard(card: TxCardJson, fromList = false): Promise<void> {
+async function confirmCard(card: TxCardJson): Promise<void> {
   const verdict = confirmVerdict(card);
   if (!verdict) {
     openPicker('change', card);
     return;
   }
-  await postFor(card, verdict, undefined, fromList ? true : sheetRemember());
+  await postFor(card, verdict, undefined, sheetRemember());
+}
+
+async function toggleRowReviewed(card: TxCardJson, btn: HTMLButtonElement): Promise<void> {
+  const live = findCard(card);
+  if (!live || live.kind !== 'tx' || monthClosed() || busy) {
+    if (monthClosed()) showMessage('This month is closed.', 'error');
+    return;
+  }
+  if (live.decision) {
+    await unreviewFromList(live, btn);
+    return;
+  }
+  const verdict = confirmVerdict(live);
+  if (!verdict) {
+    openPicker('change', live);
+    return;
+  }
+  setBusy(true);
+  paintRowCheck(btn, true, live.tx.merchant_raw);
+  const motion = playCheckPop(btn);
+  try {
+    const result = await postDecision(decisionBody(live, verdict, true));
+    lastUndo = { txId: result.decision.tx_id, expectedRev: result.decision.rev };
+    showMessage('');
+    await motion;
+    await reload();
+  } catch (err) {
+    paintRowCheck(btn, false, live.tx.merchant_raw);
+    btn.classList.remove('pop');
+    handleWriteError(err);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function unreviewFromList(card: TxCardJson, btn: HTMLButtonElement): Promise<void> {
+  if (!card.decision || monthClosed()) {
+    if (monthClosed()) showMessage('This month is closed.', 'error');
+    return;
+  }
+  setBusy(true);
+  paintRowCheck(btn, false, card.tx.merchant_raw);
+  const motion = playCheckPop(btn);
+  try {
+    await undoDecision(card.tx.id, card.decision.rev);
+    lastUndo = null;
+    showMessage('');
+    await motion;
+    await reload();
+  } catch (err) {
+    paintRowCheck(btn, true, card.tx.merchant_raw);
+    btn.classList.remove('pop');
+    handleWriteError(err);
+  } finally {
+    setBusy(false);
+  }
 }
 
 function openPicker(target: PickerTarget, card?: TxCardJson, partIndex?: number): void {
