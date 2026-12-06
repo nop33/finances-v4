@@ -582,7 +582,7 @@ test('status reports schema version, month state, and counts without invented sn
     };
     assert.equal(openBody.app_version, APP_VERSION);
     assert.equal(openBody.schema_version, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 10);
+    assert.equal(SCHEMA_VERSION, 11);
     assert.equal(openBody.state, 'open');
     assert.equal(openBody.counts.cards, 1);
     assert.equal(openBody.counts.undecided, 1);
@@ -648,5 +648,77 @@ test('ingest Splitwise needs me and is duplicate_batch on the same bytes', async
       'duplicate_batch'
     );
     assert.equal(listRawTransactions(db).length, 1);
+  });
+});
+
+test('POST /agent/v1/categories creates a leaf, rejects duplicates, and appends a sheet column', async () => {
+  await withServer(async ({ origin, token, db }) => {
+    seedCloseable(db);
+    const missing = await call(origin, '/agent/v1/categories', {
+      method: 'POST',
+      body: { group: 'Food', leaf: 'Matcha' }
+    });
+    assert.equal(missing.status, 401);
+
+    const created = await call(origin, '/agent/v1/categories', {
+      method: 'POST',
+      token,
+      body: { group: 'Food', leaf: 'Matcha' }
+    });
+    assert.equal(created.status, 200);
+    const cat = (created.json as {
+      category: {
+        id: string;
+        group: string;
+        leaf: string;
+        tier: string;
+        sheet_column: string;
+        user_created: boolean;
+      };
+    }).category;
+    assert.equal(cat.id, 'Food/Matcha');
+    assert.equal(cat.group, 'Food');
+    assert.equal(cat.leaf, 'Matcha');
+    assert.equal(cat.tier, 'want');
+    assert.equal(cat.sheet_column, 'E');
+    assert.equal(cat.user_created, true);
+
+    const dup = await call(origin, '/agent/v1/categories', {
+      method: 'POST',
+      token,
+      body: { group: 'Food', leaf: 'matcha' }
+    });
+    assert.equal(dup.status, 409);
+    assert.equal(envelopeOf(dup.json).code, 'conflict');
+
+    const empty = await call(origin, '/agent/v1/categories', {
+      method: 'POST',
+      token,
+      body: { group: 'Food', leaf: '  ' }
+    });
+    assert.equal(empty.status, 400);
+
+    await call(origin, '/agent/v1/decisions', {
+      method: 'POST',
+      token,
+      body: {
+        items: [
+          {
+            tx_id: 'tx-cafe',
+            expected_rev: 0,
+            verdict: { type: 'category', category: 'Food/Matcha' }
+          }
+        ]
+      }
+    });
+    await call(origin, '/agent/v1/months/2024-10/close', { method: 'POST', token, body: {} });
+    const mirror = await call(origin, '/agent/v1/months/2024-10/mirror', { token });
+    assert.equal(mirror.status, 200);
+    const row = (mirror.json as { expences_row: Record<string, number>; unmapped: unknown[] }).expences_row;
+    assert.equal(row.C, 0);
+    assert.equal(row.D, 0);
+    assert.equal(row.E, 1250);
+    assert.deepEqual(Object.keys(row).sort(), ['C', 'D', 'E']);
+    assert.deepEqual((mirror.json as { unmapped: unknown[] }).unmapped, []);
   });
 });

@@ -81,8 +81,12 @@ export {
   type AggregateMonthRow
 } from './repos/aggregate.js';
 export {
+  categoryIdFromGroupLeaf,
+  columnLetter,
+  createUserLeaf,
   getCategory,
   listCategories,
+  nextSheetColumn,
   sheetColumnMap,
   toDomainCategories,
   upsertCategory,

@@ -316,6 +316,15 @@ CREATE TABLE IF NOT EXISTS payback_link (
   UNIQUE (repayment_tx_id, outflow_tx_id, outflow_part)
 );
 `
+  },
+  {
+    id: 11,
+    name: '0011_user_leaves',
+    sql: `
+ALTER TABLE category ADD COLUMN user_created INTEGER NOT NULL DEFAULT 0 CHECK (user_created IN (0, 1));
+
+CREATE UNIQUE INDEX IF NOT EXISTS category_group_leaf_ci ON category ("group", lower(leaf));
+`
   }
 ];
 

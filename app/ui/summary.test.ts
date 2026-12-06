@@ -91,6 +91,37 @@ test('summariseMonth nets spend, splits parts, and skips excludes', () => {
   assert.equal(summary.rows.find((row) => row.id === 'uncategorised')?.cents, 2000);
 });
 
+test('summariseMonth puts a user-created leaf under its group', () => {
+  const matchaId = 'Food/Matcha';
+  const catsWithLeaf: Category[] = [
+    ...cats,
+    {
+      id: matchaId,
+      group: 'Food',
+      leaf: 'Matcha',
+      tier: 'want',
+      active: true,
+      sheet_column: 'E',
+      user_created: true
+    }
+  ];
+  const cafe = tx({ id: 'cafe', booked_on: '2024-10-12', merchant_raw: 'Cafe Example', amount: 1250 });
+  cafe.decision = {
+    tx_id: 'cafe',
+    verdict: { type: 'category', category: matchaId },
+    note: null,
+    remember_merchant: true,
+    decided_at: '2024-10-12T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 1
+  };
+  const summary = summariseMonth([cafe], catsWithLeaf);
+  const row = summary.rows.find((item) => item.id === matchaId);
+  assert.equal(row?.group, 'Food');
+  assert.equal(row?.leaf, 'Matcha');
+  assert.equal(row?.cents, 1250);
+});
+
 test('summariseMonth skips Paid for someone and nets a linked repayment', () => {
   const catsWithPaid: Category[] = [
     ...cats,

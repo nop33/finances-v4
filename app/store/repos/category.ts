@@ -1,5 +1,6 @@
 import { categoryId, type Category } from '../../domain/index.js';
 import type { Db } from '../connection.js';
+import { ConflictError } from '../types.js';
 import type { Tier } from '../types.js';
 
 export type StoredCategory = {
@@ -9,6 +10,7 @@ export type StoredCategory = {
   tier: Tier;
   active: boolean;
   sheetColumn: string | null;
+  userCreated?: boolean;
 };
 
 type Row = {
@@ -18,7 +20,52 @@ type Row = {
   tier: Tier;
   active: number;
   sheet_column: string | null;
+  user_created: number;
 };
+
+const CATEGORY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
+
+function slugPart(value: string): string {
+  const slug = value.replace(/[^A-Za-z0-9._/-]+/g, '-').replace(/^-+|-+$/g, '');
+  return slug || 'x';
+}
+
+export function categoryIdFromGroupLeaf(group: string, leaf: string): string {
+  const raw = `${group}/${leaf}`;
+  if (CATEGORY_ID_RE.test(raw)) return categoryId(raw);
+  return categoryId(`${slugPart(group)}/${slugPart(leaf)}`);
+}
+
+export function columnIndex(letter: string): number {
+  let n = 0;
+  for (const ch of letter.toUpperCase()) {
+    if (ch < 'A' || ch > 'Z') return Number.POSITIVE_INFINITY;
+    n = n * 26 + (ch.charCodeAt(0) - 64);
+  }
+  return n;
+}
+
+export function columnLetter(n: number): string {
+  let s = '';
+  let x = n;
+  while (x > 0) {
+    x -= 1;
+    s = String.fromCharCode(65 + (x % 26)) + s;
+    x = Math.floor(x / 26);
+  }
+  return s;
+}
+
+/** Next spreadsheet letter after the highest mapped leaf; never below C. */
+export function nextSheetColumn(rows: readonly StoredCategory[]): string {
+  let max = 2;
+  for (const row of rows) {
+    if (!row.sheetColumn) continue;
+    const index = columnIndex(row.sheetColumn);
+    if (Number.isFinite(index) && index > max) max = index;
+  }
+  return columnLetter(max + 1);
+}
 
 function mapRow(row: Row): StoredCategory {
   return {
@@ -27,21 +74,22 @@ function mapRow(row: Row): StoredCategory {
     leaf: row.leaf,
     tier: row.tier,
     active: row.active === 1,
-    sheetColumn: row.sheet_column
+    sheetColumn: row.sheet_column,
+    userCreated: row.user_created === 1
   };
 }
 
 export function listCategories(db: Db): StoredCategory[] {
   return (
     db.prepare(
-      `SELECT id, "group", leaf, tier, active, sheet_column FROM category ORDER BY id`
+      `SELECT id, "group", leaf, tier, active, sheet_column, user_created FROM category ORDER BY id`
     ).all() as Row[]
   ).map(mapRow);
 }
 
 export function getCategory(db: Db, id: string): StoredCategory | undefined {
   const row = db.prepare(
-    `SELECT id, "group", leaf, tier, active, sheet_column FROM category WHERE id = ?`
+    `SELECT id, "group", leaf, tier, active, sheet_column, user_created FROM category WHERE id = ?`
   ).get(id) as Row | undefined;
   return row ? mapRow(row) : undefined;
 }
@@ -50,18 +98,55 @@ export function upsertCategory(db: Db, input: StoredCategory): StoredCategory {
   categoryId(input.id);
   const existing = getCategory(db, input.id);
   if (existing) return existing;
+  const userCreated = input.userCreated ? 1 : 0;
   db.prepare(
-    `INSERT INTO category (id, "group", leaf, tier, active, sheet_column)
-     VALUES (?, ?, ?, ?, ?, ?)`
+    `INSERT INTO category (id, "group", leaf, tier, active, sheet_column, user_created)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
   ).run(
     input.id,
     input.group,
     input.leaf,
     input.tier,
     input.active ? 1 : 0,
-    input.sheetColumn
+    input.sheetColumn,
+    userCreated
   );
-  return input;
+  return { ...input, userCreated: userCreated === 1 };
+}
+
+export function createUserLeaf(db: Db, input: { group: string; leaf: string }): StoredCategory {
+  const group = input.group.trim();
+  const leaf = input.leaf.trim();
+  if (!group) throw new Error('invalid category group');
+  if (!leaf) throw new Error('invalid category name');
+
+  const rows = listCategories(db);
+  const siblings = rows.filter((row) => row.group === group);
+  if (siblings.length === 0) throw new Error('invalid category group');
+  if (siblings.some((row) => row.leaf.toLowerCase() === leaf.toLowerCase())) {
+    throw new ConflictError('duplicate category in group');
+  }
+
+  const created: StoredCategory = {
+    id: categoryIdFromGroupLeaf(group, leaf),
+    group,
+    leaf,
+    tier: siblings[0]!.tier,
+    active: true,
+    sheetColumn: nextSheetColumn(rows),
+    userCreated: true
+  };
+  if (getCategory(db, created.id)) throw new ConflictError('duplicate category in group');
+
+  try {
+    return upsertCategory(db, created);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    if (message.includes('UNIQUE constraint failed')) {
+      throw new ConflictError('duplicate category in group');
+    }
+    throw err;
+  }
 }
 
 export function toDomainCategories(rows: readonly StoredCategory[]): Category[] {
