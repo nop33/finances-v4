@@ -329,15 +329,15 @@ h1 {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--color-ink);
-  color: #fff;
-  border: 2px solid var(--color-surface);
+  background: #fff;
+  color: #f2662b;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(18, 21, 26, 0.08);
   pointer-events: none;
 }
 
 .avatar-split-badge svg {
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
 }
 
 .avatar-0 { background: var(--avatar-0); color: var(--avatar-0-ink); }
@@ -420,40 +420,51 @@ h1 {
   color: var(--color-warn);
 }
 
-.row-split-parts {
+.part-stack {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: 100%;
+  min-width: 0;
 }
 
-.chip-split-part {
+.part-chip {
   display: flex;
-  width: 100%;
-  max-width: none;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  justify-content: flex-start;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--cat-bg, var(--color-accent-soft));
+  color: var(--cat-ink, var(--color-accent));
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 750;
   overflow: hidden;
-  text-overflow: unset;
 }
 
-.chip-split-part svg {
+.part-chip svg {
   width: 14px;
   height: 14px;
   flex: none;
 }
 
-.chip-split-leaf {
+.part-leaf {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: left;
 }
 
-.chip-split-amt {
-  flex: none;
+.part-chip .part-amt {
   font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  flex: none;
 }
 
 .why {
@@ -678,8 +689,8 @@ h1 {
 }
 
 .row .avatar-split-badge svg {
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
 }
 
 .row-id {
@@ -730,7 +741,12 @@ h1 {
   margin-top: 0;
 }
 
+.part-stack ~ .flags {
+  flex-basis: 100%;
+}
+
 .row-check {
+  flex: none;
   margin-left: auto;
   width: var(--tap);
   height: var(--tap);
