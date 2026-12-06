@@ -294,6 +294,7 @@ h1 {
 }
 
 .avatar {
+  position: relative;
   width: 44px;
   height: 44px;
   border-radius: 50%;
@@ -317,6 +318,26 @@ h1 {
 .avatar-cat {
   background: var(--cat-bar);
   color: #fff;
+}
+
+.avatar-split-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--color-ink);
+  color: #fff;
+  border: 2px solid var(--color-surface);
+  pointer-events: none;
+}
+
+.avatar-split-badge svg {
+  width: 10px;
+  height: 10px;
 }
 
 .avatar-0 { background: var(--avatar-0); color: var(--avatar-0-ink); }
@@ -397,6 +418,42 @@ h1 {
 .chip-cat.exclude {
   background: var(--color-warn-soft);
   color: var(--color-warn);
+}
+
+.row-split-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.chip-split-part {
+  display: flex;
+  width: 100%;
+  max-width: none;
+  gap: 8px;
+  justify-content: flex-start;
+  overflow: hidden;
+  text-overflow: unset;
+}
+
+.chip-split-part svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.chip-split-leaf {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.chip-split-amt {
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .why {
@@ -618,6 +675,11 @@ h1 {
 .row .avatar svg {
   width: 20px;
   height: 20px;
+}
+
+.row .avatar-split-badge svg {
+  width: 10px;
+  height: 10px;
 }
 
 .row-id {

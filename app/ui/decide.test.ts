@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { CardJson, TxCardJson } from './api.js';
 import {
   changeCategoryBody,
+  changeSplitPartBody,
   confirmBody,
   confirmVerdict,
   markAllTxBodies,
@@ -47,6 +48,60 @@ test('changeCategoryBody posts the picked leaf, marks reviewed, and keeps rememb
   });
   const justOne = changeCategoryBody(card, 'snacks', false);
   assert.equal(justOne.remember, false);
+});
+
+test('changeSplitPartBody rewrites one part category and keeps amounts', () => {
+  const card = tx({ id: 'tx-split', merchant_raw: 'Cafe Example', amount: 5730 });
+  card.decision = {
+    tx_id: 'tx-split',
+    verdict: {
+      type: 'split',
+      parts: [
+        { category: 'Food/Restaurants', amount_cents: 2865, currency: 'CHF' },
+        { category: 'Recreation/Treats', amount_cents: 2865, currency: 'CHF' }
+      ]
+    },
+    note: null,
+    remember_merchant: true,
+    decided_at: '2024-10-14T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 2
+  };
+  const body = changeSplitPartBody(card, 1, 'Food/Groceries', false);
+  assert.deepEqual(body, {
+    tx_id: 'tx-split',
+    expected_rev: 2,
+    verdict: {
+      type: 'split',
+      parts: [
+        { category: 'Food/Restaurants', amount_cents: 2865 },
+        { category: 'Food/Groceries', amount_cents: 2865 }
+      ]
+    },
+    remember: false
+  });
+
+  const three = tx({ id: 'tx-market', merchant_raw: 'Market Example', amount: 6350 });
+  three.suggestion.verdict = {
+    type: 'split',
+    parts: [
+      { category: 'Food/Restaurants', amount_cents: 4000, currency: 'CHF' },
+      { category: 'Recreation/Treats', amount_cents: 1500, currency: 'CHF' },
+      { category: 'Transport/Parking', amount_cents: 850, currency: 'CHF' }
+    ]
+  };
+  const first = changeSplitPartBody(three, 0, 'Food/Groceries', true);
+  assert.deepEqual(first?.verdict, {
+    type: 'split',
+    parts: [
+      { category: 'Food/Groceries', amount_cents: 4000 },
+      { category: 'Recreation/Treats', amount_cents: 1500 },
+      { category: 'Transport/Parking', amount_cents: 850 }
+    ]
+  });
+  assert.equal(first?.expected_rev, 0);
+  assert.equal(changeSplitPartBody(card, 9, 'Food/Groceries', true), null);
+  assert.equal(changeSplitPartBody(tx({ id: 'tx-shop', merchant_raw: 'Shop Example', amount: 2000 }), 0, 'snacks', true), null);
 });
 
 test('confirmBody uses the suggestion until a decision exists', () => {
