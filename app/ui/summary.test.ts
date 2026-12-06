@@ -91,7 +91,7 @@ test('summariseMonth nets spend, splits parts, and skips excludes', () => {
   assert.equal(summary.rows.find((row) => row.id === 'uncategorised')?.cents, 2000);
 });
 
-test('filterCards matches merchant text and status chips', () => {
+test('filterCards keeps open and flags semantics; all is unfiltered', () => {
   const cafe = tx({ id: 'cafe', booked_on: '2024-10-12', merchant_raw: 'Cafe Example', amount: 1250 });
   cafe.decision = {
     tx_id: 'cafe',
@@ -103,11 +103,33 @@ test('filterCards matches merchant text and status chips', () => {
     rev: 1
   };
   const shop = tx({ id: 'shop', booked_on: '2024-10-13', merchant_raw: 'Shop Example', amount: 2000 });
-  const cards: CardJson[] = [cafe, shop];
-  assert.equal(filterCards(cards, 'cafe', 'all').length, 1);
-  assert.equal(filterCards(cards, '', 'open').length, 1);
-  assert.equal(filterCards(cards, '', 'reviewed').length, 1);
-  assert.equal(filterCards(cards, 'Food', 'all', { label: (id) => (id === 'coffee' ? 'Food / Coffee' : id) }).length, 1);
-  assert.equal(filterCards(cards, '', 'all', { category: 'coffee' }).length, 1);
-  assert.equal(filterCards(cards, '', 'all', { category: 'snacks' }).length, 0);
+  const flag: CardJson = {
+    kind: 'fixed_flag',
+    month: '2024-10',
+    bill_id: 'example-rent',
+    flag_kind: 'missing',
+    ack: null
+  };
+  const acked: CardJson = {
+    kind: 'fixed_flag',
+    month: '2024-10',
+    bill_id: 'example-power',
+    flag_kind: 'fixed_changed',
+    ack: {
+      month: '2024-10',
+      bill_id: 'example-power',
+      kind: 'fixed_changed',
+      decided_at: '2024-10-12T00:00:00.000Z'
+    }
+  };
+  const cards: CardJson[] = [cafe, shop, flag, acked];
+  assert.equal(filterCards(cards, 'all').length, 4);
+  assert.deepEqual(
+    filterCards(cards, 'open').map((card) => (card.kind === 'tx' ? card.tx.id : card.bill_id)),
+    ['shop']
+  );
+  assert.deepEqual(
+    filterCards(cards, 'flags').map((card) => (card.kind === 'tx' ? card.tx.id : card.bill_id)),
+    ['example-rent']
+  );
 });
