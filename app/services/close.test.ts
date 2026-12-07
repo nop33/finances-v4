@@ -409,6 +409,133 @@ test('preflight still flags a feed with month transactions whose latest import d
   }
 });
 
+test('preflight treats a blank multi-account batch as covering each account in its rows', () => {
+  const db = openStore();
+  try {
+    insertImportBatch(
+      db,
+      sampleBatch({
+        id: 'batch-card-a-old',
+        sha256: '7'.repeat(64),
+        source: 'swisscard',
+        account: 'card-a',
+        fileName: 'swisscard-card-a-synthetic.csv',
+        minDate: '2024-09-15',
+        maxDate: '2024-09-15'
+      })
+    );
+    insertImportBatchDates(db, 'batch-card-a-old', ['2024-09-15']);
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-card-a-old',
+        source: 'swisscard',
+        account: 'card-a',
+        bookedOn: '2024-09-15',
+        batchId: 'batch-card-a-old'
+      })
+    );
+
+    insertImportBatch(
+      db,
+      sampleBatch({
+        id: 'batch-multi',
+        sha256: '8'.repeat(64),
+        source: 'swisscard',
+        account: '',
+        fileName: 'swisscard-multi-synthetic.csv',
+        minDate: '2024-10-12',
+        maxDate: '2024-10-13'
+      })
+    );
+    insertImportBatchDates(db, 'batch-multi', ['2024-10-12', '2024-10-13']);
+    seedCategories(db);
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-card-a-oct',
+        source: 'swisscard',
+        account: 'card-a',
+        bookedOn: '2024-10-12',
+        batchId: 'batch-multi'
+      })
+    );
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-card-b-oct',
+        source: 'swisscard',
+        account: 'card-b',
+        bookedOn: '2024-10-13',
+        merchantRaw: 'Shop Example',
+        merchantKey: 'shop example',
+        original: { amount: 840, currency: 'CHF' },
+        chf: { amount: 840, fx: null, status: 'ok' },
+        batchId: 'batch-multi'
+      })
+    );
+    decide(db, 'tx-card-a-oct', { type: 'category', category: categoryId('coffee') }, { by: 'ui' });
+    decide(db, 'tx-card-b-oct', { type: 'category', category: categoryId('snacks') }, { by: 'ui' });
+
+    const pf = preflight(db, '2024-10');
+    assert.deepEqual(
+      pf.blockers.filter((row) => row.kind === 'no_coverage'),
+      []
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('preflight still flags month transactions from a blank batch that does not cover the month', () => {
+  const db = openStore();
+  try {
+    insertImportBatch(
+      db,
+      sampleBatch({
+        id: 'batch-card-a-old',
+        sha256: '9'.repeat(64),
+        source: 'swisscard',
+        account: 'card-a',
+        fileName: 'swisscard-card-a-synthetic.csv',
+        minDate: '2024-09-15',
+        maxDate: '2024-09-15'
+      })
+    );
+    insertImportBatchDates(db, 'batch-card-a-old', ['2024-09-15']);
+    insertImportBatch(
+      db,
+      sampleBatch({
+        id: 'batch-multi-sept',
+        sha256: 'a'.repeat(64),
+        source: 'swisscard',
+        account: '',
+        fileName: 'swisscard-multi-synthetic.csv',
+        minDate: '2024-09-20',
+        maxDate: '2024-09-20'
+      })
+    );
+    insertImportBatchDates(db, 'batch-multi-sept', ['2024-09-20']);
+    seedCategories(db);
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-card-a-oct',
+        source: 'swisscard',
+        account: 'card-a',
+        bookedOn: '2024-10-12',
+        batchId: 'batch-multi-sept'
+      })
+    );
+    decide(db, 'tx-card-a-oct', { type: 'category', category: categoryId('coffee') }, { by: 'ui' });
+
+    const pf = preflight(db, '2024-10');
+    assert.deepEqual(pf.blockers, [{ kind: 'no_coverage', source: 'swisscard', account: 'card-a' }]);
+  } finally {
+    db.close();
+  }
+});
+
 test('decide and ingest into a closed month are month_closed; after reopen the same writes succeed', async () => {
   const db = openStore();
   try {
