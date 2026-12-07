@@ -1,4 +1,4 @@
-import type { CardJson, Category, TxCardJson, VerdictJson } from './api.js';
+import type { CardJson, Category, LedgerLineJson, TxCardJson, VerdictJson } from './api.js';
 import { isIgnore, isNonSpending, PAID_FOR_SOMEONE_ID } from './buckets.js';
 
 export { PAID_FOR_SOMEONE_ID };
@@ -32,6 +32,25 @@ export type MonthSummary = {
   spendCents: number;
   excludedCents: number;
   rows: SummaryRow[];
+};
+
+export type LeafBreakdown = {
+  id: string;
+  group: string;
+  leaf: string;
+  cents: number;
+  lines: LedgerLineJson[];
+};
+
+export type GroupBreakdown = {
+  group: string;
+  cents: number;
+  leaves: LeafBreakdown[];
+};
+
+export type LedgerSummary = {
+  spendCents: number;
+  groups: GroupBreakdown[];
 };
 
 export function activeVerdict(card: TxCardJson): VerdictJson {
@@ -135,4 +154,70 @@ export function summariseMonth(cards: readonly CardJson[], categories: readonly 
 
   const rows = [...buckets.values()].sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents));
   return { spendCents, excludedCents, rows };
+}
+
+function newestFirst(a: LedgerLineJson, b: LedgerLineJson): number {
+  return b.date.localeCompare(a.date) || b.line_id.localeCompare(a.line_id);
+}
+
+function byAbsAmount<T extends { cents: number }>(a: T, b: T): number {
+  return Math.abs(b.cents) - Math.abs(a.cents);
+}
+
+/** Group ledger lines the same way the month page totals them. */
+export function summariseLedger(
+  lines: readonly LedgerLineJson[],
+  categories: readonly Category[]
+): LedgerSummary {
+  const labels = new Map(categories.map((row) => [row.id, row]));
+  const byLeaf = new Map<string, LeafBreakdown>();
+
+  for (const line of lines) {
+    const cat = labels.get(line.category);
+    const id = line.category;
+    const group = cat?.group ?? 'Other';
+    const leaf = cat?.leaf ?? line.category;
+    const current = byLeaf.get(id);
+    if (current) {
+      current.cents += line.amount_cents;
+      current.lines.push(line);
+      continue;
+    }
+    byLeaf.set(id, { id, group, leaf, cents: line.amount_cents, lines: [line] });
+  }
+
+  for (const leaf of byLeaf.values()) leaf.lines.sort(newestFirst);
+
+  const byGroup = new Map<string, GroupBreakdown>();
+  for (const leaf of byLeaf.values()) {
+    const current = byGroup.get(leaf.group);
+    if (current) {
+      current.cents += leaf.cents;
+      current.leaves.push(leaf);
+      continue;
+    }
+    byGroup.set(leaf.group, { group: leaf.group, cents: leaf.cents, leaves: [leaf] });
+  }
+
+  for (const group of byGroup.values()) group.leaves.sort(byAbsAmount);
+
+  const groups = [...byGroup.values()].sort(byAbsAmount);
+  const spendCents = groups.reduce((sum, row) => sum + row.cents, 0);
+  return { spendCents, groups };
+}
+
+export function groupBreakdown(summary: LedgerSummary, group: string): GroupBreakdown | undefined {
+  return summary.groups.find((row) => row.group === group);
+}
+
+export function leafBreakdown(summary: LedgerSummary, leafId: string): LeafBreakdown | undefined {
+  for (const group of summary.groups) {
+    const leaf = group.leaves.find((row) => row.id === leafId);
+    if (leaf) return leaf;
+  }
+  return undefined;
+}
+
+export function lineCentsSum(lines: readonly LedgerLineJson[]): number {
+  return lines.reduce((sum, line) => sum + line.amount_cents, 0);
 }

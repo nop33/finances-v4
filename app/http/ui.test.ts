@@ -12,6 +12,7 @@ import {
   insertMonth,
   insertRawTransaction,
   saveCategorisationRule,
+  saveDecision,
   upsertBill,
   type ImportBatch,
   type RawTransaction
@@ -107,6 +108,53 @@ function seedUiFixture(db: Db): void {
   });
 }
 
+function decideCategory(db: Db, txId: string, category: string): void {
+  saveDecision(db, {
+    txId,
+    verdict: { type: 'category', category },
+    rememberMerchant: true,
+    decidedAt: '2024-10-20T08:00:00.000Z',
+    decidedBy: 'ui'
+  });
+}
+
+function seedBreakdownFixture(db: Db): void {
+  insertImportBatch(db, sampleBatch());
+  seedCategory(db, 'Home/Rent', 'Rent', 'Home');
+  seedCategory(db, 'Food/Groceries', 'Groceries', 'Food');
+  const rows: Array<[string, string, string, string, number]> = [
+    ['tx-rent', 'neon', '2024-10-03', 'Example Landlord Inc', 80000],
+    ['tx-sw-rent', 'splitwise', '2024-10-18', 'Example Flatmate', -20000],
+    ['tx-grocer', 'neon', '2024-10-05', 'Example Grocer', 4000],
+    ['tx-sw-groc', 'splitwise', '2024-10-06', 'Example Grocer lunch', -1000]
+  ];
+  for (const [id, source, bookedOn, merchantRaw, amount] of rows) {
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id,
+        source,
+        bookedOn,
+        merchantRaw,
+        merchantKey: merchantRaw.toLowerCase(),
+        original: { amount, currency: 'CHF' },
+        chf: { amount, fx: null, status: 'ok' }
+      })
+    );
+  }
+  upsertBill(db, {
+    billId: 'example-rent',
+    effectiveFrom: '2024-01',
+    amount: 80000,
+    category: 'Home/Rent',
+    label: 'Example Rent',
+    merchantPatterns: ['example landlord']
+  });
+  decideCategory(db, 'tx-sw-rent', 'Home/Rent');
+  decideCategory(db, 'tx-grocer', 'Food/Groceries');
+  decideCategory(db, 'tx-sw-groc', 'Food/Groceries');
+}
+
 function closeHttp(server: Server): Promise<void> {
   return new Promise((resolve, reject) => {
     server.close((err) => (err ? reject(err) : resolve()));
@@ -188,6 +236,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(apiJs.text, /\/ui\/v1\/manual-entries/);
     assert.match(apiJs.text, /\/ui\/v1\/categories/);
     assert.match(apiJs.text, /\/ui\/v1\/bills/);
+    assert.match(apiJs.text, /\/ui\/v1\/months\/\$\{encodeURIComponent\(ym\)\}\/ledger/);
     assert.match(apiJs.text, /mode=/);
 
     const css = await call(origin, '/ui/styles.css');
@@ -228,6 +277,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.row-end\s*\{/);
     assert.match(css.text, /\.row-parts\s*\{/);
     assert.match(css.text, /\.bills-hero/);
+    assert.match(css.text, /dialog\.dialog-sheet\.cat-tint/);
     assert.match(css.text, /grid-template-columns:\s*repeat\(4, 1fr\)/);
     assert.doesNotMatch(css.text, /\.row-tools\s*\{/);
     assert.doesNotMatch(css.text, /need attention|all good/);
@@ -239,8 +289,9 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(page.text, /id="add-bill"/);
     assert.match(page.text, /id="bills-view"/);
     assert.match(page.text, /<dialog id="detail" class="dialog-sheet"/);
+    assert.match(page.text, /<dialog id="breakdown" class="dialog-sheet"/);
     assert.match(page.text, /sheet-grabber/);
-    assert.doesNotMatch(page.text, /modal-close|detail-close|picker-close|split-close|note-close|confirm-all-close|&times;/);
+    assert.doesNotMatch(page.text, /modal-close|detail-close|picker-close|split-close|note-close|breakdown-close|confirm-all-close|&times;/);
     assert.doesNotMatch(page.text, /id="mark-all"|id="confirm-all"|id="progress"/);
     assert.doesNotMatch(page.text, /need attention|all good|Mark all shown as reviewed/);
     assert.match(page.text, /id="refresh"/);
@@ -904,6 +955,36 @@ test('POST /ui/v1/categories creates a leaf and rejects a duplicate in the same 
       body: { group: 'Food', leaf: 'MATCHA' }
     });
     assert.equal(dup.status, 409);
+  });
+});
+
+test('GET /ui/v1/months/:ym/ledger breakdown totals match the month summary', async () => {
+  await withServer(async ({ origin, db }) => {
+    seedBreakdownFixture(db);
+    const res = await call(origin, '/ui/v1/months/2024-10/ledger');
+    assert.equal(res.status, 200);
+    const body = res.json as {
+      lines: Array<{
+        line_id: string;
+        source: string;
+        category: string;
+        amount_cents: number;
+        splitwise_adjustment: number | null;
+      }>;
+    };
+    assert.ok(body.lines.some((line) => line.source === 'fixed' && line.amount_cents === 80000));
+    assert.ok(body.lines.some((line) => line.source === 'splitwise' && line.amount_cents < 0));
+    assert.ok(body.lines.some((line) => line.splitwise_adjustment === -1000));
+    assert.equal(
+      body.lines.some((line) => line.line_id.startsWith('tx-rent:')),
+      false
+    );
+
+    const rentLines = body.lines.filter((line) => line.category === 'Home/Rent');
+    const rentTotal = rentLines.reduce((sum, line) => sum + line.amount_cents, 0);
+    const allTotal = body.lines.reduce((sum, line) => sum + line.amount_cents, 0);
+    assert.equal(rentTotal, 60000);
+    assert.equal(allTotal, 63000);
   });
 });
 

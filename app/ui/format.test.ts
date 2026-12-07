@@ -32,6 +32,8 @@ test('formatConfidence and rate stay compact', () => {
   assert.equal(formatConfidence(0), 'No guess');
   assert.equal(formatRate(1.1164), '1.116');
   assert.equal(sourceLabel('neon'), 'Neon');
+  assert.equal(sourceLabel('splitwise'), 'Splitwise');
+  assert.equal(sourceLabel('fixed'), 'Bill');
   assert.equal(avatarTone('cafe example'), avatarTone('cafe example'));
   assert.notEqual(avatarTone('cafe example'), avatarTone('shop example'));
 });
@@ -46,6 +48,7 @@ test('flag labels are sentence case; warn flags include near_duplicate and unusu
   assert.equal(flagLabel('payback_overdue'), 'Payback overdue');
   assert.equal(flagLabel('paid_back'), 'Paid back');
   assert.equal(flagLabel('waiting_for_payback'), 'Waiting for payback');
+  assert.equal(flagLabel('splitwise'), 'Splitwise');
   assert.equal(flagLabel('custom_note'), 'Custom note');
   assert.equal(isWarnFlag('fx_missing'), true);
   assert.equal(isWarnFlag('fixed_changed'), true);

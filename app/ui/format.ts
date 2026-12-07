@@ -58,6 +58,7 @@ export function formatRate(rate: number): string {
 
 export function sourceLabel(source: string): string {
   if (!source) return source;
+  if (source === 'fixed') return 'Bill';
   return source.charAt(0).toUpperCase() + source.slice(1);
 }
 
@@ -82,7 +83,8 @@ const FLAG_LABELS: Record<string, string> = {
   fixed_changed: 'Fixed changed',
   payback_overdue: 'Payback overdue',
   paid_back: 'Paid back',
-  waiting_for_payback: 'Waiting for payback'
+  waiting_for_payback: 'Waiting for payback',
+  splitwise: 'Splitwise'
 };
 
 export function flagLabel(flag: string): string {
