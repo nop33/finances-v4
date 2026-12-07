@@ -284,6 +284,7 @@ test('queue full includes decided rows and covered charges; open is needs-attent
     assert.ok(ids(full).includes('tx-rent'));
     const rentCard = txCards(full).find((card) => card.tx.id === 'tx-rent');
     assert.equal(rentCard?.decision, null);
+    assert.equal(rentCard?.billShare, null);
     assert.ok(rentCard?.suggestion.reasons.some((reason) => reason.t === 'fixed_bill'));
 
     assert.deepEqual(ids(open), ['tx-rent', 'tx-open']);
@@ -303,6 +304,69 @@ test('queue full includes decided rows and covered charges; open is needs-attent
     const cafe = txCards(full).find((card) => card.tx.id === 'tx-open');
     assert.equal(cafe?.explanation, explain(cafe!.suggestion.reasons));
     assert.equal(typeof cafe?.explanation, 'string');
+  } finally {
+    db.close();
+  }
+});
+
+test('queue billShare is the owner share of a covered shared bill and omitted for unshared', () => {
+  const db = openStore();
+  try {
+    seedBase(db);
+    db.prepare(
+      `INSERT INTO category (id, "group", leaf, tier, active, sheet_column)
+       VALUES ('tech-phone', 'Tech', 'Phone', 'want', 1, NULL)`
+    ).run();
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-stream',
+        bookedOn: '2024-10-04',
+        merchantRaw: 'Example Stream Family Plan',
+        merchantKey: 'example stream family plan',
+        original: { amount: 2695, currency: 'CHF' },
+        chf: { amount: 2695, fx: null, status: 'ok' }
+      })
+    );
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-rent',
+        bookedOn: '2024-10-03',
+        merchantRaw: 'Example Landlord Inc',
+        merchantKey: 'example landlord inc',
+        original: { amount: 80000, currency: 'CHF' },
+        chf: { amount: 80000, fx: null, status: 'ok' }
+      })
+    );
+    upsertBill(db, {
+      billId: 'example-family-stream',
+      effectiveFrom: '2024-01',
+      amount: 449,
+      category: 'tech-phone',
+      label: 'Example Family Stream',
+      merchantPatterns: ['example stream family'],
+      shareOf: { numerator: 1, denominator: 6 },
+      group: 'apps'
+    });
+    upsertBill(db, {
+      billId: 'example-rent',
+      effectiveFrom: '2024-01',
+      amount: 80000,
+      category: 'living-rent',
+      label: 'Example Rent',
+      merchantPatterns: ['example landlord']
+    });
+
+    const cards = txCards(queue(db, '2024-10'));
+    const stream = cards.find((card) => card.tx.id === 'tx-stream');
+    const rent = cards.find((card) => card.tx.id === 'tx-rent');
+    assert.deepEqual(stream?.billShare, {
+      shareCents: 449,
+      chargeCents: 2695,
+      billLabel: 'Example Family Stream'
+    });
+    assert.equal(rent?.billShare, null);
   } finally {
     db.close();
   }

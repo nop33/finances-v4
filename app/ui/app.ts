@@ -41,6 +41,8 @@ import {
   BILL_GROUP_LABEL,
   BILL_GROUP_ORDER,
   billNetCents,
+  billShareRowText,
+  billShareSheetText,
   frequencyLabel,
   groupMonthlyTotal,
   monthlyFromCharge,
@@ -551,6 +553,15 @@ function appendDetailTags(parent: HTMLElement, flags: string[]): void {
   parent.appendChild(line);
 }
 
+function appendTxShare(parent: HTMLElement, card: TxCardJson, variant: 'row' | 'sheet'): void {
+  if (!card.bill_share) return;
+  const line = document.createElement('div');
+  line.className = variant === 'row' ? 'row-share' : 'card-share';
+  line.textContent =
+    variant === 'row' ? billShareRowText(card.bill_share) : billShareSheetText(card.bill_share);
+  parent.appendChild(line);
+}
+
 function fxLine(card: TxCardJson): string {
   const original = card.tx.original;
   if (original.currency === 'CHF') return '';
@@ -704,6 +715,7 @@ function renderListTx(card: TxCardJson): HTMLElement {
   amt.className = `row-amt${isReceived(cents) ? ' accept' : ''}`;
   amt.textContent = formatSignedChf(cents);
   end.appendChild(amt);
+  appendTxShare(end, card, 'row');
   if (avatar instanceof HTMLButtonElement) avatar.disabled = monthClosed() || busy;
   main.append(avatar, ident, end);
   node.appendChild(main);
@@ -1036,6 +1048,7 @@ function renderDetail(): void {
   amount.append(ccy, num);
 
   detailBody.append(head, amount);
+  appendTxShare(detailBody, card, 'sheet');
   const fx = fxLine(card);
   if (fx) {
     const line = document.createElement('div');

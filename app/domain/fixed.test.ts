@@ -7,6 +7,7 @@ import {
   assertFixedBill,
   billPeriodMonths,
   billStatus,
+  coveredBillShare,
   countedFromCharge,
   expectedChargeCents,
   fixedLineId,
@@ -630,6 +631,46 @@ test('shareOf fraction matches the full charge and counts the owner share', () =
   assert.deepEqual(got.coverage, [{ txId: txId('bank1'), billId: 'example-family-music' }]);
   assert.deepEqual(got.flags, []);
   assert.equal(got.lines[0]?.amount, 400);
+});
+
+test('coveredBillShare is the ledger owner share when it is less than the charge', () => {
+  const stream = bill({
+    billId: 'example-family-stream',
+    label: 'Example Family Stream',
+    category: PHONE,
+    amount: cents(449),
+    merchantPatterns: ['example stream family'],
+    shareOf: { numerator: 1, denominator: 6 }
+  });
+  assert.deepEqual(coveredBillShare(stream, cents(2695)), {
+    shareCents: 449,
+    chargeCents: 2695,
+    billLabel: 'Example Family Stream'
+  });
+  assert.equal(coveredBillShare(EXAMPLE_RENT, cents(80000)), null);
+
+  const booleanShare = bill({
+    billId: 'example-phone',
+    label: 'Example Phone Share',
+    category: PHONE,
+    amount: cents(4000),
+    shareOf: true
+  });
+  assert.deepEqual(coveredBillShare(booleanShare, cents(24000)), {
+    shareCents: 4000,
+    chargeCents: 24000,
+    billLabel: 'Example Phone Share'
+  });
+  assert.equal(coveredBillShare(booleanShare, cents(4000)), null);
+
+  const equalShare = bill({
+    billId: 'example-equal-share',
+    label: 'Example Equal Share',
+    category: PHONE,
+    amount: cents(1500),
+    shareOf: { numerator: 1, denominator: 1 }
+  });
+  assert.equal(coveredBillShare(equalShare, cents(1500)), null);
 });
 
 test('upcomingRenewals lists nextRenewal dates in the next 30 days', () => {

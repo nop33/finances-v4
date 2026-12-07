@@ -3,6 +3,7 @@ import {
   applySelfTransferMatch,
   categoryId,
   cents,
+  coveredBillShare,
   explain,
   expectedChargeCents,
   giftCategoryId,
@@ -23,6 +24,7 @@ import {
   suggest,
   txId,
   yearMonth,
+  type CoveredBillShare,
   type Decision,
   type FixedAck,
   type FixedFlagKind,
@@ -108,6 +110,7 @@ export type TxCard = {
   explanation: string;
   payback: PaybackView | null;
   selfTransfer: { linked: boolean; counterpart: SelfTransferCounterpart } | null;
+  billShare: CoveredBillShare | null;
 };
 
 export type FlagCard = {
@@ -204,7 +207,8 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDat
       decision,
       explanation: explain(suggestion.reasons),
       payback,
-      selfTransfer: counterpartFor(db, tx.id, allTxs, matches.get(tx.id))
+      selfTransfer: counterpartFor(db, tx.id, allTxs, matches.get(tx.id)),
+      billShare: bill && cover ? coveredBillShare(bill, cents(tx.chf.amount)) : null
     });
   }
 

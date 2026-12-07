@@ -351,6 +351,13 @@ function cardJson(card: Card): unknown {
             amount_cents: card.selfTransfer.counterpart.amount
           }
         }
+      : null,
+    bill_share: card.billShare
+      ? {
+          share_cents: card.billShare.shareCents,
+          charge_cents: card.billShare.chargeCents,
+          bill_label: card.billShare.billLabel
+        }
       : null
   };
 }
