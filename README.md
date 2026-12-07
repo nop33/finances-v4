@@ -56,7 +56,7 @@ AGENT_TOKEN=replace-with-a-long-random-token-32ch npm start
 Default bind is `127.0.0.1:4321`. Open `http://127.0.0.1:4321`.
 
 - `AGENT_TOKEN` (at least 32 characters) is required only on `/agent/v1/*` (`Authorization: Bearer …`).
-- `/healthz`, `/`, `/ui/*`, and `/ui/v1/*` have no login.
+- `/healthz`, `/version`, `/`, `/ui/*`, and `/ui/v1/*` have no login.
 
 ## Install on a phone (PWA)
 

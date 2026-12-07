@@ -1186,6 +1186,24 @@ div.sheet-line {
   cursor: default;
 }
 
+.settings {
+  min-height: calc(100dvh - var(--tab-h) - 88px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 8px 8px 4px;
+}
+
+.build-stamp {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-align: center;
+}
+
 .form {
   display: flex;
   flex-direction: column;
@@ -1207,7 +1225,7 @@ div.sheet-line {
   bottom: 0;
   z-index: 50;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 4px;
   width: min(100%, 430px);
   margin: 0 auto;
