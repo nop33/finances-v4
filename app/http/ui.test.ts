@@ -286,6 +286,13 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.breakdown-children/);
     assert.match(css.text, /\.breakdown-tx/);
     assert.doesNotMatch(css.text, /dialog\.dialog-sheet\.cat-tint/);
+    assert.match(css.text, /--sheet-duration-open:\s*200ms/);
+    assert.match(css.text, /--sheet-duration-close:\s*150ms/);
+    assert.match(css.text, /--sheet-ease:\s*cubic-bezier\(0\.2,\s*0\.8,\s*0\.2,\s*1\)/);
+    assert.match(css.text, /translate var\(--sheet-duration-open\) var\(--sheet-ease\)/);
+    assert.match(css.text, /dialog\.dialog-sheet::backdrop[\s\S]{0,200}opacity var\(--sheet-duration-open\) var\(--sheet-ease\)/);
+    assert.match(css.text, /dialog\.sheet-closing::backdrop[\s\S]{0,120}--sheet-duration-close/);
+    assert.doesNotMatch(css.text, /translate 480ms/);
     assert.match(css.text, /\.summary-metrics/);
     assert.match(css.text, /\.summary-heading/);
     assert.match(css.text, /grid-template-columns:\s*repeat\(5, 1fr\)/);
@@ -375,6 +382,9 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.equal(sheetJs.status, 200);
     assert.match(sheetJs.text, /pullDownToClose/);
     assert.match(sheetJs.text, /showModal/);
+    assert.match(sheetJs.text, /getPropertyValue\(['"]--sheet-duration-close['"]\)/);
+    assert.match(sheetJs.text, /getPropertyValue\(['"]--sheet-ease['"]\)/);
+    assert.match(sheetJs.text, /prefers-reduced-motion/);
 
     const swipeJs = await call(origin, '/ui/swipe.js');
     assert.equal(swipeJs.status, 200);

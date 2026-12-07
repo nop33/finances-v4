@@ -62,6 +62,9 @@
   --tap: 44px;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --sheet-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --sheet-duration-open: 200ms;
+  --sheet-duration-close: 150ms;
   --tab-h: calc(64px + env(safe-area-inset-bottom, 0px));
   --row-action-w: 88px;
   color-scheme: light;
@@ -1314,14 +1317,14 @@ dialog.dialog-sheet[open] {
   display: flex;
   flex-direction: column;
   transition:
-    translate 480ms var(--ease-spring),
-    opacity 250ms var(--ease-out);
+    translate var(--sheet-duration-open) var(--sheet-ease),
+    opacity var(--sheet-duration-open) var(--sheet-ease);
 }
 
 dialog.dialog-sheet::backdrop {
   background: color-mix(in srgb, var(--color-ink) 32%, transparent);
   backdrop-filter: none;
-  transition: opacity 250ms var(--ease-out);
+  transition: opacity var(--sheet-duration-open) var(--sheet-ease);
 }
 
 @starting-style {
@@ -1341,7 +1344,7 @@ dialog.sheet-closing {
 
 dialog.sheet-closing::backdrop {
   opacity: 0;
-  transition-duration: 200ms;
+  transition-duration: var(--sheet-duration-close);
 }
 
 .sheet-grabber {
@@ -1721,6 +1724,8 @@ dialog.sheet-closing::backdrop {
   .view,
   dialog.dialog-sheet[open],
   dialog.dialog-sheet[open]::backdrop,
+  dialog.sheet-closing,
+  dialog.sheet-closing::backdrop,
   .icon-btn.is-spinning svg {
     transition: none;
     animation: none;

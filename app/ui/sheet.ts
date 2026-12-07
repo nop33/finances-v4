@@ -25,10 +25,13 @@ export function dismissSheet(dialog: HTMLDialogElement, from = 0): void {
     return;
   }
   dialog.classList.add('sheet-closing');
+  const styles = getComputedStyle(dialog);
+  const duration = Number.parseFloat(styles.getPropertyValue('--sheet-duration-close')) || 150;
+  const easing = styles.getPropertyValue('--sheet-ease').trim() || 'cubic-bezier(0.2, 0.8, 0.2, 1)';
   const slide = dialog.animate([{ translate: `0 ${from}px` }, { translate: '0 100%' }], {
     id: DISMISSAL,
-    duration: 200,
-    easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
+    duration,
+    easing,
     fill: 'forwards'
   });
   slide.finished.then(
