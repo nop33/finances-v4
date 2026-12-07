@@ -104,20 +104,93 @@ export function defaultSplitExtraCategory(
   return categoryIdByLeaf(TREATS_LEAF, map, live) ?? '';
 }
 
+export const EVEN_PEOPLE_MIN = 2;
+export const EVEN_PEOPLE_MAX = 20;
+export const EVEN_PEOPLE_PRESETS = [2, 3, 4, 5, 6] as const;
+
+export type SplitPartDraft = { category: string; amount_cents: number };
+export type SplitRemainder = {
+  remainingCents: number;
+  kind: 'remaining' | 'balanced' | 'over';
+};
+
+/** Equal shares in cents; leftover cents all go to my share (first part). */
+export function evenShareCents(totalCents: number, people: number): number[] {
+  if (!Number.isSafeInteger(people) || people < EVEN_PEOPLE_MIN || people > EVEN_PEOPLE_MAX) {
+    throw new Error(`invalid people: ${people}`);
+  }
+  if (!Number.isSafeInteger(totalCents)) throw new Error(`invalid cents: ${totalCents}`);
+  const share = Math.trunc(totalCents / people);
+  const leftover = totalCents - share * people;
+  return Array.from({ length: people }, (_, i) => share + (i === 0 ? leftover : 0));
+}
+
+export function clampEvenPeople(people: number): number {
+  if (!Number.isSafeInteger(people)) return EVEN_PEOPLE_MIN;
+  return Math.min(EVEN_PEOPLE_MAX, Math.max(EVEN_PEOPLE_MIN, people));
+}
+
+export function evenSplitParts(
+  currentCategory: string,
+  extraCategory: string,
+  totalCents: number,
+  people: number
+): SplitPartDraft[] {
+  return evenShareCents(totalCents, people).map((amount_cents, i) => ({
+    category: i === 0 ? currentCategory : extraCategory,
+    amount_cents
+  }));
+}
+
+/** Map a stored split back to even-N when amounts match leftover-to-mine shares. */
+export function evenPeopleFromParts(
+  parts: readonly SplitPartDraft[],
+  totalCents: number
+): number | null {
+  const n = parts.length;
+  if (n < EVEN_PEOPLE_MIN || n > EVEN_PEOPLE_MAX) return null;
+  const expected = evenShareCents(totalCents, n);
+  if (parts.some((part, i) => part.amount_cents !== expected[i])) return null;
+  const other = parts[1]?.category;
+  if (other === undefined) return null;
+  if (parts.slice(1).some((part) => part.category !== other)) return null;
+  return n;
+}
+
+export function splitRemainder(totalCents: number, allocatedCents: number): SplitRemainder {
+  const remainingCents = totalCents - allocatedCents;
+  const kind = remainingCents > 0 ? 'remaining' : remainingCents < 0 ? 'over' : 'balanced';
+  return { remainingCents, kind };
+}
+
+export function canSaveCustomSplit(totalCents: number, allocatedCents: number): boolean {
+  return allocatedCents === totalCents;
+}
+
+export function fillRemainingPart(
+  parts: readonly SplitPartDraft[],
+  index: number,
+  totalCents: number
+): SplitPartDraft[] {
+  if (index < 0 || index >= parts.length) return [...parts];
+  const others = parts.reduce((sum, part, i) => sum + (i === index ? 0 : part.amount_cents), 0);
+  return parts.map((part, i) => (i === index ? { ...part, amount_cents: totalCents - others } : part));
+}
+
 export function initialSplitDraft(
   currentCategory: string,
   extraCategory: string,
-  totalCents: number
+  totalCents: number,
+  people = EVEN_PEOPLE_MIN
 ): {
   even: { a: string; b: string };
-  parts: Array<{ category: string; amount_cents: number }>;
+  people: number;
+  parts: SplitPartDraft[];
 } {
-  const first = Math.trunc(totalCents / 2);
+  const n = clampEvenPeople(people);
   return {
     even: { a: currentCategory, b: extraCategory },
-    parts: [
-      { category: currentCategory, amount_cents: first },
-      { category: extraCategory, amount_cents: totalCents - first }
-    ]
+    people: n,
+    parts: evenSplitParts(currentCategory, extraCategory, totalCents, n)
   };
 }

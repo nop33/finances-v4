@@ -19,7 +19,7 @@ import {
   replacePaidPartWithGift,
   repaymentCandidates,
   selfTransferVerdict,
-  splitCents,
+  evenShareCents,
   suggest,
   txId,
   yearMonth,
@@ -125,14 +125,19 @@ export type Card = TxCard | FlagCard;
 
 export type Progress = { decided: number; total: number; needs_attention: number };
 
-export function evenSplit(amount: number, a: string, b: string): Extract<Verdict, { type: 'split' }> {
-  const [left, right] = splitCents(cents(amount), [1, 1]);
+export function evenSplit(
+  amount: number,
+  a: string,
+  b: string,
+  people = 2
+): Extract<Verdict, { type: 'split' }> {
+  const shares = evenShareCents(cents(amount), people);
   return {
     type: 'split',
-    parts: [
-      { category: categoryId(a), amount: left },
-      { category: categoryId(b), amount: right }
-    ]
+    parts: shares.map((share, i) => ({
+      category: categoryId(i === 0 ? a : b),
+      amount: share
+    }))
   };
 }
 

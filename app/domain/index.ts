@@ -1,6 +1,17 @@
 export type { Brand } from './brand.js';
 export type { Cents } from './money.js';
-export { add, cents, compare, fromMajor, negate, splitCents, subtract } from './money.js';
+export {
+  EVEN_SHARE_MAX,
+  EVEN_SHARE_MIN,
+  add,
+  cents,
+  compare,
+  evenShareCents,
+  fromMajor,
+  negate,
+  splitCents,
+  subtract
+} from './money.js';
 export type { IsoDate, YearMonth } from './dates.js';
 export {
   addDays,

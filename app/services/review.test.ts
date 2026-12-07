@@ -214,6 +214,17 @@ test('a split whose parts do not sum is rejected; a valid split including 50/50 
     const stored = decide(db, 'tx-odd', halves, { by: 'ui' });
     assert.deepEqual(stored.verdict, halves);
     assert.equal(getRawTransaction(db, 'tx-odd')?.chf.amount, 1001);
+
+    const thirds = evenSplit(10000, 'coffee', 'snacks', 3);
+    assert.deepEqual(
+      thirds.parts.map((part) => ({ category: part.category, amount: part.amount })),
+      [
+        { category: 'coffee', amount: 3334 },
+        { category: 'snacks', amount: 3333 },
+        { category: 'snacks', amount: 3333 }
+      ]
+    );
+    assert.deepEqual(evenSplit(1001, 'coffee', 'snacks', 2), halves);
   } finally {
     db.close();
   }
