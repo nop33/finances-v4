@@ -215,6 +215,11 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.chip-count[\s\S]{0,220}color:\s*var\(--uncat-accent\)/);
     assert.match(css.text, /\.chip\.active \.chip-count[\s\S]{0,120}background:\s*var\(--uncat-accent\)/);
     assert.match(css.text, /\.chip\.active \.chip-count[\s\S]{0,120}color:\s*#fff/);
+    assert.match(css.text, /\.controls\s*\{[^}]*justify-content:\s*space-between/);
+    assert.match(css.text, /\.controls \.month-field select[\s\S]{0,500}appearance:\s*none/);
+    assert.match(css.text, /\.controls \.month-field select[\s\S]{0,500}padding-left:\s*16px/);
+    assert.match(css.text, /\.controls \.month-field select[\s\S]{0,500}padding-right:\s*44px/);
+    assert.match(css.text, /\.controls \.month-field select[\s\S]{0,500}background-position:\s*right 16px center/);
     assert.match(css.text, /\.row-conf\.low/);
     assert.match(css.text, /\.row-note/);
     assert.match(css.text, /\.row-avatar\s*\{/);
