@@ -1,17 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { yearMonth } from './dates.js';
+import { isoDate } from './dates.js';
 import {
   amountsMatchBill,
   assertFixedBill,
   billPeriodMonths,
+  billStatus,
+  countedFromCharge,
   expectedChargeCents,
   fixedLineId,
+  frequencyLabel,
+  groupTotals,
   hasMerchantPattern,
   isBillActive,
   isBillDue,
   matchBills,
   matchesBillPattern,
+  nextRenewalOnOrAfter,
+  upcomingRenewals,
   type BillCharge,
   type FixedAck,
   type FixedBill
@@ -435,3 +442,173 @@ test('matchBills is idempotent', () => {
   const b = matchBills(OCT, [EXAMPLE_RENT, EXAMPLE_PHONE], txs, []);
   assert.deepEqual(a, b);
 });
+
+test('periodMonths allows 1..60 and nextRenewal derives due months', () => {
+  assert.throws(
+    () => assertFixedBill(bill({ billId: 'x', label: 'X', periodMonths: 61, nextRenewal: '2024-01' })),
+    /invalid periodMonths/
+  );
+  const deal = bill({
+    billId: 'example-phone-deal',
+    label: 'Example Phone Deal',
+    category: PHONE,
+    amount: cents(2900),
+    periodMonths: 27,
+    nextRenewal: '2024-01-15'
+  });
+  assertFixedBill(deal);
+  assert.equal(billPeriodMonths(deal), 27);
+  assert.equal(isBillDue(deal, JAN), true);
+  assert.equal(isBillDue(deal, FEB), false);
+  assert.equal(isBillDue(deal, yearMonth('2026-04')), true);
+  assert.equal(isBillDue(deal, yearMonth('2026-05')), false);
+  assert.equal(frequencyLabel(27), 'Every 27 months');
+});
+
+test('isBillDue keeps renewalMonth behaviour when nextRenewal is absent', () => {
+  const annual = bill({ billId: 'x', label: 'X', amount: cents(9000), renewalMonth: 3 });
+  assert.equal(isBillDue(annual, MAR), true);
+  assert.equal(isBillDue(annual, JAN), false);
+});
+
+test('billStatus derives active, cancelled-until-end, and ended', () => {
+  const today = isoDate('2026-12-07');
+  const active = bill({
+    billId: 'example-streaming',
+    label: 'Example Streaming',
+    nextRenewal: '2027-03-12'
+  });
+  assert.equal(billStatus(active, today).kind, 'active');
+  assert.equal(billStatus(active, today).chip, 'Renews 12 Mar');
+
+  const cancelled = bill({
+    billId: 'example-vpn',
+    label: 'Example VPN',
+    cancelledOn: isoDate('2026-12-01'),
+    endsOn: isoDate('2027-04-03')
+  });
+  assert.equal(billStatus(cancelled, today).kind, 'cancelled');
+  assert.equal(billStatus(cancelled, today).chip, 'Cancelled · ends 3 Apr');
+  assert.equal(billStatus(cancelled, isoDate('2027-04-04')).kind, 'ended');
+
+  const endedFlag = bill({
+    billId: 'example-gym',
+    label: 'Example Gym',
+    ended: true
+  });
+  assert.equal(billStatus(endedFlag, today).kind, 'ended');
+  assert.equal(billStatus(endedFlag, today).chip, 'Ended');
+});
+
+test('cancelled bills count in matchBills through endsOn month only', () => {
+  const vpn = bill({
+    billId: 'example-vpn',
+    label: 'Example VPN',
+    category: PHONE,
+    amount: cents(800),
+    cancelledOn: isoDate('2026-03-01'),
+    endsOn: isoDate('2026-04-03')
+  });
+  assert.equal(matchBills(yearMonth('2026-04'), [vpn], [], []).lines.length, 1);
+  assert.equal(matchBills(yearMonth('2026-05'), [vpn], [], []).lines.length, 0);
+  assert.equal(isBillActive(vpn, yearMonth('2026-04')), true);
+  assert.equal(isBillActive(vpn, yearMonth('2026-05')), false);
+});
+
+test('groupTotals use owner share, exclude ended, include cancelled-until-end', () => {
+  const today = isoDate('2026-12-07');
+  const rent = bill({
+    billId: 'example-rent',
+    label: 'Example Rent',
+    amount: cents(80000),
+    group: 'bills'
+  });
+  const streaming = bill({
+    billId: 'example-streaming',
+    label: 'Example Streaming',
+    amount: cents(400),
+    category: PHONE,
+    group: 'apps',
+    shareOf: { numerator: 1, denominator: 5 }
+  });
+  const pension = bill({
+    billId: 'example-pension',
+    label: 'Example Pension',
+    amount: cents(20000),
+    group: 'commitments'
+  });
+  const ended = bill({
+    billId: 'example-old-gym',
+    label: 'Example Old Gym',
+    amount: cents(7500),
+    category: GYM,
+    ended: true,
+    group: 'bills'
+  });
+  const cancelled = bill({
+    billId: 'example-vpn',
+    label: 'Example VPN',
+    amount: cents(800),
+    category: PHONE,
+    group: 'apps',
+    cancelledOn: isoDate('2026-12-01'),
+    endsOn: isoDate('2027-01-15')
+  });
+  const got = groupTotals([rent, streaming, pension, ended, cancelled], today);
+  assert.equal(got.bills, 80000);
+  assert.equal(got.apps, 400 + 800);
+  assert.equal(got.commitments, 20000);
+  assert.equal(got.total, 80000 + 20000);
+});
+
+test('groupTotals counts the owner share not the family-plan charge', () => {
+  const today = isoDate('2026-12-07');
+  const music = bill({
+    billId: 'example-family-music',
+    label: 'Example Family Music',
+    amount: cents(400),
+    category: PHONE,
+    group: 'apps',
+    shareOf: { numerator: 1, denominator: 5 }
+  });
+  const got = groupTotals([music], today);
+  assert.equal(got.apps, 400);
+  assert.equal(got.bills, 0);
+  assert.equal(got.total, 0);
+});
+
+test('shareOf fraction matches the full charge and counts the owner share', () => {
+  const music = bill({
+    billId: 'example-family-music',
+    label: 'Example Family Music',
+    category: PHONE,
+    amount: cents(400),
+    merchantPatterns: ['example music family'],
+    shareOf: { numerator: 1, denominator: 5 }
+  });
+  assert.equal(expectedChargeCents(music), 2000);
+  assert.equal(countedFromCharge(cents(2000), music), 400);
+  const got = matchBills(OCT, [music], [charge('bank1', 'Example Music Family Plan', 2000)], []);
+  assert.deepEqual(got.coverage, [{ txId: txId('bank1'), billId: 'example-family-music' }]);
+  assert.deepEqual(got.flags, []);
+  assert.equal(got.lines[0]?.amount, 400);
+});
+
+test('upcomingRenewals lists nextRenewal dates in the next 30 days', () => {
+  const today = isoDate('2026-12-07');
+  const soon = bill({
+    billId: 'example-streaming',
+    label: 'Example Streaming',
+    nextRenewal: '2026-12-20'
+  });
+  const later = bill({
+    billId: 'example-insurance',
+    label: 'Example Insurance',
+    nextRenewal: '2027-03-12'
+  });
+  const got = upcomingRenewals([soon, later], today, 30);
+  assert.equal(got.length, 1);
+  assert.equal(got[0]?.bill.billId, 'example-streaming');
+  assert.equal(nextRenewalOnOrAfter(soon, today), '2026-12-20');
+});
+

@@ -112,8 +112,68 @@ export type FlagCardJson = {
   bill_id: string;
   flag_kind: 'missing' | 'fixed_changed';
   category?: string | null;
+  label?: string | null;
+  matched_amount_cents?: number | null;
   needs_attention?: boolean;
   ack: { month: string; bill_id: string; kind: string; decided_at: string | null } | null;
+};
+
+export type BillGroup = 'bills' | 'apps' | 'commitments';
+
+export type BillShareJson = { numerator: number; denominator: number };
+
+export type BillStatusJson = { kind: 'active' | 'cancelled' | 'ended'; label: string; chip: string };
+
+export type BillJson = {
+  bill_id: string;
+  version: number;
+  effective_from: string;
+  amount_cents: number;
+  charge_cents: number;
+  category: string;
+  label: string;
+  period_months: number;
+  renewal_month: number | null;
+  next_renewal: string | null;
+  group: BillGroup;
+  merchant_patterns: string[];
+  cover_any_amount: boolean;
+  share_of: BillShareJson | null;
+  shared: boolean;
+  cancelled_on: string | null;
+  ends_on: string | null;
+  ended: boolean;
+  status?: BillStatusJson;
+  versions?: BillJson[];
+};
+
+export type BillsPayload = {
+  as_of: string;
+  totals: {
+    bills_cents: number;
+    apps_cents: number;
+    commitments_cents: number;
+    total_cents: number;
+  };
+  bills: BillJson[];
+};
+
+export type BillWriteBody = {
+  bill_id?: string;
+  effective_from: string;
+  amount_cents: number;
+  category: string;
+  label: string;
+  period_months?: number;
+  renewal_month?: number | null;
+  next_renewal?: string | null;
+  group?: BillGroup;
+  merchant_patterns?: string[];
+  cover_any_amount?: boolean;
+  share_of?: BillShareJson | boolean | null;
+  cancelled_on?: string | null;
+  ends_on?: string | null;
+  ended?: boolean;
 };
 
 export type CardJson = TxCardJson | FlagCardJson;
@@ -249,4 +309,47 @@ export function ackFlag(body: {
   kind: 'missing' | 'fixed_changed';
 }): Promise<{ ack: FlagCardJson['ack'] }> {
   return request('/ui/v1/acks', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function listBills(): Promise<BillsPayload> {
+  return request('/ui/v1/bills');
+}
+
+export function createBill(body: BillWriteBody): Promise<{ bill: BillJson }> {
+  return request('/ui/v1/bills', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function createBillVersion(billId: string, body: Partial<BillWriteBody> & { effective_from: string }): Promise<{ bill: BillJson }> {
+  return request(`/ui/v1/bills/${encodeURIComponent(billId)}/versions`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+}
+
+export function cancelBill(billId: string, body: { ends_on: string; cancelled_on?: string }): Promise<{ bill: BillJson }> {
+  return request(`/ui/v1/bills/${encodeURIComponent(billId)}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+}
+
+export function undoCancelBill(billId: string): Promise<{ bill: BillJson }> {
+  return request(`/ui/v1/bills/${encodeURIComponent(billId)}/cancel/undo`, { method: 'POST', body: '{}' });
+}
+
+export function endBill(billId: string, body: { ends_on?: string } = {}): Promise<{ bill: BillJson }> {
+  return request(`/ui/v1/bills/${encodeURIComponent(billId)}/end`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+}
+
+export function updateBillFromMonth(
+  billId: string,
+  body: { month: string; charge_cents: number }
+): Promise<{ bill: BillJson }> {
+  return request(`/ui/v1/bills/${encodeURIComponent(billId)}/update-from-month`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
 }

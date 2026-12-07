@@ -116,6 +116,8 @@ export type FlagCard = {
   flagKind: FixedFlagKind;
   ack: FixedAck | null;
   category?: string;
+  label?: string;
+  matchedAmountCents?: number;
 };
 
 export type Card = TxCard | FlagCard;
@@ -191,13 +193,16 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDat
   for (const flag of matched.flags) {
     const ack = ackByKey.get(`${flag.billId}:${flag.kind}`) ?? null;
     const bill = bills.find((row) => row.billId === flag.billId);
+    const cover = matched.coverage.find((row) => row.billId === flag.billId);
+    const coveredTx = cover ? txs.find((tx) => tx.id === cover.txId) : undefined;
     cards.push({
       kind: 'fixed_flag',
       month,
       billId: flag.billId,
       flagKind: flag.kind,
       ack,
-      ...(bill ? { category: bill.category } : {})
+      ...(bill ? { category: bill.category, label: bill.label } : {}),
+      ...(coveredTx ? { matchedAmountCents: coveredTx.chf.amount } : {})
     });
   }
   if (mode === 'open') return cards.filter(needsAttention);

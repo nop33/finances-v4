@@ -12,10 +12,60 @@ export function yearMonth(s: string): YearMonth {
 }
 
 export function nextYearMonth(ym: YearMonth): YearMonth {
-  const year = Number(ym.slice(0, 4));
-  const month = Number(ym.slice(5, 7));
-  if (month === 12) return yearMonth(`${year + 1}-01`);
-  return yearMonth(`${year}-${String(month + 1).padStart(2, '0')}`);
+  return addMonths(ym, 1);
+}
+
+export function yearMonthOf(date: string): YearMonth {
+  if (date.length >= 7) return yearMonth(date.slice(0, 7));
+  return yearMonth(date);
+}
+
+export function monthIndex(ym: YearMonth): number {
+  return Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1;
+}
+
+export function yearMonthFromIndex(index: number): YearMonth {
+  const year = Math.floor(index / 12);
+  const month = (index % 12) + 1;
+  return yearMonth(`${year}-${String(month).padStart(2, '0')}`);
+}
+
+export function addMonths(ym: YearMonth, n: number): YearMonth {
+  return yearMonthFromIndex(monthIndex(ym) + n);
+}
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+/** `12 Mar` for a date, or `Mar` for a year-month. */
+export function formatDayMonth(value: string): string {
+  const month = Number(value.slice(5, 7));
+  const name = MONTH_NAMES[month - 1];
+  if (!name) return value;
+  if (value.length === 7) return name;
+  const day = Number(value.slice(8, 10));
+  if (!day) return name;
+  return `${day} ${name}`;
+}
+
+/** YYYY-MM or YYYY-MM-DD. Year-month becomes the 1st of that month. */
+export function parseNextRenewal(value: string): { ym: YearMonth; date: IsoDate } {
+  if (YEAR_MONTH.test(value)) {
+    const ym = yearMonth(value);
+    return { ym, date: isoDate(`${value}-01`) };
+  }
+  const date = isoDate(value);
+  return { ym: yearMonth(date.slice(0, 7)), date };
+}
+
+export function addMonthsToDate(date: IsoDate, n: number): IsoDate {
+  const year0 = Number(date.slice(0, 4));
+  const month0 = Number(date.slice(5, 7));
+  const day = Number(date.slice(8, 10));
+  const index = year0 * 12 + month0 - 1 + n;
+  const year = Math.floor(index / 12);
+  const month = (index % 12) + 1;
+  const clamped = Math.min(day, daysInMonth(year, month));
+  return isoDate(`${year}-${String(month).padStart(2, '0')}-${String(clamped).padStart(2, '0')}`);
 }
 
 export function monthsInRange(from: string, to: string): YearMonth[] {

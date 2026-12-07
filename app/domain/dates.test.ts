@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, daysBetween, isoDate, monthsInRange, nextYearMonth, yearMonth } from './dates.js';
+import {
+  addDays,
+  addMonths,
+  addMonthsToDate,
+  daysBetween,
+  formatDayMonth,
+  isoDate,
+  monthIndex,
+  monthsInRange,
+  nextYearMonth,
+  parseNextRenewal,
+  yearMonth,
+  yearMonthOf
+} from './dates.js';
 
 test('YearMonth is YYYY-MM', () => {
   assert.equal(yearMonth('2024-10'), '2024-10');
@@ -42,4 +55,16 @@ test('daysBetween is signed calendar days and addDays stays on IsoDate', () => {
   assert.equal(daysBetween(isoDate('2026-11-01'), isoDate('2026-11-01')), 0);
   assert.equal(daysBetween(isoDate('2026-11-10'), isoDate('2026-11-01')), -9);
   assert.equal(addDays(isoDate('2026-11-01'), 30), '2026-12-01');
+});
+
+test('addMonths and parseNextRenewal cover YYYY-MM and YYYY-MM-DD', () => {
+  assert.equal(addMonths(yearMonth('2024-01'), 27), '2026-04');
+  assert.equal(monthIndex(yearMonth('2026-04')) - monthIndex(yearMonth('2024-01')), 27);
+  assert.equal(yearMonthOf('2026-04-03'), '2026-04');
+  assert.equal(parseNextRenewal('2026-03').date, '2026-03-01');
+  assert.equal(parseNextRenewal('2026-03-12').date, '2026-03-12');
+  assert.equal(addMonthsToDate(isoDate('2026-01-31'), 1), '2026-02-28');
+  assert.equal(formatDayMonth('2026-03-12'), '12 Mar');
+  assert.equal(formatDayMonth('2026-04-03'), '3 Apr');
+  assert.equal(formatDayMonth('2026-03'), 'Mar');
 });

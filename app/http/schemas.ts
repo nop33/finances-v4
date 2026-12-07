@@ -47,6 +47,18 @@ function optionalString(obj: Record<string, unknown>, key: string, path: string)
   return value;
 }
 
+function optionalNullableString(
+  obj: Record<string, unknown>,
+  key: string,
+  path: string
+): string | null | undefined {
+  if (!has(obj, key)) return undefined;
+  const value = obj[key];
+  if (value === null) return null;
+  if (typeof value !== 'string') fail(`${path}.${key} must be a string or null`);
+  return value;
+}
+
 function requiredInt(obj: Record<string, unknown>, key: string, path: string): number {
   const value = obj[key];
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
@@ -333,6 +345,159 @@ export function parseCreateCategoryBody(value: unknown): { group: string; leaf: 
     group: requiredString(obj, 'group', 'body'),
     leaf: requiredString(obj, 'leaf', 'body')
   };
+}
+
+const BILL_GROUPS = new Set(['bills', 'apps', 'commitments']);
+
+function optionalStringArray(obj: Record<string, unknown>, key: string, path: string): string[] | undefined {
+  if (!has(obj, key)) return undefined;
+  const value = obj[key];
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    fail(`${path}.${key} must be an array of strings`);
+  }
+  return value as string[];
+}
+
+function optionalShare(
+  obj: Record<string, unknown>,
+  key: string,
+  path: string
+): { numerator: number; denominator: number } | boolean | undefined {
+  if (!has(obj, key)) return undefined;
+  const value = obj[key];
+  if (value === null) return false;
+  if (typeof value === 'boolean') return value;
+  const share = asObject(value, `${path}.${key}`);
+  rejectUnknown(share, ['numerator', 'denominator'], `${path}.${key}`);
+  const numerator = requiredInt(share, 'numerator', `${path}.${key}`);
+  const denominator = requiredInt(share, 'denominator', `${path}.${key}`);
+  return { numerator, denominator };
+}
+
+export type ParsedBillWrite = {
+  billId?: string;
+  effectiveFrom?: string;
+  amount?: number;
+  category?: string;
+  label?: string;
+  periodMonths?: number;
+  renewalMonth?: number | null;
+  nextRenewal?: string | null;
+  group?: 'bills' | 'apps' | 'commitments';
+  merchantPatterns?: string[];
+  coverAnyAmount?: boolean;
+  shareOf?: boolean | { numerator: number; denominator: number };
+  cancelledOn?: string | null;
+  endsOn?: string | null;
+  ended?: boolean;
+};
+
+const BILL_WRITE_KEYS = [
+  'bill_id',
+  'effective_from',
+  'amount_cents',
+  'category',
+  'label',
+  'period_months',
+  'renewal_month',
+  'next_renewal',
+  'group',
+  'merchant_patterns',
+  'cover_any_amount',
+  'share_of',
+  'cancelled_on',
+  'ends_on',
+  'ended'
+] as const;
+
+function parseBillWrite(value: unknown, path: string, required: boolean): ParsedBillWrite {
+  const obj = asObject(value, path);
+  rejectUnknown(obj, BILL_WRITE_KEYS, path);
+  const parsed: ParsedBillWrite = {};
+  const billId = optionalString(obj, 'bill_id', path);
+  const effectiveFrom = optionalString(obj, 'effective_from', path);
+  const amount = optionalInt(obj, 'amount_cents', path);
+  const category = optionalString(obj, 'category', path);
+  const label = optionalString(obj, 'label', path);
+  const periodMonths = optionalInt(obj, 'period_months', path);
+  const nextRenewal = optionalNullableString(obj, 'next_renewal', path);
+  const group = optionalString(obj, 'group', path);
+  const merchantPatterns = optionalStringArray(obj, 'merchant_patterns', path);
+  const coverAnyAmount = optionalBool(obj, 'cover_any_amount', path);
+  const shareOf = optionalShare(obj, 'share_of', path);
+  const cancelledOn = optionalNullableString(obj, 'cancelled_on', path);
+  const endsOn = optionalNullableString(obj, 'ends_on', path);
+  const ended = optionalBool(obj, 'ended', path);
+  if (billId !== undefined) parsed.billId = billId;
+  if (effectiveFrom !== undefined) parsed.effectiveFrom = effectiveFrom;
+  if (amount !== undefined) parsed.amount = amount;
+  if (category !== undefined) parsed.category = category;
+  if (label !== undefined) parsed.label = label;
+  if (periodMonths !== undefined) parsed.periodMonths = periodMonths;
+  if (has(obj, 'renewal_month')) {
+    if (obj.renewal_month === null) parsed.renewalMonth = null;
+    else parsed.renewalMonth = requiredInt(obj, 'renewal_month', path);
+  }
+  if (nextRenewal !== undefined) parsed.nextRenewal = nextRenewal;
+  if (cancelledOn !== undefined) parsed.cancelledOn = cancelledOn;
+  if (endsOn !== undefined) parsed.endsOn = endsOn;
+  if (group !== undefined) {
+    if (!BILL_GROUPS.has(group)) fail(`${path}.group is invalid`);
+    parsed.group = group as 'bills' | 'apps' | 'commitments';
+  }
+  if (merchantPatterns !== undefined) parsed.merchantPatterns = merchantPatterns;
+  if (coverAnyAmount !== undefined) parsed.coverAnyAmount = coverAnyAmount;
+  if (shareOf !== undefined) parsed.shareOf = shareOf;
+  if (ended !== undefined) parsed.ended = ended;
+  if (required) {
+    if (!parsed.effectiveFrom) fail(`${path}.effective_from is required`);
+    if (parsed.amount === undefined) fail(`${path}.amount_cents is required`);
+    if (!parsed.category) fail(`${path}.category is required`);
+    if (!parsed.label) fail(`${path}.label is required`);
+  }
+  return parsed;
+}
+
+export function parseCreateBillBody(value: unknown): ParsedBillWrite {
+  return parseBillWrite(value, 'body', true);
+}
+
+export function parseBillVersionBody(value: unknown): ParsedBillWrite {
+  const parsed = parseBillWrite(value, 'body', false);
+  if (!parsed.effectiveFrom) fail('body.effective_from is required');
+  return parsed;
+}
+
+export function parseCancelBillBody(value: unknown): { endsOn: string; cancelledOn?: string } {
+  const obj = asObject(value, 'body');
+  rejectUnknown(obj, ['ends_on', 'cancelled_on'], 'body');
+  const parsed: { endsOn: string; cancelledOn?: string } = {
+    endsOn: requiredString(obj, 'ends_on', 'body')
+  };
+  const cancelledOn = optionalString(obj, 'cancelled_on', 'body');
+  if (cancelledOn !== undefined) parsed.cancelledOn = cancelledOn;
+  return parsed;
+}
+
+export function parseEndBillBody(value: unknown): { endsOn?: string } {
+  const obj = asObject(value, 'body');
+  rejectUnknown(obj, ['ends_on'], 'body');
+  const endsOn = optionalString(obj, 'ends_on', 'body');
+  return endsOn === undefined ? {} : { endsOn };
+}
+
+export function parseUpdateBillFromMonthBody(value: unknown): {
+  month: string;
+  chargeCents?: number;
+} {
+  const obj = asObject(value, 'body');
+  rejectUnknown(obj, ['month', 'charge_cents', 'amount_cents'], 'body');
+  const parsed: { month: string; chargeCents?: number } = {
+    month: requiredString(obj, 'month', 'body')
+  };
+  const charge = optionalInt(obj, 'charge_cents', 'body') ?? optionalInt(obj, 'amount_cents', 'body');
+  if (charge !== undefined) parsed.chargeCents = charge;
+  return parsed;
 }
 
 export function parseAckBody(value: unknown): { month: string; billId: string; kind: 'missing' | 'fixed_changed' } {

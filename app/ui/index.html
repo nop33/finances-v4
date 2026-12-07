@@ -20,6 +20,7 @@
       <div class="topbar-row">
         <h1 id="title">Review</h1>
         <div class="topbar-actions">
+          <button type="button" id="add-bill" class="text-btn press" hidden>+ Add bill</button>
           <button type="button" id="undo" class="text-btn press" hidden>Undo</button>
           <button type="button" id="refresh" class="icon-btn press" aria-label="Refresh"></button>
         </div>
@@ -49,6 +50,10 @@
         <div id="summary" class="summary"></div>
       </section>
 
+      <section id="bills-view" class="view" hidden aria-label="Bills">
+        <div id="bills" class="bills"></div>
+      </section>
+
       <section id="manual-view" class="view" hidden aria-label="Twint">
         <form id="manual-form" class="card form">
           <label>Date <input type="date" id="manual-date" required></label>
@@ -68,6 +73,10 @@
       <button type="button" class="tab press" data-view="summary">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11M12 17V7M18 17v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         Month
+      </button>
+      <button type="button" class="tab press" data-view="bills">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-2-1-2 1-2-1-2 1-2-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8h6M9 12h6M9 16h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Bills
       </button>
       <button type="button" class="tab press" data-view="manual">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v8M8 12h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -130,6 +139,15 @@
     <div class="dialog-sheet-footer">
       <button type="button" id="note-save" class="btn btn-primary press">Save with note</button>
     </div>
+  </dialog>
+
+  <dialog id="bill" class="dialog-sheet" aria-labelledby="bill-title">
+    <button type="button" class="sheet-grabber" aria-label="Close"></button>
+    <div class="dialog-sheet-header">
+      <h2 id="bill-title">Bill</h2>
+    </div>
+    <div class="dialog-sheet-body" id="bill-body"></div>
+    <div class="dialog-sheet-footer" id="bill-actions"></div>
   </dialog>
 
   <dialog id="payback" class="dialog-sheet" aria-labelledby="payback-title">

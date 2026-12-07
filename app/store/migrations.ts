@@ -356,6 +356,51 @@ CREATE TABLE IF NOT EXISTS self_transfer_link (
 
 CREATE UNIQUE INDEX IF NOT EXISTS self_transfer_link_pair ON self_transfer_link (a, b);
 `
+  },
+  {
+    id: 13,
+    name: '0013_bills_lifecycle',
+    sql: `
+CREATE TABLE IF NOT EXISTS fixed_bill_v13 (
+  bill_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  effective_from TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  category_id TEXT NOT NULL REFERENCES category(id),
+  label TEXT NOT NULL,
+  period_months INTEGER NOT NULL DEFAULT 1 CHECK (period_months BETWEEN 1 AND 60),
+  renewal_month INTEGER CHECK (renewal_month IS NULL OR (renewal_month BETWEEN 1 AND 12)),
+  next_renewal TEXT,
+  bill_group TEXT NOT NULL DEFAULT 'bills' CHECK (bill_group IN ('bills', 'apps', 'commitments')),
+  merchant_patterns TEXT NOT NULL DEFAULT '[]',
+  cover_any_amount INTEGER NOT NULL DEFAULT 0 CHECK (cover_any_amount IN (0, 1)),
+  share_of INTEGER NOT NULL DEFAULT 0 CHECK (share_of IN (0, 1)),
+  share_numerator INTEGER NOT NULL DEFAULT 1 CHECK (share_numerator >= 1),
+  share_denominator INTEGER NOT NULL DEFAULT 1 CHECK (share_denominator >= 1),
+  cancelled_on TEXT,
+  ends_on TEXT,
+  ended INTEGER NOT NULL DEFAULT 0 CHECK (ended IN (0, 1)),
+  PRIMARY KEY (bill_id, version),
+  CHECK (period_months = 1 OR renewal_month IS NOT NULL OR next_renewal IS NOT NULL),
+  CHECK (share_numerator <= share_denominator)
+);
+
+INSERT INTO fixed_bill_v13 (
+  bill_id, version, effective_from, amount_cents, category_id, label,
+  period_months, renewal_month, next_renewal, bill_group, merchant_patterns,
+  cover_any_amount, share_of, share_numerator, share_denominator,
+  cancelled_on, ends_on, ended
+)
+SELECT
+  bill_id, version, effective_from, amount_cents, category_id, label,
+  period_months, renewal_month, NULL, 'bills', merchant_patterns,
+  cover_any_amount, share_of, 1, 1,
+  NULL, NULL, ended
+FROM fixed_bill;
+
+DROP TABLE fixed_bill;
+ALTER TABLE fixed_bill_v13 RENAME TO fixed_bill;
+`
   }
 ];
 

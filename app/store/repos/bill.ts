@@ -3,12 +3,17 @@ import {
   billPeriodMonths,
   cents,
   categoryId,
+  isoDate,
   yearMonth,
+  type BillGroup,
+  type BillShare,
   type FixedAck,
   type FixedBill,
   type FixedFlagKind
 } from '../../domain/index.js';
 import type { Db } from '../connection.js';
+import { MonthClosedError } from '../types.js';
+import { listMonths } from './month.js';
 
 export type StoredFixedBill = {
   billId: string;
@@ -19,9 +24,15 @@ export type StoredFixedBill = {
   label: string;
   periodMonths: number;
   renewalMonth?: number;
+  nextRenewal?: string;
+  group: BillGroup;
   merchantPatterns: string[];
   coverAnyAmount: boolean;
   shareOf: boolean;
+  shareNumerator: number;
+  shareDenominator: number;
+  cancelledOn?: string;
+  endsOn?: string;
   ended: boolean;
 };
 
@@ -33,9 +44,13 @@ export type BillInput = {
   label: string;
   periodMonths?: number;
   renewalMonth?: number;
+  nextRenewal?: string;
+  group?: BillGroup;
   merchantPatterns?: string[];
   coverAnyAmount?: boolean;
-  shareOf?: boolean;
+  shareOf?: boolean | BillShare;
+  cancelledOn?: string | null;
+  endsOn?: string | null;
   ended?: boolean;
 };
 
@@ -55,9 +70,15 @@ type BillRow = {
   label: string;
   period_months: number;
   renewal_month: number | null;
+  next_renewal: string | null;
+  bill_group: BillGroup;
   merchant_patterns: string;
   cover_any_amount: number;
   share_of: number;
+  share_numerator: number;
+  share_denominator: number;
+  cancelled_on: string | null;
+  ends_on: string | null;
   ended: number;
 };
 
@@ -69,7 +90,8 @@ type AckRow = {
 };
 
 const BILL_SELECT = `SELECT bill_id, version, effective_from, amount_cents, category_id, label,
-  period_months, renewal_month, merchant_patterns, cover_any_amount, share_of, ended
+  period_months, renewal_month, next_renewal, bill_group, merchant_patterns, cover_any_amount,
+  share_of, share_numerator, share_denominator, cancelled_on, ends_on, ended
   FROM fixed_bill`;
 
 function parsePatterns(raw: string): string[] {
@@ -78,6 +100,14 @@ function parsePatterns(raw: string): string[] {
     throw new Error('invalid merchant_patterns');
   }
   return parsed;
+}
+
+function mapShare(row: StoredFixedBill): boolean | BillShare | undefined {
+  if (row.shareNumerator !== 1 || row.shareDenominator !== 1) {
+    return { numerator: row.shareNumerator, denominator: row.shareDenominator };
+  }
+  if (row.shareOf) return true;
+  return undefined;
 }
 
 function mapBill(row: BillRow): StoredFixedBill {
@@ -89,12 +119,18 @@ function mapBill(row: BillRow): StoredFixedBill {
     category: row.category_id,
     label: row.label,
     periodMonths: row.period_months,
+    group: row.bill_group,
     merchantPatterns: parsePatterns(row.merchant_patterns),
     coverAnyAmount: row.cover_any_amount === 1,
     shareOf: row.share_of === 1,
+    shareNumerator: row.share_numerator,
+    shareDenominator: row.share_denominator,
     ended: row.ended === 1
   };
   if (row.renewal_month != null) bill.renewalMonth = row.renewal_month;
+  if (row.next_renewal) bill.nextRenewal = row.next_renewal;
+  if (row.cancelled_on) bill.cancelledOn = row.cancelled_on;
+  if (row.ends_on) bill.endsOn = row.ends_on;
   return bill;
 }
 
@@ -109,6 +145,7 @@ function mapAck(row: AckRow): StoredAck {
 
 export function toFixedBills(rows: readonly StoredFixedBill[]): FixedBill[] {
   return rows.map((row) => {
+    const share = mapShare(row);
     const bill: FixedBill = {
       billId: row.billId,
       version: row.version,
@@ -117,12 +154,16 @@ export function toFixedBills(rows: readonly StoredFixedBill[]): FixedBill[] {
       category: categoryId(row.category),
       label: row.label,
       periodMonths: row.periodMonths,
+      group: row.group,
       merchantPatterns: row.merchantPatterns,
       coverAnyAmount: row.coverAnyAmount,
-      shareOf: row.shareOf,
       ended: row.ended
     };
     if (row.renewalMonth != null) bill.renewalMonth = row.renewalMonth;
+    if (row.nextRenewal) bill.nextRenewal = row.nextRenewal;
+    if (share !== undefined) bill.shareOf = share;
+    if (row.cancelledOn) bill.cancelledOn = isoDate(row.cancelledOn);
+    if (row.endsOn) bill.endsOn = isoDate(row.endsOn);
     return bill;
   });
 }
@@ -142,9 +183,15 @@ function contentKey(row: {
   label: string;
   periodMonths: number;
   renewalMonth?: number | null;
+  nextRenewal?: string | null;
+  group: BillGroup;
   merchantPatterns: string[];
   coverAnyAmount: boolean;
   shareOf: boolean;
+  shareNumerator: number;
+  shareDenominator: number;
+  cancelledOn?: string | null;
+  endsOn?: string | null;
   ended: boolean;
 }): string {
   return JSON.stringify({
@@ -153,14 +200,32 @@ function contentKey(row: {
     label: row.label,
     periodMonths: row.periodMonths,
     renewalMonth: row.renewalMonth ?? null,
+    nextRenewal: row.nextRenewal ?? null,
+    group: row.group,
     merchantPatterns: row.merchantPatterns,
     coverAnyAmount: row.coverAnyAmount,
     shareOf: row.shareOf,
+    shareNumerator: row.shareNumerator,
+    shareDenominator: row.shareDenominator,
+    cancelledOn: row.cancelledOn ?? null,
+    endsOn: row.endsOn ?? null,
     ended: row.ended
   });
 }
 
+function shareFields(input: BillInput): { shared: boolean; numerator: number; denominator: number } {
+  if (input.shareOf && typeof input.shareOf === 'object') {
+    return {
+      shared: true,
+      numerator: input.shareOf.numerator,
+      denominator: input.shareOf.denominator
+    };
+  }
+  return { shared: !!input.shareOf, numerator: 1, denominator: 1 };
+}
+
 function normalizeInput(input: BillInput): StoredFixedBill {
+  const share = shareFields(input);
   const draft: FixedBill = {
     billId: input.billId,
     version: 1,
@@ -170,11 +235,18 @@ function normalizeInput(input: BillInput): StoredFixedBill {
     label: input.label,
     periodMonths: input.periodMonths,
     renewalMonth: input.renewalMonth,
+    nextRenewal: input.nextRenewal,
+    group: input.group ?? 'bills',
     merchantPatterns: input.merchantPatterns ?? [],
     coverAnyAmount: !!input.coverAnyAmount,
-    shareOf: !!input.shareOf,
+    shareOf:
+      share.numerator !== 1 || share.denominator !== 1
+        ? { numerator: share.numerator, denominator: share.denominator }
+        : share.shared,
     ended: !!input.ended
   };
+  if (input.cancelledOn) draft.cancelledOn = isoDate(input.cancelledOn);
+  if (input.endsOn) draft.endsOn = isoDate(input.endsOn);
   assertFixedBill(draft);
   const periodMonths = billPeriodMonths(draft);
   const stored: StoredFixedBill = {
@@ -185,12 +257,18 @@ function normalizeInput(input: BillInput): StoredFixedBill {
     category: input.category,
     label: input.label,
     periodMonths,
+    group: input.group ?? 'bills',
     merchantPatterns: input.merchantPatterns ?? [],
     coverAnyAmount: !!input.coverAnyAmount,
-    shareOf: !!input.shareOf,
+    shareOf: share.shared,
+    shareNumerator: share.numerator,
+    shareDenominator: share.denominator,
     ended: !!input.ended
   };
   if (input.renewalMonth != null) stored.renewalMonth = input.renewalMonth;
+  if (input.nextRenewal) stored.nextRenewal = input.nextRenewal;
+  if (input.cancelledOn) stored.cancelledOn = input.cancelledOn;
+  if (input.endsOn) stored.endsOn = input.endsOn;
   return stored;
 }
 
@@ -231,16 +309,28 @@ export function listBillsAsOf(db: Db, month: string): StoredFixedBill[] {
   );
 }
 
+export function assertBillWriteOpen(db: Db, effectiveFrom: string): void {
+  const from = yearMonth(effectiveFrom);
+  for (const month of listMonths(db)) {
+    if (month.state === 'closed' && month.ym >= from) {
+      throw new MonthClosedError(month.ym);
+    }
+  }
+}
+
 export function upsertBill(db: Db, input: BillInput): StoredFixedBill {
   const next = normalizeInput(input);
   const current = listBillVersions(db, next.billId).at(-1);
   if (current && contentKey(current) === contentKey(next)) return current;
+  assertBillWriteOpen(db, next.effectiveFrom);
   const version = current ? current.version + 1 : 1;
   db.prepare(
     `INSERT INTO fixed_bill (
       bill_id, version, effective_from, amount_cents, category_id, label,
-      period_months, renewal_month, merchant_patterns, cover_any_amount, share_of, ended
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      period_months, renewal_month, next_renewal, bill_group, merchant_patterns,
+      cover_any_amount, share_of, share_numerator, share_denominator,
+      cancelled_on, ends_on, ended
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     next.billId,
     version,
@@ -250,9 +340,15 @@ export function upsertBill(db: Db, input: BillInput): StoredFixedBill {
     next.label,
     next.periodMonths,
     next.renewalMonth ?? null,
+    next.nextRenewal ?? null,
+    next.group,
     JSON.stringify(next.merchantPatterns),
     next.coverAnyAmount ? 1 : 0,
     next.shareOf ? 1 : 0,
+    next.shareNumerator,
+    next.shareDenominator,
+    next.cancelledOn ?? null,
+    next.endsOn ?? null,
     next.ended ? 1 : 0
   );
   return { ...next, version };

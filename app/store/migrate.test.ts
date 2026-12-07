@@ -52,8 +52,8 @@ test('openStore enables foreign keys and applies numbered migrations', () => {
       applied.map((row) => ({ id: row.id, name: row.name })),
       MIGRATIONS.map((m) => ({ id: m.id, name: m.name }))
     );
-    assert.equal(SCHEMA_VERSION, 12);
-    assert.equal(MIGRATIONS.at(-1)?.name, '0012_non_spend');
+    assert.equal(SCHEMA_VERSION, 13);
+    assert.equal(MIGRATIONS.at(-1)?.name, '0013_bills_lifecycle');
     const paid = db.prepare('SELECT id, sheet_column FROM category WHERE id = ?').get(
       'Exclude/Paid-for-someone'
     ) as { id: string; sheet_column: string | null } | undefined;
@@ -197,6 +197,62 @@ test('0012 converts Exclude · transfer/other and seeds non-spending buckets', (
       | { id: string }
       | undefined;
     assert.equal(paid?.id, 'Exclude/Paid-for-someone');
+  } finally {
+    db.close();
+  }
+});
+
+test('0013 copies existing bills and allows periodMonths up to 60', () => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  try {
+    applyUpTo(db, 12);
+    db.prepare(
+      `INSERT INTO category (id, "group", leaf, tier, active, sheet_column)
+       VALUES ('living-rent', 'Living', 'Rent', 'need', 1, NULL)`
+    ).run();
+    db.prepare(
+      `INSERT INTO fixed_bill (
+        bill_id, version, effective_from, amount_cents, category_id, label,
+        period_months, renewal_month, merchant_patterns, cover_any_amount, share_of, ended
+      ) VALUES ('example-rent', 1, '2024-01', 80000, 'living-rent', 'Example Rent',
+        1, NULL, '["example landlord"]', 0, 0, 0)`
+    ).run();
+    migrate(db);
+    const row = db.prepare(
+      `SELECT bill_id, amount_cents, bill_group, share_numerator, share_denominator, next_renewal, period_months
+       FROM fixed_bill WHERE bill_id = 'example-rent'`
+    ).get() as {
+      bill_id: string;
+      amount_cents: number;
+      bill_group: string;
+      share_numerator: number;
+      share_denominator: number;
+      next_renewal: string | null;
+      period_months: number;
+    };
+    assert.equal(row.bill_id, 'example-rent');
+    assert.equal(row.amount_cents, 80000);
+    assert.equal(row.bill_group, 'bills');
+    assert.equal(row.share_numerator, 1);
+    assert.equal(row.share_denominator, 1);
+    assert.equal(row.next_renewal, null);
+    db.prepare(
+      `INSERT INTO category (id, "group", leaf, tier, active, sheet_column)
+       VALUES ('tech-phone', 'Tech', 'Phone', 'need', 1, NULL)`
+    ).run();
+    db.prepare(
+      `INSERT INTO fixed_bill (
+        bill_id, version, effective_from, amount_cents, category_id, label,
+        period_months, renewal_month, next_renewal, bill_group, merchant_patterns,
+        cover_any_amount, share_of, share_numerator, share_denominator, cancelled_on, ends_on, ended
+      ) VALUES ('example-phone-deal', 1, '2024-01', 2900, 'tech-phone', 'Example Phone Deal',
+        27, NULL, '2024-01-15', 'apps', '[]', 0, 0, 1, 1, NULL, NULL, 0)`
+    ).run();
+    const deal = db.prepare(`SELECT period_months FROM fixed_bill WHERE bill_id = 'example-phone-deal'`).get() as {
+      period_months: number;
+    };
+    assert.equal(deal.period_months, 27);
   } finally {
     db.close();
   }
