@@ -1,4 +1,5 @@
 import {
+  applySelfTransferMatch,
   categoryId,
   cents,
   explain,
@@ -7,13 +8,16 @@ import {
   inPaybackWindow,
   isoDate,
   isIncoming,
+  isSelfTransferVerdict,
   matchBills,
+  matchSelfTransfers,
   outflowCandidates,
   paidForSomeoneParts,
   paybackView,
   remainingOf,
   replacePaidPartWithGift,
   repaymentCandidates,
+  selfTransferVerdict,
   splitCents,
   suggest,
   txId,
@@ -24,6 +28,7 @@ import {
   type IsoDate,
   type PaybackView,
   type Suggestion,
+  type TransferMatch,
   type Verdict,
   type YearMonth,
   isReviewed,
@@ -34,17 +39,21 @@ import {
   assertMonthOpen,
   deleteDecision,
   deletePaybackLink,
+  getActiveLinkForTx,
   getDecision,
   getPaybackLink,
   getRawTransaction,
+  isMonthClosed,
   listAcks,
   listBillsAsOf,
   listCategories,
   listCategorisationRules,
+  listDecisions,
   listExcludeRules,
   listMerchantMemory,
   listPaybackLinks,
   listRawTransactions,
+  listSuppressedPairKeys,
   MonthClosedError,
   paybackLinkId,
   pruneOutflowPaybacks,
@@ -54,12 +63,14 @@ import {
   saveDecision,
   savePaybackLink,
   StaleRevisionError,
+  suppressLinkForTx,
   toCategorisationRules,
   toDomainCategories,
   toDomainPaybacks,
   toExcludeRules,
   toFixedAcks,
   toFixedBills,
+  upsertActiveLink,
   type Db,
   type Decision as StoredDecision,
   type RawTransaction,
@@ -79,6 +90,15 @@ export type DecideOpts = {
   by: 'ui' | 'agent';
 };
 
+export type SelfTransferCounterpart = {
+  id: string;
+  source: string;
+  account: string;
+  bookedOn: string;
+  merchantRaw: string;
+  amount: number;
+};
+
 export type TxCard = {
   kind: 'tx';
   tx: RawTransaction;
@@ -86,6 +106,7 @@ export type TxCard = {
   decision: Decision | null;
   explanation: string;
   payback: PaybackView | null;
+  selfTransfer: { linked: boolean; counterpart: SelfTransferCounterpart } | null;
 };
 
 export type FlagCard = {
@@ -118,6 +139,7 @@ export function utcToday(): IsoDate {
 
 export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDate = utcToday()): Card[] {
   const month = yearMonth(ym);
+  const matches = applySelfTransferPairs(db);
   const { txs, bills, acks, matched } = snapshot(db, ym);
   const covered = new Set(matched.coverage.map((row) => row.txId as string));
   const ackByKey = new Map(acks.map((ack) => [`${ack.billId}:${ack.kind}`, ack]));
@@ -127,6 +149,7 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDat
     excludeRules: toExcludeRules(listExcludeRules(db)),
     categorisationRules: toCategorisationRules(listCategorisationRules(db))
   };
+  const allTxs = listRawTransactions(db);
 
   const cards: Card[] = [];
   for (const tx of txs) {
@@ -136,16 +159,19 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDat
     const changed = Boolean(
       cover && matched.flags.some((flag) => flag.billId === cover.billId && flag.kind === 'fixed_changed')
     );
-    let suggestion = suggest(
-      {
-        merchantRaw: tx.merchantRaw,
-        description: tx.description,
-        fxStatus: tx.chf.status,
-        ...(bill && cover
-          ? { fixed: { billId: cover.billId, expected: expectedChargeCents(bill), changed } }
-          : {})
-      },
-      ctx
+    let suggestion = applySelfTransferMatch(
+      suggest(
+        {
+          merchantRaw: tx.merchantRaw,
+          description: tx.description,
+          fxStatus: tx.chf.status,
+          ...(bill && cover
+            ? { fixed: { billId: cover.billId, expected: expectedChargeCents(bill), changed } }
+            : {})
+        },
+        ctx
+      ),
+      matches.get(tx.id)
     );
     const payback = paybackView(tx, decision, paybacks, asOf);
     if (payback?.overdue && !suggestion.flags.includes('payback_overdue')) {
@@ -157,7 +183,8 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDat
       suggestion,
       decision,
       explanation: explain(suggestion.reasons),
-      payback
+      payback,
+      selfTransfer: counterpartFor(db, tx.id, allTxs, matches.get(tx.id))
     });
   }
 
@@ -212,6 +239,8 @@ export function decide(db: Db, txIdValue: string, verdict: Verdict, opts: Decide
     return toDomainDecision(existing)!;
   }
 
+  if (!isSelfTransferVerdict(resolved)) suppressLinkForTx(db, id);
+
   const saved = saveDecision(db, {
     txId: id,
     verdict: resolved,
@@ -226,7 +255,8 @@ export function decide(db: Db, txIdValue: string, verdict: Verdict, opts: Decide
     id,
     new Set(paidForSomeoneParts(tx, toDomainDecision(saved)).map((part) => part.part))
   );
-  return toDomainDecision(saved)!;
+  applySelfTransferPairs(db);
+  return toDomainDecision(getDecision(db, id) ?? saved)!;
 }
 
 export function undo(db: Db, txIdValue: string, expectedRev: number): void {
@@ -238,7 +268,15 @@ export function undo(db: Db, txIdValue: string, expectedRev: number): void {
     throw new StaleRevisionError(id, expectedRev);
   }
   pruneOutflowPaybacks(db, id, new Set());
+  suppressLinkForTx(db, id);
   deleteDecision(db, id);
+}
+
+export function unlinkSelfTransfer(db: Db, txIdValue: string): void {
+  const id = txId(txIdValue);
+  const tx = getRawTransaction(db, id);
+  if (tx) assertMonthOpen(db, monthOfTx(tx));
+  suppressLinkForTx(db, id);
 }
 
 export function ackBill(db: Db, ym: string, billId: string, kind: FixedFlagKind): FixedAck {
@@ -402,6 +440,67 @@ function snapshot(db: Db, ym: string) {
     []
   );
   return { txs, bills, acks, matched };
+}
+
+function applySelfTransferPairs(db: Db): Map<string, TransferMatch> {
+  const txs = listRawTransactions(db);
+  const decisions = new Map<string, Decision>();
+  for (const row of listDecisions(db)) {
+    const mapped = toDomainDecision(row);
+    if (mapped) decisions.set(row.txId, mapped);
+  }
+  const { unique, matches } = matchSelfTransfers({
+    txs,
+    decisions,
+    suppressed: listSuppressedPairKeys(db)
+  });
+  for (const pair of unique) {
+    upsertActiveLink(db, pair.a, pair.b);
+    for (const id of [pair.a, pair.b]) {
+      const existing = getDecision(db, id);
+      if (existing) continue;
+      const tx = txs.find((row) => row.id === id);
+      if (!tx || isMonthClosed(db, monthOfTx(tx))) continue;
+      saveDecision(db, {
+        txId: id,
+        verdict: selfTransferVerdict(),
+        rememberMerchant: false,
+        decidedAt: new Date().toISOString(),
+        decidedBy: 'agent'
+      });
+    }
+  }
+  return matches;
+}
+
+function counterpartFor(
+  db: Db,
+  txIdValue: string,
+  txs: readonly RawTransaction[],
+  match: TransferMatch | undefined
+): TxCard['selfTransfer'] {
+  const link = getActiveLinkForTx(db, txIdValue);
+  const counterpartId = link
+    ? link.a === txIdValue
+      ? link.b
+      : link.a
+    : match?.unique
+      ? match.counterpartId
+      : undefined;
+  if (!counterpartId) return null;
+  const tx = txs.find((row) => row.id === counterpartId);
+  if (!tx) return null;
+  return {
+    linked: Boolean(link),
+    counterpart: {
+      id: tx.id,
+      source: tx.source,
+      account: tx.account,
+      bookedOn: tx.bookedOn,
+      merchantRaw: tx.merchantRaw,
+      amount: tx.chf.amount
+    }
+  };
 }
 
 function normalizeVerdict(verdict: Verdict): Verdict {

@@ -232,6 +232,12 @@ export function parseUndoBody(value: unknown): { expectedRev: number } {
   return { expectedRev: requiredInt(obj, 'expected_rev', 'body') };
 }
 
+export function parseUnlinkBody(value: unknown): { txId: string } {
+  const obj = asObject(value, 'body');
+  rejectUnknown(obj, ['tx_id'], 'body');
+  return { txId: requiredString(obj, 'tx_id', 'body') };
+}
+
 export function parseCloseBody(value: unknown): { expectVersion?: number } {
   const obj = asObject(value, 'body');
   rejectUnknown(obj, ['expect_version'], 'body');

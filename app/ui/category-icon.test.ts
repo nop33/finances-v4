@@ -12,6 +12,9 @@ import { GROUP_COLORS, categoryGroup } from './color.js';
 import { ICON_PATHS } from './lucide.js';
 
 test('resolveCategoryIcon matches exact leaf, group default, nested group, unknown, uncategorised', () => {
+  assert.equal(resolveCategoryIcon('Exclude/Self-transfer'), 'arrow-left-right');
+  assert.equal(resolveCategoryIcon('Exclude/Ignore'), 'eye-off');
+  assert.equal(resolveGroupIcon('Exclude/Self-transfer'), 'ban');
   assert.equal(resolveCategoryIcon('Food/Groceries'), 'shopping-basket');
   assert.equal(resolveCategoryIcon('Food/Takeaway'), 'utensils');
   assert.equal(resolveCategoryIcon('Security/Safety/VPN'), 'lock');

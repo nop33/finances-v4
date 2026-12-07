@@ -32,6 +32,13 @@ export {
   toDomainPaybacks,
   type StoredPaybackLink
 } from './repos/payback.js';
+export {
+  getActiveLinkForTx,
+  listSuppressedPairKeys,
+  suppressLinkForTx,
+  upsertActiveLink,
+  type StoredTransferLink
+} from './repos/transfer.js';
 export { listMerchantMemory, listRememberedDecisions } from './repos/memory.js';
 export {
   deleteCategorisationRule,

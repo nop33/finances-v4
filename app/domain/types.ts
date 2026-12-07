@@ -60,6 +60,14 @@ export type Reason =
   | { t: 'memory'; merchantKey: MerchantKey; uses: number; exclude: ExcludeReason }
   | { t: 'rule'; pattern: string; category: CategoryId }
   | { t: 'exclude_rule'; label: string }
+  | { t: 'own_account'; payee: string }
+  | {
+      t: 'self_transfer_pair';
+      counterpartId: TxId;
+      source: string;
+      date: string;
+      amount: Cents;
+    }
   | { t: 'fixed_bill'; billId: string; expected: Cents }
   | { t: 'splitwise_link'; txId: TxId }
   | { t: 'none' };

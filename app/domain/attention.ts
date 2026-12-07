@@ -1,3 +1,4 @@
+import { isIgnore } from './buckets.js';
 import type { Decision, Flag, Suggestion, SuggestionVerdict } from './types.js';
 
 export const ATTENTION_CONFIDENCE = 0.7;
@@ -36,9 +37,20 @@ export function hasAttentionFlag(flags: readonly string[]): boolean {
   return flags.some((flag) => ATTENTION_FLAGS.has(flag as Flag));
 }
 
+function activeCategory(card: AttentionTx): string | null {
+  const verdict = card.decision?.verdict ?? card.suggestion.verdict;
+  return verdict.type === 'category' ? verdict.category : null;
+}
+
+function isIgnoreWithoutReason(card: AttentionTx): boolean {
+  if (!isIgnore(activeCategory(card))) return false;
+  return !card.decision?.note?.trim();
+}
+
 export function needsAttention(card: AttentionCard): boolean {
   if (card.kind === 'fixed_flag') return card.ack == null;
   if (hasAttentionFlag(card.suggestion.flags)) return true;
+  if (isIgnoreWithoutReason(card)) return true;
   if (isReviewed(card.decision)) return false;
   if (card.suggestion.verdict.type === 'none') return true;
   return card.suggestion.confidence < ATTENTION_CONFIDENCE;

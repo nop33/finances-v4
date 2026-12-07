@@ -11,6 +11,7 @@ const GROUPS = [
   'Admin/bank-fees',
   'Backups',
   'Education',
+  'Exclude',
   'Food',
   'Gifts/Donations',
   'Health',
@@ -24,8 +25,7 @@ const GROUPS = [
   'Transport',
   'Traveling',
   'Wellness/Beauty',
-  'Work',
-  'Exclude'
+  'Work'
 ] as const;
 
 function parseHsl(value: string): { h: number; s: number; l: number } {
@@ -82,13 +82,23 @@ test('listed groups map to distinct colours and leaves inherit the group', () =>
   assert.equal(categoryPaint('Wellness/Beauty/Haircut').bar, categoryPaint('Wellness/Beauty').bar);
   assert.equal(categoryPaint('Unknown/Thing').bar, UNKNOWN_GROUP_COLOR);
   assert.equal(categoryPaint('uncategorised').bar, UNKNOWN_GROUP_COLOR);
+  assert.equal(categoryPaint('Exclude/Self-transfer').bar, '#2563EB');
+  assert.equal(categoryPaint('Exclude/Ignore').bar, '#64748B');
+  assert.notEqual(categoryPaint('Exclude/Self-transfer').bar, categoryPaint('Exclude').bar);
   assert.notEqual(categoryPaint('Food').bar, categoryPaint('Shopping').bar);
   assert.notEqual(categoryPaint('Education').bar, categoryPaint('Work').bar);
   assert.notEqual(categoryPaint('Health').bar, categoryPaint('Education').bar);
 });
 
 test('chip ink stays darker than the light fill with contrast at least 4.5:1', () => {
-  const samples = [...GROUPS, 'Unknown/Thing', 'Food/Restaurants', 'Security/Safety/VPN'];
+  const samples = [
+    ...GROUPS,
+    'Unknown/Thing',
+    'Food/Restaurants',
+    'Security/Safety/VPN',
+    'Exclude/Self-transfer',
+    'Exclude/Ignore'
+  ];
   for (const id of samples) {
     const paint = categoryPaint(id);
     const bg = parseHsl(paint.bg);

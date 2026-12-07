@@ -137,7 +137,7 @@ test('stale expectedRev on decide and undo is rejected; a matching rev succeeds'
       { by: 'agent', expectedRev: 0, remember: false }
     );
     assert.equal(updated.rev, 1);
-    assert.deepEqual(updated.verdict, { type: 'exclude', reason: 'other' });
+    assert.deepEqual(updated.verdict, { type: 'category', category: 'Exclude/Ignore' });
 
     assert.throws(
       () => undo(db, 'tx-cafe', 0),

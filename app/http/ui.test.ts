@@ -365,6 +365,12 @@ test('smoke: the client /ui/v1 calls on a synthetic month move months', async ()
     assert.ok(
       catBody.categories.some((row) => row.id === 'Exclude/Paid-for-someone' && row.sheet_column === null)
     );
+    assert.ok(
+      catBody.categories.some((row) => row.id === 'Exclude/Self-transfer' && row.sheet_column === null)
+    );
+    assert.ok(
+      catBody.categories.some((row) => row.id === 'Exclude/Ignore' && row.sheet_column === null)
+    );
 
     const gone = await call(origin, '/ui/v1/months/2024-10/progress');
     assert.equal(gone.status, 404);
@@ -814,6 +820,7 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(sw.text, /\/ui\/refresh\.js/);
     assert.match(sw.text, /\/ui\/sheet\.js/);
     assert.match(sw.text, /\/ui\/decide\.js/);
+    assert.match(sw.text, /\/ui\/buckets\.js/);
     assert.doesNotMatch(sw.text, /\/ui\/motion\.js/);
 
     const png = await call(origin, '/ui/icons/icon-192.png');

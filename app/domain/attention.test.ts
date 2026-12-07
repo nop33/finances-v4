@@ -8,6 +8,7 @@ import {
   needsAttention,
   type AttentionTx
 } from './attention.js';
+import { IGNORE_ID, SELF_TRANSFER_ID } from './buckets.js';
 import { categoryId, txId } from './ids.js';
 import { cents } from './money.js';
 import type { Decision, Suggestion } from './types.js';
@@ -202,4 +203,42 @@ test('hasAttentionFlag is the listed set only', () => {
   assert.equal(hasAttentionFlag(['near_duplicate']), true);
   assert.equal(hasAttentionFlag(['fx_missing']), true);
   assert.equal(hasAttentionFlag(['fixed_changed']), true);
+});
+
+test('Self transfer and Ignore are categorised; Ignore without a note needs attention', () => {
+  const self = tx({
+    decision: decision({ verdict: { type: 'category', category: SELF_TRANSFER_ID } }),
+    suggestion: suggestion({
+      verdict: { type: 'category', category: SELF_TRANSFER_ID },
+      confidence: 0.9,
+      flags: []
+    })
+  });
+  assert.equal(isCategorised(self), true);
+  assert.equal(needsAttention(self), false);
+
+  const ignoreNoted = tx({
+    decision: decision({
+      verdict: { type: 'category', category: IGNORE_ID },
+      note: 'duplicate of a test row'
+    }),
+    suggestion: suggestion({
+      verdict: { type: 'category', category: IGNORE_ID },
+      confidence: 1,
+      flags: []
+    })
+  });
+  assert.equal(isCategorised(ignoreNoted), true);
+  assert.equal(needsAttention(ignoreNoted), false);
+
+  const ignoreEmpty = tx({
+    decision: decision({ verdict: { type: 'category', category: IGNORE_ID } }),
+    suggestion: suggestion({
+      verdict: { type: 'category', category: IGNORE_ID },
+      confidence: 1,
+      flags: []
+    })
+  });
+  assert.equal(isCategorised(ignoreEmpty), true);
+  assert.equal(needsAttention(ignoreEmpty), true);
 });

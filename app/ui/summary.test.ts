@@ -74,17 +74,28 @@ test('summariseMonth nets spend, splits parts, and skips excludes', () => {
   const transfer = tx({ id: 'xfer', booked_on: '2024-10-16', merchant_raw: 'Transfer Example', amount: 5000 });
   transfer.decision = {
     tx_id: 'xfer',
-    verdict: { type: 'exclude', reason: 'transfer' },
+    verdict: { type: 'category', category: 'Exclude/Self-transfer' },
     note: null,
     remember_merchant: true,
     decided_at: '2024-10-16T00:00:00.000Z',
     decided_by: 'ui',
     rev: 1
   };
+  const ignored = tx({ id: 'noise', booked_on: '2024-10-18', merchant_raw: 'Example Duplicate', amount: 700 });
+  ignored.decision = {
+    tx_id: 'noise',
+    verdict: { type: 'category', category: 'Exclude/Ignore' },
+    note: 'duplicate of a test row',
+    remember_merchant: false,
+    decided_at: '2024-10-18T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 1
+  };
   const open = tx({ id: 'shop', booked_on: '2024-10-13', merchant_raw: 'Shop Example', amount: 2000 });
-  const summary = summariseMonth([cafe, deli, transfer, open], cats);
+  const summary = summariseMonth([cafe, deli, transfer, ignored, open], cats);
   assert.equal(summary.spendCents, 1250 + 1001 + 2000);
-  assert.equal(summary.excludedCents, 5000);
+  assert.equal(summary.excludedCents, 5000 + 700);
+  assert.equal(summary.rows.some((row) => row.id.startsWith('Exclude/')), false);
   assert.equal(summary.rows.find((row) => row.id === 'coffee')?.cents, 1750);
   assert.equal(summary.rows.find((row) => row.id === 'uncategorised')?.cents, 2000);
 });
@@ -252,4 +263,44 @@ test('filterCards keeps needs-attention; all is unfiltered', () => {
     filterCards(cards, 'attention').map((card) => (card.kind === 'tx' ? card.tx.id : card.bill_id)),
     ['shop', 'low', 'flagged', 'example-rent']
   );
+
+  const self = tx({ id: 'self', booked_on: '2024-10-16', merchant_raw: 'Vault Example', amount: 5000 });
+  self.decision = {
+    tx_id: 'self',
+    verdict: { type: 'category', category: 'Exclude/Self-transfer' },
+    note: null,
+    remember_merchant: true,
+    decided_at: '2024-10-16T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 1
+  };
+  self.suggestion = {
+    verdict: { type: 'category', category: 'Exclude/Self-transfer' },
+    confidence: 0.9,
+    reasons: [],
+    flags: []
+  };
+  const ignoreNoted = tx({ id: 'noted', booked_on: '2024-10-17', merchant_raw: 'Noise Example', amount: 100 });
+  ignoreNoted.decision = {
+    tx_id: 'noted',
+    verdict: { type: 'category', category: 'Exclude/Ignore' },
+    note: 'duplicate of a test row',
+    remember_merchant: false,
+    decided_at: '2024-10-17T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 1
+  };
+  const ignoreEmpty = tx({ id: 'empty', booked_on: '2024-10-18', merchant_raw: 'Skip Example', amount: 200 });
+  ignoreEmpty.decision = {
+    tx_id: 'empty',
+    verdict: { type: 'category', category: 'Exclude/Ignore' },
+    note: null,
+    remember_merchant: false,
+    decided_at: '2024-10-18T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 1
+  };
+  assert.equal(needsAttention(self), false);
+  assert.equal(needsAttention(ignoreNoted), false);
+  assert.equal(needsAttention(ignoreEmpty), true);
 });

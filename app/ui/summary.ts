@@ -1,10 +1,7 @@
 import type { CardJson, Category, TxCardJson, VerdictJson } from './api.js';
+import { isIgnore, isNonSpending, PAID_FOR_SOMEONE_ID } from './buckets.js';
 
-export const PAID_FOR_SOMEONE_ID = 'Exclude/Paid-for-someone';
-
-export function isPaidForSomeone(id: string | null | undefined): boolean {
-  return id === PAID_FOR_SOMEONE_ID;
-}
+export { PAID_FOR_SOMEONE_ID };
 
 export const ATTENTION_CONFIDENCE = 0.7;
 
@@ -41,10 +38,17 @@ export function activeVerdict(card: TxCardJson): VerdictJson {
   return card.decision?.verdict ?? card.suggestion.verdict;
 }
 
+function ignoreWithoutReason(card: TxCardJson): boolean {
+  const verdict = card.decision?.verdict ?? card.suggestion.verdict;
+  if (verdict.type !== 'category' || !isIgnore(verdict.category)) return false;
+  return !card.decision?.note?.trim();
+}
+
 export function needsAttention(card: CardJson): boolean {
   if (typeof card.needs_attention === 'boolean') return card.needs_attention;
   if (card.kind === 'fixed_flag') return card.ack == null;
   if (card.suggestion.flags.some((flag) => ATTENTION_FLAGS.has(flag))) return true;
+  if (ignoreWithoutReason(card)) return true;
   if (card.decision) return false;
   if (card.suggestion.verdict.type === 'none') return true;
   return card.suggestion.confidence < ATTENTION_CONFIDENCE;
@@ -100,7 +104,7 @@ export function summariseMonth(cards: readonly CardJson[], categories: readonly 
   for (const card of cards) {
     if (card.kind === 'fixed_flag') continue;
     const verdict = activeVerdict(card);
-    if (verdict.type === 'exclude') {
+    if (verdict.type === 'exclude' || (verdict.type === 'category' && isNonSpending(verdict.category))) {
       excludedCents += card.tx.chf.amount_cents;
       continue;
     }
@@ -112,14 +116,16 @@ export function summariseMonth(cards: readonly CardJson[], categories: readonly 
       spendCents += remaining;
       add('uncategorised', 'Open', 'Uncategorised', remaining);
     } else if (verdict.type === 'category') {
-      if (isPaidForSomeone(verdict.category)) continue;
       const remaining = card.tx.chf.amount_cents + linkedIn;
       spendCents += remaining;
       const cat = labels.get(verdict.category);
       add(verdict.category, cat?.group ?? 'Other', cat?.leaf ?? verdict.category, remaining);
     } else {
       for (const part of verdict.parts) {
-        if (isPaidForSomeone(part.category)) continue;
+        if (isNonSpending(part.category)) {
+          excludedCents += part.amount_cents;
+          continue;
+        }
         spendCents += part.amount_cents;
         const cat = labels.get(part.category);
         add(part.category, cat?.group ?? 'Other', cat?.leaf ?? part.category, part.amount_cents);

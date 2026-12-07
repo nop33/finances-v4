@@ -1,7 +1,9 @@
+import { bucketIdForExcludeReason, isSelfTransfer, SELF_TRANSFER_ID } from './buckets.js';
 import type { CategoryId } from './ids.js';
 import { firstMatchingExcludeRule, type ExcludeRule } from './exclude.js';
 import { merchantKeyFromRaw, type MerchantMemory } from './merchant.js';
 import type { Cents } from './money.js';
+import type { TransferMatch } from './transfer.js';
 import type { Flag, Reason, Suggestion, Verdict } from './types.js';
 
 export type CategorisationRule = {
@@ -57,7 +59,7 @@ function flagsFor(tx: SuggestTx, memory: MerchantMemory | undefined): Flag[] {
   return flags;
 }
 
-function memoryReason(entry: MerchantMemory): Reason {
+function memoryReason(entry: MerchantMemory, merchantRaw: string): Reason {
   if (entry.verdict.type === 'exclude') {
     return {
       t: 'memory',
@@ -68,6 +70,9 @@ function memoryReason(entry: MerchantMemory): Reason {
   }
   const category =
     entry.verdict.type === 'category' ? entry.verdict.category : entry.verdict.parts[0]!.category;
+  if (isSelfTransfer(category)) {
+    return { t: 'own_account', payee: merchantRaw };
+  }
   return { t: 'memory', merchantKey: entry.merchantKey, uses: entry.uses, category };
 }
 
@@ -102,7 +107,7 @@ export function suggest(tx: SuggestTx, ctx: SuggestContext): Suggestion {
   const exclude = firstMatchingExcludeRule(tx, ctx.excludeRules);
   if (exclude) {
     return {
-      verdict: { type: 'exclude', reason: exclude.reason },
+      verdict: { type: 'category', category: bucketIdForExcludeReason(exclude.reason) },
       confidence: EXCLUDE_CONFIDENCE,
       reasons: [{ t: 'exclude_rule', label: exclude.label }],
       flags
@@ -112,7 +117,7 @@ export function suggest(tx: SuggestTx, ctx: SuggestContext): Suggestion {
   const rule = firstMatchingCategorisationRule(tx, ctx.categorisationRules);
 
   if (memory) {
-    const reasons: Reason[] = [memoryReason(memory)];
+    const reasons: Reason[] = [memoryReason(memory, tx.merchantRaw)];
     let confidence = memoryConfidence(memory.uses);
     const remembered = categoryOf(memory.verdict);
     if (rule && remembered !== undefined && remembered === rule.category) {
@@ -143,4 +148,44 @@ export function suggest(tx: SuggestTx, ctx: SuggestContext): Suggestion {
     },
     tx
   );
+}
+
+function pairReason(match: TransferMatch): Reason {
+  return {
+    t: 'self_transfer_pair',
+    counterpartId: match.counterpartId,
+    source: match.counterpartSource,
+    date: match.counterpartDate,
+    amount: match.counterpartAmount
+  };
+}
+
+function alreadySelfTransfer(suggestion: Suggestion): boolean {
+  return suggestion.verdict.type === 'category' && isSelfTransfer(suggestion.verdict.category);
+}
+
+/** Overlay pair detection onto a per-tx suggestion. Unique pairs beat memory; ambiguous only fills none. */
+export function applySelfTransferMatch(suggestion: Suggestion, match: TransferMatch | undefined): Suggestion {
+  if (!match) return suggestion;
+  const reason = pairReason(match);
+  if (match.unique) {
+    const flags = suggestion.flags.filter((flag) => flag !== 'new_merchant');
+    if (alreadySelfTransfer(suggestion)) {
+      return { ...suggestion, reasons: [...suggestion.reasons, reason], flags };
+    }
+    return {
+      ...suggestion,
+      verdict: { type: 'category', category: SELF_TRANSFER_ID },
+      confidence: match.confidence,
+      reasons: [reason],
+      flags
+    };
+  }
+  if (suggestion.verdict.type !== 'none') return suggestion;
+  return {
+    ...suggestion,
+    verdict: { type: 'category', category: SELF_TRANSFER_ID },
+    confidence: match.confidence,
+    reasons: [reason]
+  };
 }

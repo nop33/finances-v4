@@ -53,6 +53,24 @@ const CASES: Array<{ name: string; reasons: Reason[]; want: string }> = [
     want: 'exclude rule: Example broker transfer'
   },
   {
+    name: 'own account',
+    reasons: [{ t: 'own_account', payee: 'Example Exchange' }],
+    want: 'you marked Example Exchange as your own account'
+  },
+  {
+    name: 'self transfer pair',
+    reasons: [
+      {
+        t: 'self_transfer_pair',
+        counterpartId: txId('tx-in'),
+        source: 'neon',
+        date: '2026-11-12',
+        amount: cents(-5000)
+      }
+    ],
+    want: 'matches +50.00 on neon on 2026-11-12'
+  },
+  {
     name: 'memory and agreeing rule',
     reasons: [
       { t: 'memory', merchantKey: merchantKey('cafe example'), uses: 2, category: categoryId('coffee') },
