@@ -232,6 +232,176 @@ test('preflight flags a feed with import_batch_date coverage in another month', 
     );
     insertImportBatchDates(db, 'batch-1', ['2024-09-15']);
     seedCategories(db);
+    insertRawTransaction(db, sampleRaw());
+    decide(db, 'tx-cafe', { type: 'category', category: categoryId('coffee') }, { by: 'ui' });
+    const pf = preflight(db, '2024-10');
+    assert.deepEqual(pf.blockers, [{ kind: 'no_coverage', source: 'neon', account: 'neon-chf' }]);
+  } finally {
+    db.close();
+  }
+});
+
+test('preflight ignores an SBB-style per-order feed from a later month', () => {
+  const db = openStore();
+  try {
+    insertImportBatch(
+      db,
+      sampleBatch({
+        id: 'batch-sbb-oct',
+        sha256: '1'.repeat(64),
+        source: 'sbb',
+        account: '100000000010',
+        fileName: 'sbb-order-100000000010.txt',
+        minDate: '2024-10-05',
+        maxDate: '2024-10-05'
+      })
+    );
+    insertImportBatchDates(db, 'batch-sbb-oct', ['2024-10-05']);
+    seedCategories(db);
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-sbb-oct',
+        source: 'sbb',
+        account: '100000000010',
+        bookedOn: '2024-10-05',
+        merchantRaw: 'SBB EasyRide - Example Route',
+        merchantKey: 'sbb easyride - example route',
+        original: { amount: 840, currency: 'CHF' },
+        chf: { amount: 840, fx: null, status: 'ok' },
+        batchId: 'batch-sbb-oct'
+      })
+    );
+    decide(db, 'tx-sbb-oct', { type: 'category', category: categoryId('coffee') }, { by: 'ui' });
+
+    insertImportBatch(
+      db,
+      sampleBatch({
+        id: 'batch-sbb-nov',
+        sha256: '2'.repeat(64),
+        source: 'sbb',
+        account: '100000000011',
+        fileName: 'sbb-order-100000000011.txt',
+        receivedAt: '2024-11-09T12:00:00.000Z',
+        minDate: '2024-11-08',
+        maxDate: '2024-11-08'
+      })
+    );
+    insertImportBatchDates(db, 'batch-sbb-nov', ['2024-11-08']);
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-sbb-nov',
+        source: 'sbb',
+        account: '100000000011',
+        bookedOn: '2024-11-08',
+        merchantRaw: 'SBB EasyRide - Other Route',
+        merchantKey: 'sbb easyride - other route',
+        original: { amount: 920, currency: 'CHF' },
+        chf: { amount: 920, fx: null, status: 'ok' },
+        batchId: 'batch-sbb-nov'
+      })
+    );
+
+    const pf = preflight(db, '2024-10');
+    assert.deepEqual(
+      pf.blockers.filter((row) => row.kind === 'no_coverage'),
+      []
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('preflight ignores a stale account key with no transactions in the month', () => {
+  const db = openStore();
+  try {
+    insertImportBatch(
+      db,
+      sampleBatch({
+        id: 'batch-old',
+        sha256: '3'.repeat(64),
+        account: 'chf-old',
+        minDate: '2024-09-15',
+        maxDate: '2024-09-15'
+      })
+    );
+    insertImportBatchDates(db, 'batch-old', ['2024-09-15']);
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-old',
+        account: 'chf-old',
+        bookedOn: '2024-09-15',
+        batchId: 'batch-old'
+      })
+    );
+
+    insertImportBatch(
+      db,
+      sampleBatch({
+        id: 'batch-new',
+        sha256: '4'.repeat(64),
+        account: 'chf-new',
+        minDate: '2024-10-12',
+        maxDate: '2024-10-12'
+      })
+    );
+    insertImportBatchDates(db, 'batch-new', ['2024-10-12']);
+    seedCategories(db);
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-new',
+        account: 'chf-new',
+        bookedOn: '2024-10-12',
+        batchId: 'batch-new'
+      })
+    );
+    decide(db, 'tx-new', { type: 'category', category: categoryId('coffee') }, { by: 'ui' });
+
+    const pf = preflight(db, '2024-10');
+    assert.equal(
+      pf.blockers.some((row) => row.kind === 'no_coverage' && row.account === 'chf-old'),
+      false
+    );
+    assert.deepEqual(
+      pf.blockers.filter((row) => row.kind === 'no_coverage'),
+      []
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('preflight still flags a feed with month transactions whose latest import does not cover the month', () => {
+  const db = openStore();
+  try {
+    insertImportBatch(
+      db,
+      sampleBatch({
+        id: 'batch-sept',
+        sha256: '5'.repeat(64),
+        minDate: '2024-09-15',
+        maxDate: '2024-09-15'
+      })
+    );
+    insertImportBatchDates(db, 'batch-sept', ['2024-09-15']);
+    insertImportBatch(
+      db,
+      sampleBatch({
+        id: 'batch-nov',
+        sha256: '6'.repeat(64),
+        receivedAt: '2024-11-20T12:00:00.000Z',
+        minDate: '2024-11-08',
+        maxDate: '2024-11-08'
+      })
+    );
+    insertImportBatchDates(db, 'batch-nov', ['2024-11-08']);
+    seedCategories(db);
+    insertRawTransaction(db, sampleRaw({ batchId: 'batch-sept' }));
+    decide(db, 'tx-cafe', { type: 'category', category: categoryId('coffee') }, { by: 'ui' });
+
     const pf = preflight(db, '2024-10');
     assert.deepEqual(pf.blockers, [{ kind: 'no_coverage', source: 'neon', account: 'neon-chf' }]);
   } finally {
