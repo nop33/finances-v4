@@ -1091,12 +1091,15 @@ button.reason-tag {
   box-shadow: var(--shadow-card);
 }
 
+.breakdown-item:not(:last-child) {
+  border-bottom: 1px solid var(--color-line);
+}
+
 .breakdown-row {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 8px 12px;
   padding: 14px 8px;
-  border-bottom: 1px solid var(--color-line);
 }
 
 button.breakdown-row {
@@ -1111,21 +1114,13 @@ button.breakdown-row {
 }
 
 button.breakdown-row:focus:not(:focus-visible),
-button.sheet-line:focus:not(:focus-visible) {
+button.breakdown-tx:focus:not(:focus-visible) {
   outline: none;
 }
-
-.breakdown-row:last-child { border-bottom: 0; }
 
 .breakdown-name {
   font-weight: 750;
   letter-spacing: -0.02em;
-}
-
-.breakdown-group {
-  font-size: var(--fs-xs);
-  color: var(--color-ink-muted);
-  font-weight: 600;
 }
 
 .breakdown-amt {
@@ -1149,41 +1144,60 @@ button.sheet-line:focus:not(:focus-visible) {
   border-radius: inherit;
 }
 
-.dialog-sheet-body > .breakdown {
-  box-shadow: none;
-  background: transparent;
-  padding: 0;
+.breakdown-children {
+  padding: 0 0 8px 12px;
 }
 
-.sheet-rows {
-  display: flex;
-  flex-direction: column;
-}
-
-.sheet-rows .row {
-  box-shadow: none;
-  border-radius: 0;
-  padding: 8px 0;
-  background: transparent;
+.breakdown-children .breakdown-item:not(:last-child) {
   border-bottom: 1px solid var(--color-line);
 }
 
-.sheet-rows .row:last-child {
-  border-bottom: 0;
-}
-
-button.sheet-line {
+.breakdown-tx {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: baseline;
   width: 100%;
+  min-height: var(--tap);
+  padding: 10px 8px;
   border: 0;
   background: transparent;
   font: inherit;
   color: inherit;
   text-align: left;
+}
+
+button.breakdown-tx {
   cursor: pointer;
 }
 
-div.sheet-line {
-  cursor: default;
+.breakdown-tx-merchant {
+  min-width: 0;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breakdown-tx-date {
+  grid-column: 1;
+  color: var(--color-ink-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.breakdown-tx-amt {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.breakdown-tx-amt.accept {
+  color: var(--color-accept);
+}
+
+.breakdown-children > .breakdown-tx:not(:last-child) {
+  border-bottom: 1px solid var(--color-line);
 }
 
 .settings {
@@ -1342,28 +1356,6 @@ dialog.sheet-closing::backdrop {
 .dialog-sheet-header h2 {
   font-size: var(--fs-lg);
   letter-spacing: -0.03em;
-}
-
-.sheet-total {
-  font-weight: 750;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  color: var(--color-ink);
-}
-
-dialog.dialog-sheet.cat-tint .sheet-grabber::before {
-  background: var(--cat-bar, var(--color-line));
-}
-
-dialog.dialog-sheet.cat-tint .dialog-sheet-header {
-  background: var(--cat-bg, transparent);
-  color: var(--cat-ink, var(--color-ink));
-  border-bottom-color: color-mix(in srgb, var(--cat-bar, var(--color-line)) 28%, var(--color-line));
-}
-
-dialog.dialog-sheet.cat-tint .dialog-sheet-header h2,
-dialog.dialog-sheet.cat-tint .sheet-total {
-  color: var(--cat-ink, var(--color-ink));
 }
 
 .dialog-sheet-body {

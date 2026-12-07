@@ -278,7 +278,9 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.row-end\s*\{/);
     assert.match(css.text, /\.row-parts\s*\{/);
     assert.match(css.text, /\.bills-hero/);
-    assert.match(css.text, /dialog\.dialog-sheet\.cat-tint/);
+    assert.match(css.text, /\.breakdown-children/);
+    assert.match(css.text, /\.breakdown-tx/);
+    assert.doesNotMatch(css.text, /dialog\.dialog-sheet\.cat-tint/);
     assert.match(css.text, /\.summary-metrics/);
     assert.match(css.text, /\.summary-heading/);
     assert.match(css.text, /grid-template-columns:\s*repeat\(5, 1fr\)/);
@@ -296,7 +298,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(page.text, /id="add-bill"/);
     assert.match(page.text, /id="bills-view"/);
     assert.match(page.text, /<dialog id="detail" class="dialog-sheet"/);
-    assert.match(page.text, /<dialog id="breakdown" class="dialog-sheet"/);
+    assert.doesNotMatch(page.text, /id="breakdown"|breakdown-title|breakdown-body/);
     assert.match(page.text, /sheet-grabber/);
     assert.doesNotMatch(page.text, /modal-close|detail-close|picker-close|split-close|note-close|breakdown-close|confirm-all-close|&times;/);
     assert.doesNotMatch(page.text, /id="mark-all"|id="confirm-all"|id="progress"/);
@@ -310,6 +312,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(page.text, /id="review-view"|id="card-container"|data-view="review"/);
     assert.doesNotMatch(appJs.text, /bindSwipe|flyOff|swipe-stamp/);
     assert.match(appJs.text, /changeCategoryBody|openDetail/);
+    assert.match(appJs.text, /toggleAccordion|aria-expanded/);
+    assert.doesNotMatch(appJs.text, /openGroupBreakdown|openLeafBreakdown|breakdownEl|breakdownView/);
     assert.match(appJs.text, /Update bill from this month/);
     assert.match(appJs.text, /renderBills|openBillSheet/);
     assert.doesNotMatch(appJs.text, /markAllShown|toggleRowReviewed|playCheckPop|paintProgress/);
@@ -356,6 +360,10 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.category-add\b/);
     assert.match(css.text, /\.category-add-form/);
 
+    const accordionJs = await call(origin, '/ui/accordion.js');
+    assert.equal(accordionJs.status, 200);
+    assert.match(accordionJs.text, /toggleAccordion/);
+
     const sheetJs = await call(origin, '/ui/sheet.js');
     assert.equal(sheetJs.status, 200);
     assert.match(sheetJs.text, /pullDownToClose/);
@@ -370,6 +378,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(swipeJs.text, /bindSwipe|flyOff|swipe-stamp/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/swipe\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/bills\.js/);
+    assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/accordion\.js/);
 
     const billsJs = await call(origin, '/ui/bills.js');
     assert.equal(billsJs.status, 200);
