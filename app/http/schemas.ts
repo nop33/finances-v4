@@ -387,6 +387,7 @@ export type ParsedBillWrite = {
   merchantPatterns?: string[];
   coverAnyAmount?: boolean;
   shareOf?: boolean | { numerator: number; denominator: number };
+  paidBackCents?: number;
   cancelledOn?: string | null;
   endsOn?: string | null;
   ended?: boolean;
@@ -405,6 +406,7 @@ const BILL_WRITE_KEYS = [
   'merchant_patterns',
   'cover_any_amount',
   'share_of',
+  'paid_back_cents',
   'cancelled_on',
   'ends_on',
   'ended'
@@ -425,6 +427,7 @@ function parseBillWrite(value: unknown, path: string, required: boolean): Parsed
   const merchantPatterns = optionalStringArray(obj, 'merchant_patterns', path);
   const coverAnyAmount = optionalBool(obj, 'cover_any_amount', path);
   const shareOf = optionalShare(obj, 'share_of', path);
+  const paidBackCents = optionalInt(obj, 'paid_back_cents', path);
   const cancelledOn = optionalNullableString(obj, 'cancelled_on', path);
   const endsOn = optionalNullableString(obj, 'ends_on', path);
   const ended = optionalBool(obj, 'ended', path);
@@ -448,6 +451,10 @@ function parseBillWrite(value: unknown, path: string, required: boolean): Parsed
   if (merchantPatterns !== undefined) parsed.merchantPatterns = merchantPatterns;
   if (coverAnyAmount !== undefined) parsed.coverAnyAmount = coverAnyAmount;
   if (shareOf !== undefined) parsed.shareOf = shareOf;
+  if (paidBackCents !== undefined) {
+    if (paidBackCents < 0) fail(`${path}.paid_back_cents must be >= 0`);
+    parsed.paidBackCents = paidBackCents;
+  }
   if (ended !== undefined) parsed.ended = ended;
   if (required) {
     if (!parsed.effectiveFrom) fail(`${path}.effective_from is required`);

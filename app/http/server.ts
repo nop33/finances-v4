@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import {
+  billNetCents,
   billShareOf,
   buildLedger,
   categoryId,
@@ -364,6 +365,8 @@ function billJson(
     effective_from: row.effectiveFrom,
     amount_cents: row.amount,
     charge_cents: expectedChargeCents(domain),
+    paid_back_cents: row.paidBackCents,
+    net_cents: billNetCents(domain),
     category: row.category,
     label: row.label,
     period_months: row.periodMonths,
@@ -398,6 +401,7 @@ function writeFromParsed(parsed: ParsedBillWrite): Partial<Parameters<typeof cre
   if (parsed.merchantPatterns) write.merchantPatterns = parsed.merchantPatterns;
   if (parsed.coverAnyAmount !== undefined) write.coverAnyAmount = parsed.coverAnyAmount;
   if (parsed.shareOf !== undefined) write.shareOf = parsed.shareOf;
+  if (parsed.paidBackCents !== undefined) write.paidBackCents = parsed.paidBackCents;
   if (parsed.cancelledOn !== undefined) write.cancelledOn = parsed.cancelledOn;
   if (parsed.endsOn !== undefined) write.endsOn = parsed.endsOn;
   if (parsed.ended !== undefined) write.ended = parsed.ended;

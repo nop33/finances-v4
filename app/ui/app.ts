@@ -37,9 +37,11 @@ import {
 import {
   BILL_GROUP_LABEL,
   BILL_GROUP_ORDER,
+  billNetCents,
   frequencyLabel,
   groupMonthlyTotal,
   monthlyFromCharge,
+  paidBackRowHint,
   partitionBills,
   shareCaption,
   shareRowHint
@@ -171,6 +173,7 @@ type BillDraft = {
   shared: boolean;
   shareNum: string;
   shareDen: string;
+  paidBack: string;
   versions: BillJson[];
   cancelledOn: string | null;
   endsOn: string;
@@ -1686,6 +1689,7 @@ function draftFromBill(row: BillJson): BillDraft {
     shared: row.shared || !!share,
     shareNum: String(share?.numerator ?? 1),
     shareDen: String(share?.denominator ?? 1),
+    paidBack: row.paid_back_cents ? formatAmountNumber(row.paid_back_cents) : '',
     versions: row.versions ?? [row],
     cancelledOn: row.cancelled_on,
     endsOn: row.ends_on ?? '',
@@ -1708,6 +1712,7 @@ function emptyDraft(): BillDraft {
     shared: false,
     shareNum: '1',
     shareDen: '1',
+    paidBack: '',
     versions: [],
     cancelledOn: null,
     endsOn: '',
@@ -1725,6 +1730,7 @@ function readBillFields(): void {
   const patterns = document.getElementById('bill-patterns');
   const shareNum = document.getElementById('bill-share-num');
   const shareDen = document.getElementById('bill-share-den');
+  const paidBack = document.getElementById('bill-paid-back');
   const ends = document.getElementById('bill-ends-on');
   const from = document.getElementById('bill-from-month');
   if (label instanceof HTMLInputElement) billDraft.label = label.value;
@@ -1734,6 +1740,7 @@ function readBillFields(): void {
   if (patterns instanceof HTMLTextAreaElement) billDraft.merchantPatterns = patterns.value;
   if (shareNum instanceof HTMLInputElement) billDraft.shareNum = shareNum.value;
   if (shareDen instanceof HTMLInputElement) billDraft.shareDen = shareDen.value;
+  if (paidBack instanceof HTMLInputElement) billDraft.paidBack = paidBack.value;
   if (ends instanceof HTMLInputElement) billDraft.endsOn = ends.value;
   if (from instanceof HTMLInputElement) billDraft.changeFromMonth = from.value;
 }
@@ -1743,6 +1750,8 @@ function billWriteBody(effectiveFrom: string): Parameters<typeof createBill>[0] 
   const charge = parseChfToCents(billDraft.charge);
   const share = draftShare();
   const amount = monthlyFromCharge(charge, billDraft.periodMonths, share);
+  const paidBackRaw = billDraft.paidBack.trim();
+  const paidBack = paidBackRaw ? parseChfToCents(paidBackRaw) : 0;
   const patterns = billDraft.merchantPatterns
     .split('\n')
     .map((row) => row.trim())
@@ -1757,7 +1766,8 @@ function billWriteBody(effectiveFrom: string): Parameters<typeof createBill>[0] 
     next_renewal: billDraft.nextRenewal || null,
     group: billDraft.group,
     merchant_patterns: patterns,
-    share_of: share
+    share_of: share,
+    paid_back_cents: paidBack
   };
 }
 
@@ -1872,12 +1882,13 @@ function renderBillRow(row: BillJson): HTMLButtonElement {
   chip.textContent = row.status?.chip ?? 'Active';
   meta.appendChild(chip);
   ident.append(title, meta);
-  const hint = shareRowHint(row);
+  const paidHint = paidBackRowHint(row);
+  const hint = paidHint ?? shareRowHint(row);
   const end = document.createElement('div');
   end.className = 'bill-end';
   const amt = document.createElement('div');
   amt.className = 'bill-amt';
-  amt.textContent = formatChf(row.amount_cents);
+  amt.textContent = formatChf(billNetCents(row));
   const muted = document.createElement('div');
   muted.className = 'bill-amt-muted';
   muted.textContent = hint
@@ -1944,6 +1955,12 @@ function renderBillSheet(): void {
   charge.inputMode = 'decimal';
   charge.value = draft.charge;
   charge.placeholder = '20.00';
+  const paidBack = document.createElement('input');
+  paidBack.id = 'bill-paid-back';
+  paidBack.type = 'text';
+  paidBack.inputMode = 'decimal';
+  paidBack.value = draft.paidBack;
+  paidBack.placeholder = '0.00';
   const period = document.createElement('input');
   period.id = 'bill-period';
   period.type = 'number';
@@ -1975,6 +1992,7 @@ function renderBillSheet(): void {
     field('Group', groups),
     field('Category', cat),
     field('Amount per charge', charge),
+    field('Paid back by others', paidBack),
     field('Frequency (months)', period),
     field('Next renewal', next),
     field('Merchant patterns', patterns),
@@ -2019,7 +2037,7 @@ function renderBillSheet(): void {
       const row = document.createElement('div');
       row.className = 'bill-history-row';
       const left = document.createElement('span');
-      left.textContent = formatChf(ver.amount_cents);
+      left.textContent = formatChf(billNetCents(ver));
       const right = document.createElement('span');
       right.textContent = `from ${ver.effective_from}`;
       row.append(left, right);

@@ -11,6 +11,7 @@ import {
   expectedChargeCents,
   fixedLineId,
   frequencyLabel,
+  billNetCents,
   groupTotals,
   hasMerchantPattern,
   isBillActive,
@@ -575,6 +576,33 @@ test('groupTotals counts the owner share not the family-plan charge', () => {
   assert.equal(got.apps, 400);
   assert.equal(got.bills, 0);
   assert.equal(got.total, 0);
+});
+
+test('groupTotals subtract paidBack and leave matchBills on the full charge', () => {
+  const today = isoDate('2026-12-07');
+  const rent = bill({
+    billId: 'example-rent',
+    label: 'Example Rent',
+    amount: cents(300000),
+    paidBackCents: cents(180000),
+    merchantPatterns: ['example landlord']
+  });
+  assert.equal(billNetCents(rent), 120000);
+  assert.equal(expectedChargeCents(rent), 300000);
+  const got = groupTotals([rent], today);
+  assert.equal(got.bills, 120000);
+  assert.equal(got.total, 120000);
+  const matched = matchBills(OCT, [rent], [charge('bank1', 'Example Landlord Inc', 300000)], []);
+  assert.equal(matched.lines[0]?.amount, 300000);
+  assert.deepEqual(matched.coverage, [{ txId: txId('bank1'), billId: 'example-rent' }]);
+  assert.deepEqual(matched.flags, []);
+});
+
+test('assertFixedBill rejects negative paidBackCents', () => {
+  assert.throws(
+    () => assertFixedBill(bill({ billId: 'x', label: 'X', paidBackCents: cents(-1) })),
+    /invalid paidBackCents/
+  );
 });
 
 test('shareOf fraction matches the full charge and counts the owner share', () => {

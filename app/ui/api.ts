@@ -130,6 +130,8 @@ export type BillJson = {
   effective_from: string;
   amount_cents: number;
   charge_cents: number;
+  paid_back_cents: number;
+  net_cents: number;
   category: string;
   label: string;
   period_months: number;
@@ -171,6 +173,7 @@ export type BillWriteBody = {
   merchant_patterns?: string[];
   cover_any_amount?: boolean;
   share_of?: BillShareJson | boolean | null;
+  paid_back_cents?: number;
   cancelled_on?: string | null;
   ends_on?: string | null;
   ended?: boolean;

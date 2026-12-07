@@ -38,6 +38,7 @@ export type BillWrite = {
   merchantPatterns?: string[];
   coverAnyAmount?: boolean;
   shareOf?: boolean | BillShare;
+  paidBackCents?: number;
   cancelledOn?: string | null;
   endsOn?: string | null;
   ended?: boolean;
@@ -85,6 +86,7 @@ function fromStored(row: StoredFixedBill, over: Partial<BillWrite> = {}): BillIn
     merchantPatterns: over.merchantPatterns ?? row.merchantPatterns,
     coverAnyAmount: over.coverAnyAmount ?? row.coverAnyAmount,
     shareOf,
+    paidBackCents: over.paidBackCents !== undefined ? over.paidBackCents : row.paidBackCents,
     ended: over.ended ?? row.ended
   };
   if (renewalMonth != null) input.renewalMonth = renewalMonth;
@@ -115,6 +117,7 @@ export function createBill(db: Db, write: BillWrite): StoredFixedBill {
     merchantPatterns: write.merchantPatterns,
     coverAnyAmount: write.coverAnyAmount,
     shareOf: write.shareOf,
+    paidBackCents: write.paidBackCents,
     cancelledOn: write.cancelledOn ?? undefined,
     endsOn: write.endsOn ?? undefined,
     ended: write.ended

@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BillJson } from './api.js';
 import {
+  billNetCents,
   frequencyLabel,
   groupMonthlyTotal,
   monthlyFromCharge,
+  paidBackRowHint,
   partitionBills,
   shareCaption,
   shareRowHint
@@ -16,6 +18,8 @@ function bill(over: Partial<BillJson> & Pick<BillJson, 'bill_id' | 'label'>): Bi
     effective_from: '2026-01',
     amount_cents: 1500,
     charge_cents: 1500,
+    paid_back_cents: 0,
+    net_cents: 1500,
     category: 'tech-phone',
     period_months: 1,
     renewal_month: null,
@@ -82,9 +86,27 @@ test('share captions use the fraction and charge', () => {
     label: 'Example Family Music',
     amount_cents: 400,
     charge_cents: 2000,
+    net_cents: 400,
     shared: true,
     share_of: { numerator: 1, denominator: 5 }
   });
   assert.equal(shareCaption(music), 'Shared — your share 1/5');
   assert.equal(shareRowHint(music), 'Charge 20.00/mo · your share 4.00');
+});
+
+test('paidBack is distinct from shareOf and nets the owner share', () => {
+  const rent = bill({
+    bill_id: 'example-rent',
+    label: 'Example Rent',
+    group: 'bills',
+    amount_cents: 300000,
+    charge_cents: 300000,
+    paid_back_cents: 180000,
+    net_cents: 120000
+  });
+  assert.equal(billNetCents(rent), 120000);
+  assert.equal(paidBackRowHint(rent), 'charge 3,000 · others pay back 1,800');
+  assert.equal(shareCaption(rent), null);
+  assert.equal(shareRowHint(rent), null);
+  assert.equal(groupMonthlyTotal([rent]), 120000);
 });

@@ -401,6 +401,13 @@ FROM fixed_bill;
 DROP TABLE fixed_bill;
 ALTER TABLE fixed_bill_v13 RENAME TO fixed_bill;
 `
+  },
+  {
+    id: 14,
+    name: '0014_bill_paid_back',
+    sql: `
+ALTER TABLE fixed_bill ADD COLUMN paid_back_cents INTEGER NOT NULL DEFAULT 0 CHECK (paid_back_cents >= 0);
+`
   }
 ];
 

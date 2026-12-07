@@ -52,8 +52,8 @@ test('openStore enables foreign keys and applies numbered migrations', () => {
       applied.map((row) => ({ id: row.id, name: row.name })),
       MIGRATIONS.map((m) => ({ id: m.id, name: m.name }))
     );
-    assert.equal(SCHEMA_VERSION, 13);
-    assert.equal(MIGRATIONS.at(-1)?.name, '0013_bills_lifecycle');
+    assert.equal(SCHEMA_VERSION, 14);
+    assert.equal(MIGRATIONS.at(-1)?.name, '0014_bill_paid_back');
     const paid = db.prepare('SELECT id, sheet_column FROM category WHERE id = ?').get(
       'Exclude/Paid-for-someone'
     ) as { id: string; sheet_column: string | null } | undefined;
@@ -253,6 +253,34 @@ test('0013 copies existing bills and allows periodMonths up to 60', () => {
       period_months: number;
     };
     assert.equal(deal.period_months, 27);
+  } finally {
+    db.close();
+  }
+});
+
+test('0014 defaults paid_back_cents to 0 on existing bills', () => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  try {
+    applyUpTo(db, 13);
+    db.prepare(
+      `INSERT INTO category (id, "group", leaf, tier, active, sheet_column)
+       VALUES ('living-rent', 'Living', 'Rent', 'need', 1, NULL)`
+    ).run();
+    db.prepare(
+      `INSERT INTO fixed_bill (
+        bill_id, version, effective_from, amount_cents, category_id, label,
+        period_months, renewal_month, next_renewal, bill_group, merchant_patterns,
+        cover_any_amount, share_of, share_numerator, share_denominator, cancelled_on, ends_on, ended
+      ) VALUES ('example-rent', 1, '2024-01', 300000, 'living-rent', 'Example Rent',
+        1, NULL, NULL, 'bills', '["example landlord"]', 0, 0, 1, 1, NULL, NULL, 0)`
+    ).run();
+    migrate(db);
+    const row = db.prepare(
+      `SELECT amount_cents, paid_back_cents FROM fixed_bill WHERE bill_id = 'example-rent'`
+    ).get() as { amount_cents: number; paid_back_cents: number };
+    assert.equal(row.amount_cents, 300000);
+    assert.equal(row.paid_back_cents, 0);
   } finally {
     db.close();
   }

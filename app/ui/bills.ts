@@ -37,6 +37,29 @@ export function shareRowHint(bill: Pick<BillJson, 'shared' | 'share_of' | 'charg
   return `Charge ${(chargeMonthly / 100).toFixed(2)}/mo · your share ${(bill.amount_cents / 100).toFixed(2)}`;
 }
 
+export function billNetCents(bill: Pick<BillJson, 'amount_cents' | 'paid_back_cents'>): number {
+  return bill.amount_cents - (bill.paid_back_cents ?? 0);
+}
+
+function formatMajor(cents: number): string {
+  const abs = Math.abs(cents);
+  const whole = Math.trunc(abs / 100);
+  const frac = abs % 100;
+  const grouped = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  if (frac === 0) return grouped;
+  return `${grouped}.${String(frac).padStart(2, '0')}`;
+}
+
+export function paidBackRowHint(
+  bill: Pick<BillJson, 'paid_back_cents' | 'charge_cents' | 'amount_cents' | 'period_months'>
+): string | null {
+  const paidBack = bill.paid_back_cents ?? 0;
+  if (paidBack <= 0) return null;
+  const period = bill.period_months || 1;
+  const chargeMonthly = Math.round(bill.charge_cents / period);
+  return `charge ${formatMajor(chargeMonthly)} · others pay back ${formatMajor(paidBack)}`;
+}
+
 export function partitionBills(bills: readonly BillJson[]): {
   live: Record<BillGroup, BillJson[]>;
   ended: BillJson[];
@@ -58,5 +81,5 @@ export function partitionBills(bills: readonly BillJson[]): {
 }
 
 export function groupMonthlyTotal(rows: readonly BillJson[]): number {
-  return rows.reduce((sum, row) => sum + row.amount_cents, 0);
+  return rows.reduce((sum, row) => sum + billNetCents(row), 0);
 }
