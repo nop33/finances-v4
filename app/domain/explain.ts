@@ -26,6 +26,9 @@ function explainReason(reason: Reason): string {
     case 'self_transfer_pair':
       return `matches ${formatPairAmount(reason.amount)} on ${reason.source} on ${reason.date}`;
     case 'fixed_bill':
+      if (reason.paidLate && reason.coversMonth) {
+        return `covers ${reason.billId} for ${reason.coversMonth} (paid late)`;
+      }
       return `fixed bill: ${reason.billId}`;
     case 'splitwise_link':
       return `splitwise: ${reason.txId}`;

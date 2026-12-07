@@ -50,8 +50,13 @@ function bill(over: Partial<FixedBill> & Pick<FixedBill, 'billId' | 'label'>): F
   };
 }
 
-function charge(id: string, merchant: string, amount: number): BillCharge {
-  return { id: txId(id), merchant, amount: cents(amount) };
+function charge(id: string, merchant: string, amount: number, bookedOn?: string): BillCharge {
+  return {
+    id: txId(id),
+    merchant,
+    amount: cents(amount),
+    ...(bookedOn ? { bookedOn: isoDate(bookedOn) } : {})
+  };
 }
 
 const EXAMPLE_RENT = bill({
@@ -350,7 +355,7 @@ test('matchBills does not guess which off-amount charge is the bill', () => {
   assert.deepEqual(got.flags, [{ billId: 'example-rent', kind: 'missing' }]);
 });
 
-test('coverAnyAmount covers the closest charge when several matches are off band', () => {
+test('coverAnyAmount covers every matching charge in the month', () => {
   const rent = { ...EXAMPLE_RENT, coverAnyAmount: true };
   const got = matchBills(
     OCT,
@@ -358,8 +363,13 @@ test('coverAnyAmount covers the closest charge when several matches are off band
     [charge('bank1', 'Example Landlord A', 240000), charge('bank2', 'Example Landlord B', 160000)],
     []
   );
-  assert.deepEqual(got.coverage, [{ txId: txId('bank2'), billId: 'example-rent' }]);
+  assert.deepEqual(got.coverage, [
+    { txId: txId('bank1'), billId: 'example-rent' },
+    { txId: txId('bank2'), billId: 'example-rent' }
+  ]);
   assert.deepEqual(got.flags, [{ billId: 'example-rent', kind: 'fixed_changed' }]);
+  assert.equal(got.lines.length, 1);
+  assert.equal(got.lines[0]?.amount, 80000);
 });
 
 test('turning off coverAnyAmount uncovers an off-band charge', () => {
@@ -638,5 +648,81 @@ test('upcomingRenewals lists nextRenewal dates in the next 30 days', () => {
   assert.equal(got.length, 1);
   assert.equal(got[0]?.bill.billId, 'example-streaming');
   assert.equal(nextRenewalOnOrAfter(soon, today), '2026-12-20');
+});
+
+test('late payment: surplus in M+1 covers missing M with the earliest charge', () => {
+  const health = bill({
+    billId: 'example-health',
+    label: 'Example Health',
+    category: INSURANCE,
+    amount: cents(10000),
+    coverAnyAmount: true,
+    merchantPatterns: ['example health fund']
+  });
+  const txs = [
+    charge('health-late', 'Example Health Fund', 10000, '2024-11-02'),
+    charge('health-nov', 'Example Health Fund', 10000, '2024-11-30')
+  ];
+  const oct = matchBills(OCT, [health], txs, []);
+  assert.equal(oct.lines.length, 1);
+  assert.equal(oct.lines[0]?.amount, 10000);
+  assert.deepEqual(oct.coverage, []);
+  assert.deepEqual(oct.flags, []);
+
+  const nov = matchBills(NOV, [health], txs, []);
+  assert.equal(nov.lines.length, 1);
+  assert.equal(nov.lines[0]?.amount, 10000);
+  assert.deepEqual(nov.flags, []);
+  assert.deepEqual(nov.coverage, [
+    { txId: txId('health-late'), billId: 'example-health', coversMonth: OCT, paidLate: true },
+    { txId: txId('health-nov'), billId: 'example-health' }
+  ]);
+});
+
+test('coverAnyAmount covers three in-month cleaning charges', () => {
+  const cleaning = bill({
+    billId: 'example-cleaning',
+    label: 'Example Cleaning',
+    category: GYM,
+    amount: cents(8000),
+    effectiveFrom: OCT,
+    coverAnyAmount: true,
+    merchantPatterns: ['example tidy crew']
+  });
+  const txs = [
+    charge('clean-1', 'Example Tidy Crew', 4500, '2024-10-05'),
+    charge('clean-2', 'Example Tidy Crew', 9200, '2024-10-19'),
+    charge('clean-3', 'Example Tidy Crew', 11000, '2024-10-31')
+  ];
+  const got = matchBills(OCT, [cleaning], txs, []);
+  assert.equal(got.lines.length, 1);
+  assert.equal(got.lines[0]?.amount, 8000);
+  assert.deepEqual(
+    got.coverage.map((row) => row.txId),
+    [txId('clean-1'), txId('clean-2'), txId('clean-3')]
+  );
+  assert.deepEqual(got.flags, [{ billId: 'example-cleaning', kind: 'fixed_changed' }]);
+});
+
+test('a surplus charge stays uncovered when the previous month is not missing', () => {
+  const phone = bill({
+    billId: 'example-phone',
+    label: 'Example Phone',
+    category: PHONE,
+    amount: cents(4000),
+    merchantPatterns: ['example carrier']
+  });
+  const txs = [
+    charge('oct-phone', 'Example Carrier', 4000, '2024-10-28'),
+    charge('nov-phone-a', 'Example Carrier', 4000, '2024-11-05'),
+    charge('nov-phone-b', 'Example Carrier', 4000, '2024-11-20')
+  ];
+  const oct = matchBills(OCT, [phone], txs, []);
+  assert.deepEqual(oct.coverage, [{ txId: txId('oct-phone'), billId: 'example-phone' }]);
+  assert.deepEqual(oct.flags, []);
+
+  const nov = matchBills(NOV, [phone], txs, []);
+  assert.deepEqual(nov.coverage, [{ txId: txId('nov-phone-a'), billId: 'example-phone' }]);
+  assert.deepEqual(nov.flags, []);
 });
 

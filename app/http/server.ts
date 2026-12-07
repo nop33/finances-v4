@@ -234,7 +234,14 @@ function reasonJson(reason: Reason): unknown {
         ...money(reason.amount, 'CHF')
       };
     case 'fixed_bill':
-      return { t: 'fixed_bill', bill_id: reason.billId, ...money(reason.expected, 'CHF') };
+      return {
+        t: 'fixed_bill',
+        bill_id: reason.billId,
+        ...money(reason.expected, 'CHF'),
+        ...(reason.paidLate && reason.coversMonth
+          ? { covers_month: reason.coversMonth, paid_late: true }
+          : {})
+      };
     case 'splitwise_link':
       return { t: 'splitwise_link', tx_id: reason.txId };
     case 'none':

@@ -1,6 +1,7 @@
 import type { IsoDate, YearMonth } from './dates.js';
 import {
   addDays,
+  addMonths,
   addMonthsToDate,
   formatDayMonth,
   isoDate,
@@ -51,6 +52,7 @@ export type BillCharge = {
   id: TxId;
   merchant: string;
   amount: Cents;
+  bookedOn?: IsoDate;
 };
 
 export type FixedAck = {
@@ -72,6 +74,8 @@ export type FixedLine = {
 export type FixedCoverage = {
   txId: TxId;
   billId: string;
+  coversMonth?: YearMonth;
+  paidLate?: boolean;
 };
 
 export type FixedFlag = {
@@ -267,6 +271,9 @@ export function matchBills(
   const flags: FixedFlag[] = [];
   const coveredIds = new Set<string>();
   const acked = ackKeys(month, acks);
+  const prev = addMonths(month, -1);
+  const next = addMonths(month, 1);
+  const prevBills = new Map(effectiveBills(prev, bills).map((row) => [row.billId, row]));
 
   for (const bill of effectiveBills(month, bills)) {
     assertFixedBill(bill);
@@ -281,10 +288,15 @@ export function matchBills(
 
     if (!hasMerchantPattern(bill)) continue;
 
-    const picked = pickCoverage(bill, txs, month, coveredIds);
-    if (picked.cover) {
-      coveredIds.add(picked.cover.id);
-      coverage.push({ txId: picked.cover.id, billId: bill.billId });
+    const picked = pickCoverage(bill, txs, month, coveredIds, prevBills.get(bill.billId), prev, next);
+    for (const row of picked.covers) {
+      coveredIds.add(row.tx.id);
+      const item: FixedCoverage = { txId: row.tx.id, billId: bill.billId };
+      if (row.paidLate) {
+        item.coversMonth = row.coversMonth;
+        item.paidLate = true;
+      }
+      coverage.push(item);
     }
     if (picked.missing) pushFlag(flags, acked, bill.billId, 'missing');
     if (picked.changed) pushFlag(flags, acked, bill.billId, 'fixed_changed');
@@ -423,39 +435,92 @@ function closestCharge(txs: readonly BillCharge[], expected: Cents): BillCharge 
   );
 }
 
-function pickCoverage(
+function chargeMonth(tx: BillCharge, fallback: YearMonth): YearMonth {
+  return tx.bookedOn ? yearMonthOf(tx.bookedOn) : fallback;
+}
+
+function byBookedThenId(a: BillCharge, b: BillCharge): number {
+  return (a.bookedOn ?? '').localeCompare(b.bookedOn ?? '') || a.id.localeCompare(b.id);
+}
+
+function eligibleCharges(
   bill: FixedBill,
   txs: readonly BillCharge[],
-  month: YearMonth,
   coveredIds: Set<string>
-): { cover?: BillCharge; missing: boolean; changed: boolean } {
-  const due = isBillDue(bill, month);
+): BillCharge[] {
   const expected = expectedChargeCents(bill);
   const patternMatches = txs.filter(
     (tx) => !coveredIds.has(tx.id) && matchesBillPattern(tx.merchant, bill)
   );
+  if (bill.coverAnyAmount) return patternMatches;
   const inBand = patternMatches.filter((tx) => amountsMatchBill(tx.amount, expected));
+  if (inBand.length > 0) return inBand;
+  return patternMatches.filter((tx) => isSharedBill(bill) && tx.amount >= expected);
+}
 
+function localCovers(bill: FixedBill, eligible: readonly BillCharge[]): BillCharge[] {
+  if (eligible.length === 0) return [];
+  if (bill.coverAnyAmount) return [...eligible];
+  return [closestCharge(eligible, expectedChargeCents(bill))];
+}
+
+function changedOf(bill: FixedBill, covers: readonly BillCharge[]): boolean {
+  if (covers.length === 0) return false;
+  const expected = expectedChargeCents(bill);
+  const inBand = covers.filter((tx) => amountsMatchBill(tx.amount, expected));
   if (inBand.length > 0) {
-    const cover = closestCharge(inBand, expected);
-    return {
-      cover,
-      missing: false,
-      changed: percentOff(cover.amount, expected) > 2
-    };
+    return percentOff(closestCharge(inBand, expected).amount, expected) > 2;
   }
+  return !isSharedBill(bill);
+}
 
-  const offBand = patternMatches.filter(
-    (tx) => bill.coverAnyAmount || (isSharedBill(bill) && tx.amount >= expected)
+type PickedCover = { tx: BillCharge; coversMonth: YearMonth; paidLate: boolean };
+
+function pickCoverage(
+  bill: FixedBill,
+  txs: readonly BillCharge[],
+  month: YearMonth,
+  coveredIds: Set<string>,
+  prevBill: FixedBill | undefined,
+  prev: YearMonth,
+  next: YearMonth
+): { covers: PickedCover[]; missing: boolean; changed: boolean } {
+  const due = isBillDue(bill, month);
+  const currEligible = eligibleCharges(
+    bill,
+    txs.filter((tx) => chargeMonth(tx, month) === month),
+    coveredIds
   );
-  if (offBand.length > 0) {
-    const cover = closestCharge(offBand, expected);
-    return {
-      cover,
-      missing: false,
-      changed: !isSharedBill(bill)
-    };
+
+  let late: BillCharge | undefined;
+  let pool = currEligible;
+  const datedCurr = currEligible.filter((tx) => tx.bookedOn);
+  if (prevBill && hasMerchantPattern(prevBill) && isBillDue(prevBill, prev) && datedCurr.length >= 2) {
+    const prevEligible = eligibleCharges(
+      prevBill,
+      txs.filter((tx) => chargeMonth(tx, month) === prev),
+      coveredIds
+    );
+    if (localCovers(prevBill, prevEligible).length === 0) {
+      late = [...datedCurr].sort(byBookedThenId)[0];
+      pool = currEligible.filter((tx) => tx.id !== late!.id);
+    }
   }
 
-  return { missing: due, changed: false };
+  const local = localCovers(bill, pool);
+  const nextEligible = eligibleCharges(
+    bill,
+    txs.filter((tx) => chargeMonth(tx, month) === next && tx.bookedOn),
+    coveredIds
+  );
+  const coveredByLateNext = due && local.length === 0 && nextEligible.length >= 2;
+
+  const covers: PickedCover[] = local.map((tx) => ({ tx, coversMonth: month, paidLate: false }));
+  if (late) covers.push({ tx: late, coversMonth: prev, paidLate: true });
+
+  return {
+    covers,
+    missing: due && local.length === 0 && !coveredByLateNext,
+    changed: changedOf(bill, local)
+  };
 }

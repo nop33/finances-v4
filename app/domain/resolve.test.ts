@@ -13,6 +13,7 @@ import type { Category, Decision, RawTransaction } from './types.js';
 import type { FixedAck, FixedBill } from './fixed.js';
 
 const OCT = yearMonth('2024-10');
+const NOV = yearMonth('2024-11');
 const COFFEE = categoryId('coffee');
 const SNACKS = categoryId('snacks');
 const RENT = categoryId('living-rent');
@@ -600,4 +601,112 @@ test('splitwise matching is unchanged when a paid-for-someone row is present', (
   assert.equal(bankLine?.splitwiseAdjustment, -1000);
   assert.equal(view.lines.some((line) => line.txId === course.id), false);
   assert.equal(view.totals.counted, 3000);
+});
+
+test('late health payment covers missing October and is not extra November spend', () => {
+  const HEALTH = categoryId('health-insurance');
+  const health: FixedBill = {
+    billId: 'example-health',
+    version: 1,
+    effectiveFrom: yearMonth('2024-01'),
+    amount: cents(10000),
+    category: HEALTH,
+    label: 'Example Health',
+    merchantPatterns: ['example health fund'],
+    coverAnyAmount: true
+  };
+  const late = raw({
+    id: 'tx-health-late',
+    bookedOn: isoDate('2024-11-02'),
+    merchantRaw: 'Example Health Fund',
+    merchantKey: merchantKey('example health fund'),
+    original: { amount: cents(10000), currency: 'CHF' },
+    chf: { amount: cents(10000), fx: null, status: 'ok' }
+  });
+  const onTime = raw({
+    id: 'tx-health-nov',
+    bookedOn: isoDate('2024-11-30'),
+    merchantRaw: 'Example Health Fund',
+    merchantKey: merchantKey('example health fund'),
+    original: { amount: cents(10000), currency: 'CHF' },
+    chf: { amount: cents(10000), fx: null, status: 'ok' }
+  });
+  const categories: Category[] = [
+    ...CATEGORIES,
+    { id: HEALTH, group: 'Health', leaf: 'Insurance', tier: 'need', active: true }
+  ];
+  const decisions = decisionMap([
+    decided('tx-health-late', { type: 'category', category: HEALTH }),
+    decided('tx-health-nov', { type: 'category', category: HEALTH })
+  ]);
+
+  const oct = resolveMonth(
+    input({ month: OCT, raw: [late, onTime], bills: [health], decisions, categories })
+  );
+  assert.equal(oct.blockers.filter((b) => b.kind === 'fixed_flag').length, 0);
+  assert.deepEqual(
+    oct.lines.map((line) => ({ source: line.source, amount: line.amount, txId: line.txId })),
+    [{ source: 'fixed', amount: 10000, txId: null }]
+  );
+  assert.equal(oct.totals.counted, 10000);
+
+  const nov = resolveMonth(
+    input({ month: NOV, raw: [late, onTime], bills: [health], decisions, categories })
+  );
+  assert.equal(nov.lines.filter((line) => line.source === 'fixed').length, 1);
+  assert.ok(!nov.lines.some((line) => line.txId === late.id || line.txId === onTime.id));
+  assert.equal(nov.totals.counted, 10000);
+  const lateCard = nov.cards.find((card) => card.kind === 'tx' && card.tx.id === late.id);
+  assert.equal(lateCard?.kind, 'tx');
+  if (lateCard?.kind === 'tx') {
+    assert.equal(lateCard.explanation, 'covers example-health for 2024-10 (paid late)');
+  }
+});
+
+test('coverAnyAmount cleaning charges in one month are all covered; bill line stays the bill amount', () => {
+  const CLEAN = categoryId('living-cleaning');
+  const cleaning: FixedBill = {
+    billId: 'example-cleaning',
+    version: 1,
+    effectiveFrom: OCT,
+    amount: cents(8000),
+    category: CLEAN,
+    label: 'Example Cleaning',
+    merchantPatterns: ['example tidy crew'],
+    coverAnyAmount: true
+  };
+  function tidy(id: string, day: string, amount: number): RawTransaction {
+    return raw({
+      id,
+      bookedOn: isoDate(`2024-10-${day}`),
+      merchantRaw: 'Example Tidy Crew',
+      merchantKey: merchantKey('example tidy crew'),
+      original: { amount: cents(amount), currency: 'CHF' },
+      chf: { amount: cents(amount), fx: null, status: 'ok' }
+    });
+  }
+  const a = tidy('tx-clean-1', '05', 4500);
+  const b = tidy('tx-clean-2', '19', 9200);
+  const c = tidy('tx-clean-3', '31', 11000);
+  const categories: Category[] = [
+    ...CATEGORIES,
+    { id: CLEAN, group: 'Living', leaf: 'Cleaning', tier: 'need', active: true }
+  ];
+  const view = resolveMonth(
+    input({
+      raw: [a, b, c],
+      bills: [cleaning],
+      categories,
+      decisions: decisionMap([
+        decided('tx-clean-1', { type: 'category', category: CLEAN }),
+        decided('tx-clean-2', { type: 'category', category: CLEAN }),
+        decided('tx-clean-3', { type: 'category', category: CLEAN })
+      ])
+    })
+  );
+  assert.equal(view.lines.length, 1);
+  assert.equal(view.lines[0]?.source, 'fixed');
+  assert.equal(view.lines[0]?.amount, 8000);
+  assert.equal(view.totals.counted, 8000);
+  assert.ok(!view.lines.some((line) => line.txId != null));
 });

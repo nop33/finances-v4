@@ -1,4 +1,4 @@
-import type { YearMonth } from './dates.js';
+import { addMonths, type YearMonth } from './dates.js';
 import { explain } from './explain.js';
 import {
   effectiveBills,
@@ -76,6 +76,10 @@ function inMonth(tx: RawTransaction, month: YearMonth): boolean {
   return tx.bookedOn.startsWith(month);
 }
 
+function inBillWindow(tx: RawTransaction, month: YearMonth): boolean {
+  return inMonth(tx, addMonths(month, -1)) || inMonth(tx, month) || inMonth(tx, addMonths(month, 1));
+}
+
 function splitSum(decision: Decision): number | null {
   if (decision.verdict.type !== 'split') return null;
   return decision.verdict.parts.reduce((sum, part) => sum + part.amount, 0);
@@ -85,10 +89,11 @@ export function resolveMonth(i: ResolveMonthInput): MonthView {
   const raw = [...i.raw]
     .filter((tx) => inMonth(tx, i.month))
     .sort((a, b) => a.bookedOn.localeCompare(b.bookedOn) || a.id.localeCompare(b.id));
-  const charges = raw.map((tx) => ({
+  const charges = i.raw.filter((tx) => inBillWindow(tx, i.month)).map((tx) => ({
     id: tx.id,
     merchant: tx.merchantRaw,
-    amount: tx.chf.amount
+    amount: tx.chf.amount,
+    bookedOn: tx.bookedOn
   }));
   const bills = effectiveBills(i.month, i.bills);
   const matched = matchBills(i.month, i.bills, charges, []);
@@ -108,7 +113,9 @@ export function resolveMonth(i: ResolveMonthInput): MonthView {
     const cover = matched.coverage.find((row) => row.txId === tx.id);
     const bill = cover ? bills.find((b) => b.billId === cover.billId) : undefined;
     const changed = Boolean(
-      cover && matched.flags.some((flag) => flag.billId === cover.billId && flag.kind === 'fixed_changed')
+      cover &&
+        !cover.paidLate &&
+        matched.flags.some((flag) => flag.billId === cover.billId && flag.kind === 'fixed_changed')
     );
     const suggestion = suggest(
       {
@@ -116,7 +123,16 @@ export function resolveMonth(i: ResolveMonthInput): MonthView {
         description: tx.description,
         fxStatus: tx.chf.status,
         ...(bill && cover
-          ? { fixed: { billId: cover.billId, expected: expectedChargeCents(bill), changed } }
+          ? {
+              fixed: {
+                billId: cover.billId,
+                expected: expectedChargeCents(bill),
+                changed,
+                ...(cover.paidLate && cover.coversMonth
+                  ? { coversMonth: cover.coversMonth, paidLate: true as const }
+                  : {})
+              }
+            }
           : {})
       },
       ctx

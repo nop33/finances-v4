@@ -1,4 +1,5 @@
 import {
+  addMonths,
   applySelfTransferMatch,
   categoryId,
   cents,
@@ -45,7 +46,7 @@ import {
   getRawTransaction,
   isMonthClosed,
   listAcks,
-  listBillsAsOf,
+  listBillVersions,
   listCategories,
   listCategorisationRules,
   listDecisions,
@@ -160,6 +161,7 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDat
     const bill = cover ? bills.find((b) => b.billId === cover.billId) : undefined;
     const changed = Boolean(
       cover &&
+        !cover.paidLate &&
         matched.flags.some((flag) => flag.billId === cover.billId && flag.kind === 'fixed_changed') &&
         !ackByKey.has(`${cover.billId}:fixed_changed`)
     );
@@ -170,7 +172,16 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDat
           description: tx.description,
           fxStatus: tx.chf.status,
           ...(bill && cover
-            ? { fixed: { billId: cover.billId, expected: expectedChargeCents(bill), changed } }
+            ? {
+                fixed: {
+                  billId: cover.billId,
+                  expected: expectedChargeCents(bill),
+                  changed,
+                  ...(cover.paidLate && cover.coversMonth
+                    ? { coversMonth: cover.coversMonth, paidLate: true as const }
+                    : {})
+                }
+              }
             : {})
         },
         ctx
@@ -430,20 +441,29 @@ export function convertPaidToGift(
 }
 
 function snapshot(db: Db, ym: string) {
-  yearMonth(ym);
-  const txs = listRawTransactions(db)
+  const month = yearMonth(ym);
+  const prev = addMonths(month, -1);
+  const next = addMonths(month, 1);
+  const all = listRawTransactions(db);
+  const txs = all
     .filter((tx) => tx.bookedOn.startsWith(ym))
     .sort((a, b) => a.bookedOn.localeCompare(b.bookedOn) || a.id.localeCompare(b.id));
-  const bills = toFixedBills(listBillsAsOf(db, ym));
+  const bills = toFixedBills(listBillVersions(db));
   const acks = toFixedAcks(listAcks(db, ym));
   const matched = matchBills(
-    yearMonth(ym),
+    month,
     bills,
-    txs.map((tx) => ({
-      id: txId(tx.id),
-      merchant: tx.merchantRaw,
-      amount: cents(tx.chf.amount)
-    })),
+    all
+      .filter((tx) => {
+        const booked = tx.bookedOn.slice(0, 7);
+        return booked === prev || booked === ym || booked === next;
+      })
+      .map((tx) => ({
+        id: txId(tx.id),
+        merchant: tx.merchantRaw,
+        amount: cents(tx.chf.amount),
+        bookedOn: isoDate(tx.bookedOn)
+      })),
     []
   );
   return { txs, bills, acks, matched };

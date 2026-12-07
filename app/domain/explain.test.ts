@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { yearMonth } from './dates.js';
 import { categoryId, merchantKey, txId } from './ids.js';
 import { cents } from './money.js';
 import { explain } from './explain.js';
@@ -85,6 +86,19 @@ const CASES: Array<{ name: string; reasons: Reason[]; want: string }> = [
       { t: 'splitwise_link', txId: txId('tx-sw-1') }
     ],
     want: 'fixed bill: rent-example; splitwise: tx-sw-1'
+  },
+  {
+    name: 'fixed bill paid late names the covered month',
+    reasons: [
+      {
+        t: 'fixed_bill',
+        billId: 'example-health',
+        expected: cents(10000),
+        coversMonth: yearMonth('2024-10'),
+        paidLate: true
+      }
+    ],
+    want: 'covers example-health for 2024-10 (paid late)'
   }
 ];
 
