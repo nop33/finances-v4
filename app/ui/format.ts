@@ -32,11 +32,22 @@ function formatBuildDate(value: string): string {
   if (!trimmed || trimmed === 'dev') return '';
   const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) return '';
-  const month = MONTHS[date.getUTCMonth()]?.toLowerCase();
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Zurich',
+    day: 'numeric',
+    month: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(date);
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  const month = MONTHS[Number(pick('month')) - 1]?.toLowerCase();
   if (!month) return '';
-  const hh = String(date.getUTCHours()).padStart(2, '0');
-  const mm = String(date.getUTCMinutes()).padStart(2, '0');
-  return `${date.getUTCDate()} ${month} ${date.getUTCFullYear()} ${hh}:${mm}`;
+  const hh = pick('hour').padStart(2, '0');
+  const mm = pick('minute').padStart(2, '0');
+  return `${Number(pick('day'))} ${month} ${pick('year')} ${hh}:${mm}`;
 }
 
 export function formatBuildStamp(gitSha: string, buildDate: string): string {
