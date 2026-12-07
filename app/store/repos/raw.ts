@@ -278,6 +278,7 @@ export function listFeedsMissingMonthCoverage(
   db: Db,
   ym: string
 ): Array<{ source: string; account: string }> {
+  const inMonth = `${ym}-%`;
   return db.prepare(
     `SELECT f.source, f.account
      FROM (
@@ -285,12 +286,17 @@ export function listFeedsMissingMonthCoverage(
        FROM import_batch b
        INNER JOIN import_batch_date d ON d.batch_id = b.id
      ) f
-     WHERE NOT EXISTS (
+     WHERE EXISTS (
+       SELECT 1
+       FROM raw_transaction t
+       WHERE t.source = f.source AND t.account = f.account AND t.booked_on LIKE ?
+     )
+     AND NOT EXISTS (
        SELECT 1
        FROM import_batch b2
        INNER JOIN import_batch_date d2 ON d2.batch_id = b2.id
        WHERE b2.source = f.source AND b2.account = f.account AND d2.date LIKE ?
      )
      ORDER BY f.source, f.account`
-  ).all(`${ym}-%`) as Array<{ source: string; account: string }>;
+  ).all(inMonth, inMonth) as Array<{ source: string; account: string }>;
 }
