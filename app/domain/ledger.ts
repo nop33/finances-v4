@@ -1,7 +1,7 @@
 import type { IsoDate, YearMonth } from './dates.js';
 import { isoDate } from './dates.js';
 import type { CategoryId, TxId } from './ids.js';
-import { isNonSpending } from './buckets.js';
+import { isExpenseCategory, isIncome } from './buckets.js';
 import { cents, type Cents } from './money.js';
 import {
   fullyLinkedRepayment,
@@ -92,7 +92,7 @@ function isCounted(
   if (covered.has(tx.id)) return false;
   const decision = decisions.get(tx.id);
   if (!decision || decision.verdict.type === 'exclude') return false;
-  if (decision.verdict.type === 'category' && isNonSpending(decision.verdict.category)) return false;
+  if (decision.verdict.type === 'category' && !isExpenseCategory(decision.verdict.category)) return false;
   if (fullyLinkedRepayment(tx.chf.amount, linkedFromRepayment(paybacks, tx.id))) return false;
   return true;
 }
@@ -142,12 +142,13 @@ function txLines(
   month: YearMonth,
   decision: Decision,
   adjustment: Cents | null,
-  paybacks: readonly PaybackLink[]
+  paybacks: readonly PaybackLink[],
+  keep: (id: string) => boolean
 ): LedgerLine[] {
   if (decision.verdict.type === 'exclude') return [];
   const linkedIn = linkedFromRepayment(paybacks, tx.id);
   if (decision.verdict.type === 'category') {
-    if (isNonSpending(decision.verdict.category)) return [];
+    if (!keep(decision.verdict.category)) return [];
     const amount = repaymentNetAmount(tx.chf.amount, linkedIn);
     if (amount === null) return [];
     return [
@@ -167,7 +168,7 @@ function txLines(
   }
   if (fullyLinkedRepayment(tx.chf.amount, linkedIn)) return [];
   return decision.verdict.parts.flatMap((part, n) => {
-    if (isNonSpending(part.category)) return [];
+    if (!keep(part.category)) return [];
     return [
       {
         lineId: txLineId(tx.id, n),
@@ -204,7 +205,9 @@ export function countedLedger(input: {
   for (const tx of raw) {
     if (!isCounted(tx, decisions, coverage, paybacks)) continue;
     const decision = decisions.get(tx.id)!;
-    lines.push(...txLines(tx, month, decision, links.get(tx.id) ?? null, paybacks));
+    lines.push(
+      ...txLines(tx, month, decision, links.get(tx.id) ?? null, paybacks, isExpenseCategory)
+    );
   }
 
   for (const bill of billLines) {
@@ -222,6 +225,29 @@ export function countedLedger(input: {
     });
   }
 
+  lines.sort((a, b) => a.date.localeCompare(b.date) || a.lineId.localeCompare(b.lineId));
+  return lines;
+}
+
+export function incomeLedger(input: {
+  month: YearMonth;
+  raw: readonly RawTransaction[];
+  decisions: Map<TxId, Decision>;
+  paybacks?: readonly PaybackLink[];
+}): LedgerLine[] {
+  const { month, decisions } = input;
+  const paybacks = input.paybacks ?? [];
+  const raw = [...input.raw]
+    .filter((tx) => tx.bookedOn.startsWith(month))
+    .sort((a, b) => a.bookedOn.localeCompare(b.bookedOn) || a.id.localeCompare(b.id));
+  const lines: LedgerLine[] = [];
+  for (const tx of raw) {
+    const decision = decisions.get(tx.id);
+    if (!decision || decision.verdict.type === 'exclude') continue;
+    if (fullyLinkedRepayment(tx.chf.amount, linkedFromRepayment(paybacks, tx.id))) continue;
+    if (decision.verdict.type === 'category' && !isIncome(decision.verdict.category)) continue;
+    lines.push(...txLines(tx, month, decision, null, paybacks, isIncome));
+  }
   lines.sort((a, b) => a.date.localeCompare(b.date) || a.lineId.localeCompare(b.lineId));
   return lines;
 }

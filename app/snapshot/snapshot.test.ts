@@ -166,8 +166,8 @@ function withTempDir(fn: (dir: string) => Promise<void> | void): Promise<void> {
     .finally(() => rmSync(dir, { recursive: true, force: true }));
 }
 
-test('SCHEMA_VERSION includes bill paid back', () => {
-  assert.equal(SCHEMA_VERSION, 14);
+test('SCHEMA_VERSION includes income categories', () => {
+  assert.equal(SCHEMA_VERSION, 15);
 });
 
 test('dated snapshot name is finances-YYYYMMDD.sqlite in local time', () => {
@@ -307,7 +307,9 @@ test('restore of an older schema file is allowed and openStore migrates', async 
     db.exec('DROP TABLE IF EXISTS payback_link');
     db.exec('DROP TABLE IF EXISTS self_transfer_link');
     db.exec('DROP INDEX IF EXISTS category_group_leaf_ci');
+    db.exec('ALTER TABLE category DROP COLUMN kind');
     db.exec('ALTER TABLE category DROP COLUMN user_created');
+    db.exec(`DELETE FROM category WHERE "group" = 'Income'`);
     db.prepare('DELETE FROM schema_migration WHERE id >= 9').run();
     db.close();
 

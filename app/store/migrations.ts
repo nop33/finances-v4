@@ -408,6 +408,20 @@ ALTER TABLE fixed_bill_v13 RENAME TO fixed_bill;
     sql: `
 ALTER TABLE fixed_bill ADD COLUMN paid_back_cents INTEGER NOT NULL DEFAULT 0 CHECK (paid_back_cents >= 0);
 `
+  },
+  {
+    id: 15,
+    name: '0015_income',
+    sql: `
+ALTER TABLE category ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense' CHECK (kind IN ('expense', 'income'));
+
+INSERT OR IGNORE INTO category (id, "group", leaf, tier, active, sheet_column, kind)
+VALUES
+  ('Income/Salary', 'Income', 'Salary', 'want', 1, NULL, 'income'),
+  ('Income/Cashback-rewards', 'Income', 'Cashback/rewards', 'want', 1, NULL, 'income'),
+  ('Income/Sign-up-bonuses', 'Income', 'Sign-up bonuses', 'want', 1, NULL, 'income'),
+  ('Income/Other-income', 'Income', 'Other income', 'want', 1, NULL, 'income');
+`
   }
 ];
 

@@ -4,6 +4,7 @@ export type EnteredBy = 'import' | 'manual';
 export type DecidedBy = 'ui' | 'agent';
 export type ExcludeReason = 'transfer' | 'card-payment' | 'top-up' | 'other';
 export type Tier = 'need' | 'want' | 'gifting' | 'savings';
+export type CategoryKind = 'expense' | 'income';
 export type MonthKind = 'transactional' | 'aggregate';
 export type MonthState = 'open' | 'closed';
 

@@ -1,3 +1,4 @@
+import { isIncome } from './buckets.js';
 import type { CategoryId } from './ids.js';
 import { cents, type Cents } from './money.js';
 import { buildLedger, totalsFromLines, type LedgerLine } from './ledger.js';
@@ -24,6 +25,7 @@ export function buildExpencesRow(
 
   const unmappedMap = new Map<string, number>();
   for (const row of totals.byCategory) {
+    if (isIncome(row.category)) continue;
     const column = cols[row.category];
     if (column) {
       cells[column] = cents((cells[column] ?? 0) + row.amount);

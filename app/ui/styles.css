@@ -1037,6 +1037,44 @@ button.reason-tag {
   margin: 8px 0 12px;
 }
 
+.summary-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.summary-metric-label {
+  font-size: var(--fs-xs);
+  color: var(--color-ink-muted);
+  font-weight: 600;
+}
+
+.summary-metric-value {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  font-size: var(--fs-md);
+}
+
+.summary-metric.accept .summary-metric-value {
+  color: var(--color-accept);
+}
+
+.summary-rate {
+  margin: 4px 0 8px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.summary-heading {
+  font-size: var(--fs-sm);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  margin: 20px 4px 8px;
+}
+
 .summary-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;

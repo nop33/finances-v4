@@ -145,7 +145,7 @@ A month that already has transactions, or is closed as transactional, is 409 `mo
 
 `GET /agent/v1/aggregate` lists aggregate months (`ym`, `total_cents`, `updated_at`, category totals, `unmapped`). No transaction rows.
 
-`GET /agent/v1/report?from=YYYY-MM&to=YYYY-MM` is one per-category series across that range. Each month has `origin` `aggregate` or `transactions` (from `resolveMonth`; a closed month uses that closed ledger) or `gap` when missing. Gaps are listed and are not zeros. Totals are integer cents. `unmapped` is present when an aggregate or a transaction has a category with no column.
+`GET /agent/v1/report?from=YYYY-MM&to=YYYY-MM` is one per-category series across that range. Each month has `origin` `aggregate` or `transactions` (from `resolveMonth`; a closed month uses that closed ledger) or `gap` when missing. Gaps are listed and are not zeros. Totals are integer cents. `unmapped` is present when an aggregate or a transaction has a category with no column. Income is `income_cents` plus `income` (per-category received-positive cents) and is never mixed into `categories` or `total_cents`.
 
 **Fail:** 401 stop. 400 unknown id or non-integer cents: fix the body. 409 `month_has_transactions` / `month_is_aggregate`: stop and tell the owner.
 

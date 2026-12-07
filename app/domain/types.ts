@@ -6,6 +6,7 @@ export type ExcludeReason = 'transfer' | 'card-payment' | 'top-up' | 'other';
 export type DecidedBy = 'ui' | 'agent';
 export type FxStatus = 'ok' | 'fx_missing';
 export type Tier = 'need' | 'want' | 'gifting' | 'savings';
+export type CategoryKind = 'expense' | 'income';
 
 export type Category = {
   id: CategoryId;
@@ -13,6 +14,7 @@ export type Category = {
   leaf: string;
   tier: Tier;
   active: boolean;
+  kind?: CategoryKind;
 };
 
 export type RawTransaction = {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SELF_TRANSFER_ID } from './buckets.js';
+import { SALARY_ID, SELF_TRANSFER_ID } from './buckets.js';
 import { isoDate } from './dates.js';
 import { categoryId, merchantKey, txId } from './ids.js';
 import { explain } from './explain.js';
@@ -71,6 +71,18 @@ const CASES: Array<{
     wantFlags: ['new_merchant'],
     wantConfidence: 0,
     explainIncludes: 'no matching memory or rule'
+  },
+  {
+    name: 'employer rule files as Salary',
+    tx: { merchantRaw: 'Example Employer AG' },
+    ctx: ctx({
+      categorisationRules: [{ pattern: 'example employer', category: SALARY_ID }]
+    }),
+    wantVerdict: { type: 'category', category: SALARY_ID },
+    wantReasons: ['rule'],
+    wantFlags: ['new_merchant'],
+    wantConfidence: 0.7,
+    explainIncludes: 'rule: contains "example employer"'
   },
   {
     name: 'exclude rule wins over memory and categorisation',

@@ -15,6 +15,7 @@ export const GROUP_ICONS: Record<string, IconName> = {
   Health: 'heart-pulse',
   Hobbies: 'headphones',
   Home: 'house',
+  Income: 'wallet',
   Pension: 'piggy-bank',
   Recreation: 'party-popper',
   'Security/Safety': 'shield',

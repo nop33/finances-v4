@@ -15,6 +15,7 @@ export const GROUP_COLORS: Record<string, string> = {
   Health: '#22C55E',
   Hobbies: '#EF4444',
   Home: '#14B8A6',
+  Income: '#15803D',
   Pension: '#D97706',
   Recreation: '#F5C518',
   'Security/Safety': '#475569',
