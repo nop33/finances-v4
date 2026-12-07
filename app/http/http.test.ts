@@ -17,6 +17,7 @@ import {
   type RawTransaction
 } from '../store/index.js';
 import { resolveStoredMonth } from '../services/resolve.js';
+import { buildInfo } from './build.js';
 import {
   APP_VERSION,
   SCHEMA_VERSION,
@@ -219,6 +220,12 @@ test('agent routes without a token or with a wrong token are 401; healthz and UI
     const health = await call(origin, '/healthz');
     assert.equal(health.status, 200);
     assert.deepEqual(health.json, { ok: true });
+
+    const version = await call(origin, '/version');
+    assert.equal(version.status, 200);
+    assert.deepEqual(version.json, buildInfo());
+    assert.equal(typeof (version.json as { git_sha: string }).git_sha, 'string');
+    assert.equal(typeof (version.json as { build_date: string }).build_date, 'string');
 
     const months = await call(origin, '/ui/v1/months');
     assert.equal(months.status, 200);

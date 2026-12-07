@@ -21,6 +21,30 @@ export function formatDayHeading(iso: string): string {
   return `${d} ${MONTHS[m - 1] ?? iso} ${y}`;
 }
 
+export function shortGitSha(sha: string): string {
+  const trimmed = sha.trim();
+  if (/^[0-9a-f]{7,}$/i.test(trimmed)) return trimmed.slice(0, 7).toLowerCase();
+  return trimmed || 'dev';
+}
+
+function formatBuildDate(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === 'dev') return '';
+  const date = new Date(trimmed);
+  if (Number.isNaN(date.getTime())) return '';
+  const month = MONTHS[date.getUTCMonth()]?.toLowerCase();
+  if (!month) return '';
+  const hh = String(date.getUTCHours()).padStart(2, '0');
+  const mm = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${date.getUTCDate()} ${month} ${date.getUTCFullYear()} ${hh}:${mm}`;
+}
+
+export function formatBuildStamp(gitSha: string, buildDate: string): string {
+  const sha = shortGitSha(gitSha);
+  const when = formatBuildDate(buildDate);
+  return when ? `build ${sha} · ${when}` : `build ${sha}`;
+}
+
 export function merchantInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter((part) => part.length > 0);
   if (parts.length === 0) return '?';

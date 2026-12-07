@@ -72,6 +72,7 @@ import {
   type StoredCategory,
   type StoredFixedBill
 } from '../store/index.js';
+import { buildInfo } from './build.js';
 import { HttpError, sendError } from './errors.js';
 import { tryServeUi } from './static.js';
 import {
@@ -604,6 +605,13 @@ const ROUTES: Route[] = [
     pattern: /^\/healthz$/,
     async handle({ res }) {
       sendJson(res, 200, { ok: true });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/version$/,
+    async handle({ res }) {
+      sendJson(res, 200, buildInfo());
     }
   },
   {

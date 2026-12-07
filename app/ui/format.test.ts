@@ -4,12 +4,14 @@ import {
   avatarTone,
   flagLabel,
   formatBookedOn,
+  formatBuildStamp,
   formatConfidence,
   formatConfidenceShort,
   formatDayHeading,
   formatRate,
   isWarnFlag,
   merchantInitials,
+  shortGitSha,
   sourceLabel
 } from './format.js';
 import { ICON_PATHS } from './lucide.js';
@@ -23,6 +25,15 @@ test('merchantInitials uses the first two letters or words', () => {
 test('formatBookedOn is a short weekday date', () => {
   assert.equal(formatBookedOn('2024-10-12'), 'Sat 12 Oct');
   assert.equal(formatDayHeading('2024-10-12'), '12 Oct 2024');
+});
+
+test('formatBuildStamp is a muted short sha and UTC date', () => {
+  assert.equal(shortGitSha('41e243babcdef123'), '41e243b');
+  assert.equal(shortGitSha('dev'), 'dev');
+  assert.equal(formatBuildStamp('41e243babcdef', '2026-12-07T12:56:00Z'), 'build 41e243b · 7 dec 2026 12:56');
+  assert.equal(formatBuildStamp('dev', 'dev'), 'build dev');
+  assert.equal(formatBuildStamp('dev', ''), 'build dev');
+  assert.equal(formatBuildStamp('', 'not-a-date'), 'build dev');
 });
 
 test('formatConfidence and rate stay compact', () => {

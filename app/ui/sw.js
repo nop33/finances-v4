@@ -47,6 +47,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
   if (path === '/agent/v1' || path.startsWith('/agent/v1/')) return;
+  if (path === '/healthz' || path === '/version') {
+    event.respondWith(fetch(event.request));
+    return;
+  }
   if (path === '/ui/v1' || path.startsWith('/ui/v1/')) {
     event.respondWith(fetch(event.request));
     return;

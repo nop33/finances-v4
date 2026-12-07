@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { buildInfo } from './build.js';
 
 const SRC_ROOT = fileURLToPath(new URL('../../ui', import.meta.url));
 const JS_ROOT = fileURLToPath(new URL('../ui', import.meta.url));
@@ -83,8 +84,15 @@ function shellCacheVersion(): string {
   return hash.digest('hex').slice(0, 12);
 }
 
+export function serviceWorkerCacheVersion(
+  env: NodeJS.Dict<string | undefined> = process.env
+): string {
+  const sha = buildInfo(env).git_sha;
+  return sha === 'dev' ? shellCacheVersion() : sha;
+}
+
 function stampServiceWorker(body: Buffer): Buffer {
-  return Buffer.from(body.toString('utf8').replaceAll(SW_VERSION_TOKEN, shellCacheVersion()));
+  return Buffer.from(body.toString('utf8').replaceAll(SW_VERSION_TOKEN, serviceWorkerCacheVersion()));
 }
 
 function locate(pathname: string): string | null {

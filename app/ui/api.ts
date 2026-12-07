@@ -247,6 +247,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return json as T;
 }
 
+export type VersionInfo = { git_sha: string; build_date: string };
+
+export function getVersion(): Promise<VersionInfo> {
+  return request('/version');
+}
+
 export function listMonths(): Promise<{ months: MonthRow[] }> {
   return request('/ui/v1/months');
 }

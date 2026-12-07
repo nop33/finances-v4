@@ -236,6 +236,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(apiJs.text, /\/ui\/v1\/manual-entries/);
     assert.match(apiJs.text, /\/ui\/v1\/categories/);
     assert.match(apiJs.text, /\/ui\/v1\/bills/);
+    assert.match(apiJs.text, /\/version/);
     assert.match(apiJs.text, /\/ui\/v1\/months\/\$\{encodeURIComponent\(ym\)\}\/ledger/);
     assert.match(apiJs.text, /mode=/);
 
@@ -280,7 +281,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /dialog\.dialog-sheet\.cat-tint/);
     assert.match(css.text, /\.summary-metrics/);
     assert.match(css.text, /\.summary-heading/);
-    assert.match(css.text, /grid-template-columns:\s*repeat\(4, 1fr\)/);
+    assert.match(css.text, /grid-template-columns:\s*repeat\(5, 1fr\)/);
     assert.doesNotMatch(css.text, /\.row-tools\s*\{/);
     assert.doesNotMatch(css.text, /need attention|all good/);
     assert.doesNotMatch(css.text, /\.progress-label|\.progress-fill|#mark-all/);
@@ -288,6 +289,10 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(page.text, /data-view="list"/);
     assert.match(page.text, /data-view="summary"/);
     assert.match(page.text, /data-view="bills"/);
+    assert.match(page.text, /data-view="settings"/);
+    assert.match(page.text, /id="settings-view"/);
+    assert.match(page.text, /id="build-stamp"/);
+    assert.match(css.text, /\.build-stamp/);
     assert.match(page.text, /id="add-bill"/);
     assert.match(page.text, /id="bills-view"/);
     assert.match(page.text, /<dialog id="detail" class="dialog-sheet"/);
@@ -949,6 +954,7 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(sw.text, /finances-v4-shell-[0-9a-f]{12}/);
     assert.doesNotMatch(sw.text, /__CACHE_VERSION__/);
     assert.match(sw.text, /startsWith\('\/agent\/v1\/'\)\) return;/);
+    assert.match(sw.text, /path === '\/healthz' \|\| path === '\/version'/);
     assert.match(sw.text, /startsWith\('\/ui\/v1\/'\)/);
     assert.match(sw.text, /event\.respondWith\(fetch\(event\.request\)\)/);
     assert.doesNotMatch(sw.text, /\/ui\/v1[\s\S]*caches\.(put|add)/);
@@ -972,6 +978,8 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(appJs.text, /serviceWorker/);
     assert.match(appJs.text, /refreshToNewestBuild/);
     assert.match(appJs.text, /createLucideIcon\('refresh-cw'\)/);
+    assert.match(appJs.text, /getVersion/);
+    assert.match(appJs.text, /formatBuildStamp/);
 
     const refreshJs = await call(origin, '/ui/refresh.js');
     assert.equal(refreshJs.status, 200);

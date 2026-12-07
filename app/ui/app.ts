@@ -11,6 +11,7 @@ import {
   endBill,
   getLedger,
   getQueue,
+  getVersion,
   isMonthClosedError,
   listBills,
   listCategories,
@@ -74,6 +75,7 @@ import {
   avatarTone,
   flagLabel,
   formatBookedOn,
+  formatBuildStamp,
   formatConfidence,
   formatConfidenceShort,
   formatDayHeading,
@@ -109,7 +111,7 @@ import {
 } from './summary.js';
 import { bindRowReveal, closeOpenReveal } from './swipe.js';
 
-type View = 'list' | 'summary' | 'bills' | 'manual';
+type View = 'list' | 'summary' | 'bills' | 'manual' | 'settings';
 type PickerTarget = 'change' | 'change-part' | 'split-a' | 'split-b' | 'split-part' | 'bill';
 
 const monthEl = $<HTMLSelectElement>('month');
@@ -148,14 +150,16 @@ const views: Record<View, HTMLElement> = {
   list: $('list-view'),
   summary: $('summary-view'),
   bills: $('bills-view'),
-  manual: $('manual-view')
+  manual: $('manual-view'),
+  settings: $('settings-view')
 };
 
 const titles: Record<View, string> = {
   list: 'Review',
   summary: 'Month',
   bills: 'Bills',
-  manual: 'Twint'
+  manual: 'Twint',
+  settings: 'Settings'
 };
 
 const billsEl = $('bills');
@@ -362,8 +366,19 @@ function setView(next: View): void {
     if (on) btn.setAttribute('aria-current', 'page');
     else btn.removeAttribute('aria-current');
   });
-  if (controlsEl) controlsEl.hidden = next === 'bills';
+  if (controlsEl) controlsEl.hidden = next === 'bills' || next === 'settings';
   addBillEl.hidden = next !== 'bills';
+  if (next === 'settings') void loadBuildStamp();
+}
+
+async function loadBuildStamp(): Promise<void> {
+  const el = $('build-stamp');
+  try {
+    const info = await getVersion();
+    el.textContent = formatBuildStamp(info.git_sha, info.build_date);
+  } catch {
+    el.textContent = formatBuildStamp('dev', 'dev');
+  }
 }
 
 function anomalyFlags(card: TxCardJson): string[] {
@@ -2541,7 +2556,7 @@ async function onBillAction(id: string): Promise<void> {
 document.querySelectorAll<HTMLButtonElement>('.tab-bar .tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     const next = btn.dataset.view;
-    if (next === 'list' || next === 'summary' || next === 'manual' || next === 'bills') {
+    if (next === 'list' || next === 'summary' || next === 'manual' || next === 'bills' || next === 'settings') {
       setView(next);
       if (next === 'list') renderList();
       if (next === 'summary') renderSummary();
