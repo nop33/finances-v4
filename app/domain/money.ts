@@ -49,6 +49,19 @@ function fromMajorString(s: string): Cents {
   return cents(neg ? -n : n);
 }
 
+export const EVEN_SHARE_MIN = 2;
+export const EVEN_SHARE_MAX = 20;
+
+/** Equal shares in cents; leftover cents all go to the first part (my share). */
+export function evenShareCents(total: Cents, people: number): Cents[] {
+  if (!Number.isSafeInteger(people) || people < EVEN_SHARE_MIN || people > EVEN_SHARE_MAX) {
+    throw new Error(`invalid people: ${people}`);
+  }
+  const share = Math.trunc(total / people);
+  const leftover = total - share * people;
+  return Array.from({ length: people }, (_, i) => cents(share + (i === 0 ? leftover : 0)));
+}
+
 export function splitCents(total: Cents, weights: readonly number[]): Cents[] {
   if (weights.some((w) => !Number.isFinite(w))) throw new Error('invalid weights');
   if (weights.length === 0) {

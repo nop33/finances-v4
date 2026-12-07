@@ -1465,6 +1465,73 @@ dialog.dialog-sheet.cat-tint .sheet-total {
   margin-bottom: 12px;
 }
 
+.split-people {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+  align-items: stretch;
+}
+
+.split-people-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 750;
+}
+
+.split-people-btn.is-on {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.split-people-more {
+  display: flex;
+  flex: 1.6 1 0;
+  min-width: 88px;
+  min-height: var(--tap);
+  border-radius: var(--r-pill);
+  background: var(--color-surface-2);
+  overflow: hidden;
+}
+
+.split-people-more.is-on {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.split-people-step {
+  flex: none;
+  width: 36px;
+  min-height: var(--tap);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-lg);
+  font-weight: 750;
+}
+
+.split-people-more input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tap);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
 .split-status {
   font-size: var(--fs-sm);
   color: var(--color-ink-muted);
@@ -1478,6 +1545,7 @@ dialog.dialog-sheet.cat-tint .sheet-total {
   grid-template-columns: 1fr 96px;
   gap: 8px;
   margin-bottom: 8px;
+  align-items: center;
 }
 
 .split-row input {
@@ -1490,6 +1558,41 @@ dialog.dialog-sheet.cat-tint .sheet-total {
   font: inherit;
   font-size: var(--fs-body);
   font-variant-numeric: tabular-nums;
+}
+
+.split-fill {
+  grid-column: 1 / -1;
+  justify-self: end;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 750;
+  min-height: var(--tap);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.split-remaining {
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  margin: 4px 0 12px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--color-surface-2);
+  color: var(--color-ink-muted);
+}
+
+.split-remaining.is-balanced {
+  background: var(--color-accept-soft);
+  color: var(--color-accept);
+}
+
+.split-remaining.is-over {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
 #split-add,

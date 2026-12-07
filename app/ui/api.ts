@@ -201,7 +201,7 @@ export type DecisionBody = {
   verdict:
     | { type: 'category'; category: string }
     | { type: 'exclude'; reason: 'transfer' | 'card-payment' | 'top-up' | 'other' }
-    | { type: 'split'; even: { a: string; b: string } }
+    | { type: 'split'; even: { a: string; b: string; n?: number } }
     | { type: 'split'; parts: Array<{ category: string; amount_cents: number }> };
   note?: string;
   remember?: boolean;

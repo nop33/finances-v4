@@ -52,12 +52,22 @@ import { IGNORE_ID, isIgnore } from './buckets.js';
 import { CATEGORY_ICONS, categoryIconSvg, groupIconSvg } from './category-icon.js';
 import { applyCategoryPaint, categoryPaint } from './color.js';
 import {
+  EVEN_PEOPLE_MAX,
+  EVEN_PEOPLE_MIN,
+  EVEN_PEOPLE_PRESETS,
+  canSaveCustomSplit,
   changeCategoryBody,
   changeSplitPartVerdict,
+  clampEvenPeople,
   confirmVerdict,
   decisionBody,
   defaultSplitExtraCategory,
-  initialSplitDraft
+  evenPeopleFromParts,
+  evenShareCents,
+  evenSplitParts,
+  fillRemainingPart,
+  initialSplitDraft,
+  splitRemainder
 } from './decide.js';
 import { createLucideIcon } from './lucide.js';
 import {
@@ -113,9 +123,14 @@ const pickerEl = $<HTMLDialogElement>('picker');
 const pickerList = $('picker-list');
 const pickerSearch = $<HTMLInputElement>('picker-search');
 const splitEl = $<HTMLDialogElement>('split');
+const splitEvenBtn = $<HTMLButtonElement>('split-even');
+const splitCustomBtn = $<HTMLButtonElement>('split-custom');
+const splitPeople = $('split-people');
 const splitRows = $('split-rows');
 const splitStatus = $('split-status');
+const splitRemaining = $('split-remaining');
 const splitAdd = $<HTMLButtonElement>('split-add');
+const splitSave = $<HTMLButtonElement>('split-save');
 const noteEl = $<HTMLDialogElement>('note');
 const noteText = $<HTMLTextAreaElement>('note-text');
 const detailEl = $<HTMLDialogElement>('detail');
@@ -166,8 +181,10 @@ let pendingIgnore: { card: TxCardJson; remember: boolean } | null = null;
 let sheetCard: CardJson | null = null;
 let splitPartIndex = 0;
 let splitMode: 'even' | 'custom' = 'even';
+let evenPeople = EVEN_PEOPLE_MIN;
 let evenCats: { a: string; b: string } = { a: '', b: '' };
 let customParts: Array<{ category: string; amount_cents: number }> = [];
+let splitAmountFocus = 1;
 let busy = false;
 
 type BillDraft = {
@@ -304,8 +321,7 @@ function applyDisabled(): void {
     const flag = sheetCard?.kind === 'fixed_flag' ? sheetCard : undefined;
     ack.disabled = writes || Boolean(flag?.ack);
   }
-  const splitSave = document.getElementById('split-save');
-  if (splitSave instanceof HTMLButtonElement) splitSave.disabled = writes;
+  splitSave.disabled = writes || (splitEl.open && splitMode === 'custom' && !customSplitBalanced());
   const noteSave = document.getElementById('note-save');
   if (noteSave instanceof HTMLButtonElement) noteSave.disabled = writes;
   for (const id of ['btn-unlink', 'btn-add-reason']) {
@@ -1397,19 +1413,165 @@ function splitCard(): TxCardJson | undefined {
   return pickerCard ?? undefined;
 }
 
+function customAllocatedCents(): number {
+  return customParts.reduce((n, part) => n + part.amount_cents, 0);
+}
+
+function customSplitBalanced(): boolean {
+  const card = splitCard();
+  if (!card) return false;
+  return canSaveCustomSplit(card.tx.chf.amount_cents, customAllocatedCents());
+}
+
+function paintSplitModes(): void {
+  splitEvenBtn.className = `btn ${splitMode === 'even' ? 'btn-secondary' : 'btn-ghost'} press`;
+  splitCustomBtn.className = `btn ${splitMode === 'custom' ? 'btn-secondary' : 'btn-ghost'} press`;
+}
+
+function setSplitMode(next: 'even' | 'custom'): void {
+  const card = splitCard();
+  if (next === 'custom' && splitMode === 'even' && card) {
+    customParts = evenSplitParts(evenCats.a, evenCats.b, card.tx.chf.amount_cents, evenPeople);
+    splitAmountFocus = customParts.length - 1;
+  }
+  splitMode = next;
+  splitAdd.hidden = next !== 'custom';
+  paintSplitModes();
+  renderSplitRows();
+}
+
+function setEvenPeople(next: number): void {
+  evenPeople = clampEvenPeople(next);
+  const card = splitCard();
+  if (card) {
+    customParts = evenSplitParts(evenCats.a, evenCats.b, card.tx.chf.amount_cents, evenPeople);
+  }
+  renderSplitRows();
+}
+
+function hydrateSplit(card: TxCardJson): void {
+  const suggested = verdictCategoryId(activeVerdict(card)) ?? '';
+  const extra = extraSplitCategory();
+  const verdict =
+    card.decision?.verdict?.type === 'split'
+      ? card.decision.verdict
+      : card.suggestion.verdict.type === 'split'
+        ? card.suggestion.verdict
+        : null;
+  if (verdict) {
+    customParts = verdict.parts.map((part) => ({
+      category: part.category,
+      amount_cents: part.amount_cents
+    }));
+    const n = evenPeopleFromParts(customParts, card.tx.chf.amount_cents);
+    if (n !== null) {
+      splitMode = 'even';
+      evenPeople = n;
+      evenCats = { a: customParts[0]?.category ?? suggested, b: customParts[1]?.category ?? extra };
+      return;
+    }
+    splitMode = 'custom';
+    evenPeople = EVEN_PEOPLE_MIN;
+    evenCats = { a: suggested, b: extra };
+    splitAmountFocus = Math.max(customParts.length - 1, 0);
+    return;
+  }
+  splitMode = 'even';
+  evenPeople = EVEN_PEOPLE_MIN;
+  const draft = initialSplitDraft(suggested, extra, card.tx.chf.amount_cents);
+  evenCats = draft.even;
+  customParts = draft.parts;
+  splitAmountFocus = 1;
+}
+
 function openSplit(): void {
   closeOpenReveal();
   const card = splitCard();
   if (!card) return;
-  splitMode = 'even';
-  const suggested = verdictCategoryId(activeVerdict(card)) ?? '';
-  const extra = extraSplitCategory();
-  const draft = initialSplitDraft(suggested, extra, card.tx.chf.amount_cents);
-  evenCats = draft.even;
-  customParts = draft.parts;
-  splitAdd.hidden = true;
+  hydrateSplit(card);
+  splitAdd.hidden = splitMode !== 'custom';
+  paintSplitModes();
   renderSplitRows();
   openSheet(splitEl);
+}
+
+function renderPeoplePicker(): void {
+  splitPeople.replaceChildren();
+  splitPeople.hidden = false;
+  splitPeople.setAttribute('role', 'group');
+  splitPeople.setAttribute('aria-label', 'People');
+  for (const n of EVEN_PEOPLE_PRESETS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `split-people-btn press${evenPeople === n ? ' is-on' : ''}`;
+    btn.textContent = String(n);
+    btn.setAttribute('aria-pressed', evenPeople === n ? 'true' : 'false');
+    btn.addEventListener('click', () => setEvenPeople(n));
+    splitPeople.appendChild(btn);
+  }
+  if (evenPeople <= EVEN_PEOPLE_PRESETS[EVEN_PEOPLE_PRESETS.length - 1]!) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'split-people-btn press';
+    more.textContent = '+';
+    more.setAttribute('aria-label', 'More people');
+    more.addEventListener('click', () => setEvenPeople(EVEN_PEOPLE_PRESETS[EVEN_PEOPLE_PRESETS.length - 1]! + 1));
+    splitPeople.appendChild(more);
+    return;
+  }
+  const stepper = document.createElement('div');
+  stepper.className = 'split-people-more is-on';
+  const minus = document.createElement('button');
+  minus.type = 'button';
+  minus.className = 'split-people-step press';
+  minus.textContent = '−';
+  minus.setAttribute('aria-label', 'Fewer people');
+  minus.disabled = evenPeople <= EVEN_PEOPLE_MIN;
+  minus.addEventListener('click', () => setEvenPeople(evenPeople - 1));
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.inputMode = 'numeric';
+  input.min = String(EVEN_PEOPLE_MIN);
+  input.max = String(EVEN_PEOPLE_MAX);
+  input.value = String(evenPeople);
+  input.setAttribute('aria-label', 'People');
+  input.addEventListener('change', () => {
+    const parsed = Number.parseInt(input.value, 10);
+    setEvenPeople(Number.isFinite(parsed) ? parsed : evenPeople);
+  });
+  const plus = document.createElement('button');
+  plus.type = 'button';
+  plus.className = 'split-people-step press';
+  plus.textContent = '+';
+  plus.setAttribute('aria-label', 'More people');
+  plus.disabled = evenPeople >= EVEN_PEOPLE_MAX;
+  plus.addEventListener('click', () => setEvenPeople(evenPeople + 1));
+  stepper.append(minus, input, plus);
+  splitPeople.appendChild(stepper);
+}
+
+function paintSplitRemaining(totalCents: number): void {
+  const allocated = customAllocatedCents();
+  const remainder = splitRemainder(totalCents, allocated);
+  splitRemaining.hidden = false;
+  splitRemaining.className = `split-remaining${
+    remainder.kind === 'balanced' ? ' is-balanced' : remainder.kind === 'over' ? ' is-over' : ''
+  }`;
+  splitRemaining.textContent =
+    remainder.kind === 'over'
+      ? `over by ${formatChf(-remainder.remainingCents)}`
+      : `remaining to allocate: ${formatChf(remainder.remainingCents)}`;
+  splitSave.disabled = monthClosed() || busy || remainder.kind !== 'balanced';
+  const fill = splitRows.querySelector('.split-fill');
+  if (fill instanceof HTMLButtonElement) fill.hidden = remainder.kind === 'balanced';
+}
+
+function fillFocusedRemaining(): void {
+  const card = splitCard();
+  if (!card || customParts.length === 0) return;
+  const index = Math.min(Math.max(splitAmountFocus, 0), customParts.length - 1);
+  customParts = fillRemainingPart(customParts, index, card.tx.chf.amount_cents);
+  renderSplitRows();
 }
 
 function renderSplitRows(): void {
@@ -1417,25 +1579,37 @@ function renderSplitRows(): void {
   splitRows.replaceChildren();
   if (!card) return;
   if (splitMode === 'even') {
-    splitStatus.textContent = 'Pick two categories for an even split.';
+    splitRemaining.hidden = true;
+    splitStatus.hidden = false;
+    renderPeoplePicker();
+    const amounts = evenShareCents(card.tx.chf.amount_cents, evenPeople);
+    const perPerson = Math.trunc(card.tx.chf.amount_cents / evenPeople);
+    splitStatus.textContent = `${formatChf(perPerson)} per person · my share ${formatChf(amounts[0] ?? 0)}`;
     const a = document.createElement('button');
     a.type = 'button';
     a.className = 'split-cat press';
-    a.textContent = evenCats.a ? categoryLabel(evenCats.a) : 'First category';
+    a.textContent = evenCats.a ? categoryLabel(evenCats.a) : 'My category';
     applyCategoryPaint(a, evenCats.a ? paintForCategory(evenCats.a) : null);
     a.addEventListener('click', () => openPicker('split-a', card));
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'split-cat press';
-    b.textContent = evenCats.b ? categoryLabel(evenCats.b) : 'Second category';
+    b.textContent = evenCats.b ? categoryLabel(evenCats.b) : 'Others';
     applyCategoryPaint(b, evenCats.b ? paintForCategory(evenCats.b) : null);
     b.addEventListener('click', () => openPicker('split-b', card));
     splitRows.append(a, b);
+    splitSave.disabled = monthClosed() || busy;
     return;
   }
-  const sum = customParts.reduce((n, part) => n + part.amount_cents, 0);
-  splitStatus.textContent = `${formatSignedChf(sum)} of ${formatSignedChf(card.tx.chf.amount_cents)}`;
+  splitPeople.hidden = true;
+  splitPeople.replaceChildren();
+  splitStatus.hidden = true;
+  splitStatus.textContent = '';
+  paintSplitRemaining(card.tx.chf.amount_cents);
+  const fillIndex = Math.min(Math.max(splitAmountFocus, 0), Math.max(customParts.length - 1, 0));
+  const showFill = splitRemainder(card.tx.chf.amount_cents, customAllocatedCents()).kind !== 'balanced';
   customParts.forEach((part, i) => {
+    const isFillRow = i === fillIndex;
     const row = document.createElement('div');
     row.className = 'split-row';
     const cat = document.createElement('button');
@@ -1449,16 +1623,30 @@ function renderSplitRows(): void {
     const amt = document.createElement('input');
     amt.inputMode = 'decimal';
     amt.value = (part.amount_cents / 100).toFixed(2);
+    amt.addEventListener('focus', () => {
+      splitAmountFocus = i;
+    });
     amt.addEventListener('input', () => {
       try {
         customParts[i]!.amount_cents = parseChfToCents(amt.value || '0');
       } catch {
         customParts[i]!.amount_cents = 0;
       }
-      const totalAmt = customParts.reduce((n, row) => n + row.amount_cents, 0);
-      splitStatus.textContent = `${formatSignedChf(totalAmt)} of ${formatSignedChf(card.tx.chf.amount_cents)}`;
+      paintSplitRemaining(card.tx.chf.amount_cents);
     });
     row.append(cat, amt);
+    if (isFillRow) {
+      const fill = document.createElement('button');
+      fill.type = 'button';
+      fill.className = 'split-fill press';
+      fill.textContent = 'Fill remaining';
+      fill.hidden = !showFill;
+      fill.addEventListener('click', () => {
+        splitAmountFocus = i;
+        fillFocusedRemaining();
+      });
+      row.appendChild(fill);
+    }
     splitRows.appendChild(row);
   });
 }
@@ -1472,16 +1660,19 @@ async function saveSplit(): Promise<void> {
       return;
     }
     dismissSheet(splitEl);
-    await postFor(card, { type: 'split', even: { a: evenCats.a, b: evenCats.b } }, undefined, sheetRemember());
+    const even =
+      evenPeople === EVEN_PEOPLE_MIN
+        ? { a: evenCats.a, b: evenCats.b }
+        : { a: evenCats.a, b: evenCats.b, n: evenPeople };
+    await postFor(card, { type: 'split', even }, undefined, sheetRemember());
     return;
   }
   if (customParts.some((part) => !part.category)) {
     splitStatus.textContent = 'Every part needs a category.';
     return;
   }
-  const sum = customParts.reduce((n, part) => n + part.amount_cents, 0);
-  if (sum !== card.tx.chf.amount_cents) {
-    splitStatus.textContent = `${formatSignedChf(sum)} of ${formatSignedChf(card.tx.chf.amount_cents)} — must match.`;
+  if (!customSplitBalanced()) {
+    paintSplitRemaining(card.tx.chf.amount_cents);
     return;
   }
   dismissSheet(splitEl);
@@ -2329,21 +2520,14 @@ refreshEl.addEventListener('click', () => void runRefresh());
 detailActions.addEventListener('click', onDetailClick);
 detailBody.addEventListener('click', onDetailClick);
 pickerSearch.addEventListener('input', () => renderPicker(pickerSearch.value));
-$('split-even').addEventListener('click', () => {
-  splitMode = 'even';
-  splitAdd.hidden = true;
-  renderSplitRows();
-});
-$('split-custom').addEventListener('click', () => {
-  splitMode = 'custom';
-  splitAdd.hidden = false;
-  renderSplitRows();
-});
+splitEvenBtn.addEventListener('click', () => setSplitMode('even'));
+splitCustomBtn.addEventListener('click', () => setSplitMode('custom'));
 splitAdd.addEventListener('click', () => {
   customParts.push({ category: extraSplitCategory(), amount_cents: 0 });
+  splitAmountFocus = customParts.length - 1;
   renderSplitRows();
 });
-$('split-save').addEventListener('click', () => void saveSplit());
+splitSave.addEventListener('click', () => void saveSplit());
 $('note-save').addEventListener('click', () => void saveNote());
 $('manual-form').addEventListener('submit', (e) => void submitManual(e));
 $<HTMLInputElement>('manual-date').value = new Date().toISOString().slice(0, 10);

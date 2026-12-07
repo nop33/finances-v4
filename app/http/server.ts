@@ -521,7 +521,7 @@ function toVerdict(db: Db, txIdValue: string, parsed: ParsedVerdict): Verdict {
   if ('even' in parsed) {
     const tx = getRawTransaction(db, txIdValue);
     if (!tx) throw new HttpError(404, 'not_found', `raw_transaction not found: ${txIdValue}`);
-    return evenSplit(tx.chf.amount, parsed.even.a, parsed.even.b);
+    return evenSplit(tx.chf.amount, parsed.even.a, parsed.even.b, parsed.even.n ?? 2);
   }
   return {
     type: 'split',

@@ -1,4 +1,4 @@
-import type { ExcludeReason } from '../domain/index.js';
+import { EVEN_SHARE_MAX, EVEN_SHARE_MIN, type ExcludeReason } from '../domain/index.js';
 import type { ManualEntry } from '../ingest/index.js';
 
 export class SchemaError extends Error {
@@ -91,7 +91,7 @@ export type IngestFileInput = {
   sha256: string;
 };
 
-export type SplitEven = { a: string; b: string };
+export type SplitEven = { a: string; b: string; n?: number };
 export type SplitPart = { category: string; amount: number };
 
 export type ParsedVerdict =
@@ -128,14 +128,19 @@ function parseVerdict(value: unknown, path: string): ParsedVerdict {
     if (hasParts === hasEven) fail(`${path} needs exactly one of parts, even`);
     if (hasEven) {
       const even = asObject(obj.even, `${path}.even`);
-      rejectUnknown(even, ['a', 'b'], `${path}.even`);
-      return {
-        type: 'split',
-        even: {
-          a: requiredString(even, 'a', `${path}.even`),
-          b: requiredString(even, 'b', `${path}.even`)
-        }
+      rejectUnknown(even, ['a', 'b', 'n'], `${path}.even`);
+      const parsed: SplitEven = {
+        a: requiredString(even, 'a', `${path}.even`),
+        b: requiredString(even, 'b', `${path}.even`)
       };
+      if (has(even, 'n')) {
+        const n = requiredInt(even, 'n', `${path}.even`);
+        if (n < EVEN_SHARE_MIN || n > EVEN_SHARE_MAX) {
+          fail(`${path}.even.n must be between ${EVEN_SHARE_MIN} and ${EVEN_SHARE_MAX}`);
+        }
+        parsed.n = n;
+      }
+      return { type: 'split', even: parsed };
     }
     if (!Array.isArray(obj.parts) || obj.parts.length < 1) {
       fail(`${path}.parts must be a non-empty array`);

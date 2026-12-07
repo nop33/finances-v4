@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { add, cents, compare, fromMajor, negate, splitCents, subtract } from './money.js';
+import { add, cents, compare, evenShareCents, fromMajor, negate, splitCents, subtract } from './money.js';
 
 test('cents rejects non-integers', () => {
   assert.equal(cents(0), 0);
@@ -43,6 +43,16 @@ test('fromMajor converts exact major units only', () => {
   assert.throws(() => fromMajor('1,23'));
   assert.throws(() => fromMajor(NaN));
   assert.throws(() => fromMajor(Infinity));
+});
+
+test('evenShareCents sends leftover cents to my share and N=2 matches a 50/50 split', () => {
+  assert.deepEqual(evenShareCents(cents(10000), 3), [3334, 3333, 3333]);
+  assert.equal(evenShareCents(cents(10000), 3).reduce((s, p) => s + p, 0), 10000);
+  assert.deepEqual(evenShareCents(cents(1001), 2), splitCents(cents(1001), [1, 1]));
+  assert.deepEqual(evenShareCents(cents(2000), 2), [1000, 1000]);
+  assert.deepEqual(evenShareCents(cents(-10000), 3), [-3334, -3333, -3333]);
+  assert.throws(() => evenShareCents(cents(100), 1));
+  assert.throws(() => evenShareCents(cents(100), 21));
 });
 
 test('splitCents sends leftovers to the largest remainders', () => {

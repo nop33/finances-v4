@@ -3,13 +3,18 @@ import { test } from 'node:test';
 import type { TxCardJson } from './api.js';
 import { CATEGORY_ICONS } from './category-icon.js';
 import {
+  canSaveCustomSplit,
   categoryIdByLeaf,
   changeCategoryBody,
   changeSplitPartBody,
   confirmBody,
   confirmVerdict,
   defaultSplitExtraCategory,
-  initialSplitDraft
+  evenPeopleFromParts,
+  evenShareCents,
+  fillRemainingPart,
+  initialSplitDraft,
+  splitRemainder
 } from './decide.js';
 
 function tx(over: Partial<TxCardJson['tx']> & { id: string; merchant_raw: string; amount: number }): TxCardJson {
@@ -152,6 +157,7 @@ test('new split parts after the first default to Treats from the category map', 
   const extra = defaultSplitExtraCategory(CATEGORY_ICONS);
   assert.deepEqual(initialSplitDraft('Food/Restaurants', extra, 2000), {
     even: { a: 'Food/Restaurants', b: 'Recreation/Treats' },
+    people: 2,
     parts: [
       { category: 'Food/Restaurants', amount_cents: 1000 },
       { category: 'Recreation/Treats', amount_cents: 1000 }
@@ -159,9 +165,80 @@ test('new split parts after the first default to Treats from the category map', 
   });
   assert.deepEqual(initialSplitDraft('Recreation/Treats', extra, 1500), {
     even: { a: 'Recreation/Treats', b: 'Recreation/Treats' },
+    people: 2,
     parts: [
       { category: 'Recreation/Treats', amount_cents: 750 },
       { category: 'Recreation/Treats', amount_cents: 750 }
     ]
   });
+});
+
+test('even split leftover cents go to my share and N=2 matches legacy 50/50', () => {
+  assert.deepEqual(evenShareCents(10000, 3), [3334, 3333, 3333]);
+  assert.equal(evenShareCents(10000, 3).reduce((s, p) => s + p, 0), 10000);
+  assert.deepEqual(evenShareCents(1001, 2), [501, 500]);
+  const extra = defaultSplitExtraCategory(CATEGORY_ICONS);
+  const two = initialSplitDraft('Food/Restaurants', extra, 1001, 2);
+  assert.deepEqual(
+    two.parts.map((part) => part.amount_cents),
+    [501, 500]
+  );
+  const three = initialSplitDraft('Food/Restaurants', extra, 10000, 3);
+  assert.deepEqual(three.parts, [
+    { category: 'Food/Restaurants', amount_cents: 3334 },
+    { category: extra, amount_cents: 3333 },
+    { category: extra, amount_cents: 3333 }
+  ]);
+  assert.equal(
+    evenPeopleFromParts(
+      [
+        { category: 'Food/Restaurants', amount_cents: 501 },
+        { category: extra, amount_cents: 500 }
+      ],
+      1001
+    ),
+    2
+  );
+  assert.equal(evenPeopleFromParts(three.parts, 10000), 3);
+  assert.equal(
+    evenPeopleFromParts(
+      [
+        { category: 'Food/Restaurants', amount_cents: 4000 },
+        { category: extra, amount_cents: 6000 }
+      ],
+      10000
+    ),
+    null
+  );
+});
+
+test('custom split remaining, over, and save-disabled until allocated cents hit the total', () => {
+  assert.deepEqual(splitRemainder(10000, 4000), { remainingCents: 6000, kind: 'remaining' });
+  assert.deepEqual(splitRemainder(10000, 10000), { remainingCents: 0, kind: 'balanced' });
+  assert.deepEqual(splitRemainder(10000, 10001), { remainingCents: -1, kind: 'over' });
+  assert.equal(canSaveCustomSplit(10000, 4000), false);
+  assert.equal(canSaveCustomSplit(10000, 10000), true);
+  assert.equal(canSaveCustomSplit(10000, 10001), false);
+  const parts = [
+    { category: 'Food/Restaurants', amount_cents: 4000 },
+    { category: 'Recreation/Treats', amount_cents: 0 }
+  ];
+  assert.deepEqual(fillRemainingPart(parts, 1, 10000), [
+    { category: 'Food/Restaurants', amount_cents: 4000 },
+    { category: 'Recreation/Treats', amount_cents: 6000 }
+  ]);
+  assert.deepEqual(
+    fillRemainingPart(
+      [
+        { category: 'Food/Restaurants', amount_cents: 4000 },
+        { category: 'Recreation/Treats', amount_cents: 7000 }
+      ],
+      1,
+      10000
+    ),
+    [
+      { category: 'Food/Restaurants', amount_cents: 4000 },
+      { category: 'Recreation/Treats', amount_cents: 6000 }
+    ]
+  );
 });

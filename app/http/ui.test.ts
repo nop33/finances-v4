@@ -502,6 +502,10 @@ test('smoke: the client /ui/v1 calls on a synthetic month move months', async ()
       evenParts.reduce((sum, part) => sum + part.amount_cents, 0),
       1001
     );
+    assert.deepEqual(
+      evenParts.map((part) => part.amount_cents),
+      [501, 500]
+    );
 
     const custom = await call(origin, '/ui/v1/decisions', {
       method: 'POST',
@@ -614,6 +618,64 @@ test('smoke: the client /ui/v1 calls on a synthetic month move months', async ()
       'month_closed'
     );
     assert.equal(getDecision(db, 'tx-closed'), undefined);
+  });
+});
+
+test('even split n people leftover cents go to my share; n=2 matches 50/50; n out of range is rejected', async () => {
+  await withServer(async ({ origin, db }) => {
+    seedUiFixture(db);
+
+    const thirds = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-shop',
+        expected_rev: 0,
+        verdict: { type: 'split', even: { a: 'coffee', b: 'snacks', n: 3 } }
+      }
+    });
+    assert.equal(thirds.status, 200);
+    const thirdParts = (
+      thirds.json as { decision: { verdict: { parts: Array<{ category: string; amount_cents: number }> } } }
+    ).decision.verdict.parts;
+    assert.deepEqual(
+      thirdParts.map((part) => ({ category: part.category, amount_cents: part.amount_cents })),
+      [
+        { category: 'coffee', amount_cents: 668 },
+        { category: 'snacks', amount_cents: 666 },
+        { category: 'snacks', amount_cents: 666 }
+      ]
+    );
+    assert.equal(
+      thirdParts.reduce((sum, part) => sum + part.amount_cents, 0),
+      2000
+    );
+
+    const hundred = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-market',
+        expected_rev: 0,
+        verdict: { type: 'split', even: { a: 'coffee', b: 'snacks', n: 3 } }
+      }
+    });
+    assert.equal(hundred.status, 200);
+    const marketParts = (
+      hundred.json as { decision: { verdict: { parts: Array<{ amount_cents: number }> } } }
+    ).decision.verdict.parts;
+    assert.deepEqual(
+      marketParts.map((part) => part.amount_cents),
+      [500, 500, 500]
+    );
+
+    const bad = await call(origin, '/ui/v1/decisions', {
+      method: 'POST',
+      body: {
+        tx_id: 'tx-cafe',
+        expected_rev: 0,
+        verdict: { type: 'split', even: { a: 'coffee', b: 'snacks', n: 1 } }
+      }
+    });
+    assert.equal(bad.status, 400);
   });
 });
 
@@ -844,6 +906,8 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(page.text, /apple-mobile-web-app-capable/);
     assert.match(page.text, /apple-mobile-web-app-status-bar-style/);
     assert.match(page.text, /Update available, tap to reload/);
+    assert.match(page.text, /Split evenly/);
+    assert.doesNotMatch(page.text, /50 \/ 50/);
 
     const manifestRes = await call(origin, '/manifest.webmanifest');
     assert.equal(manifestRes.status, 200);
