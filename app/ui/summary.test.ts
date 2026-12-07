@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CardJson, Category, TxCardJson } from './api.js';
-import { filterCards, groupByDay, needsAttention, PAID_FOR_SOMEONE_ID, summariseMonth } from './summary.js';
+import type { CardJson, Category, LedgerLineJson, TxCardJson } from './api.js';
+import {
+  filterCards,
+  groupByDay,
+  groupBreakdown,
+  leafBreakdown,
+  lineCentsSum,
+  needsAttention,
+  PAID_FOR_SOMEONE_ID,
+  summariseLedger,
+  summariseMonth
+} from './summary.js';
 
 const cats: Category[] = [
   { id: 'coffee', group: 'Food', leaf: 'Coffee', tier: 'want', active: true, sheet_column: null },
@@ -303,4 +313,82 @@ test('filterCards keeps needs-attention; all is unfiltered', () => {
   assert.equal(needsAttention(self), false);
   assert.equal(needsAttention(ignoreNoted), false);
   assert.equal(needsAttention(ignoreEmpty), true);
+});
+
+function line(over: Partial<LedgerLineJson> & Pick<LedgerLineJson, 'line_id' | 'date' | 'source' | 'merchant' | 'category' | 'amount_cents'>): LedgerLineJson {
+  return {
+    month: '2024-10',
+    currency: 'CHF',
+    tx_id: over.tx_id ?? (over.source === 'fixed' ? null : over.line_id.replace(/:\d+$/, '')),
+    splitwise_adjustment: over.splitwise_adjustment ?? null,
+    reviewed: true,
+    ...over
+  };
+}
+
+test('breakdown totals equal the month summary for a bill, Splitwise adjustment, and negative row', () => {
+  const cats: Category[] = [
+    { id: 'Home/Rent', group: 'Home', leaf: 'Rent', tier: 'need', active: true, sheet_column: null },
+    { id: 'Food/Groceries', group: 'Food', leaf: 'Groceries', tier: 'need', active: true, sheet_column: null }
+  ];
+  const lines: LedgerLineJson[] = [
+    line({
+      line_id: 'fixed:example-rent:2024-10',
+      date: '2024-10-01',
+      source: 'fixed',
+      merchant: 'Example Rent',
+      category: 'Home/Rent',
+      amount_cents: 80000,
+      tx_id: null
+    }),
+    line({
+      line_id: 'tx-sw-rent:0',
+      date: '2024-10-18',
+      source: 'splitwise',
+      merchant: 'Example Flatmate',
+      category: 'Home/Rent',
+      amount_cents: -20000
+    }),
+    line({
+      line_id: 'tx-grocer:0',
+      date: '2024-10-05',
+      source: 'neon',
+      merchant: 'Example Grocer',
+      category: 'Food/Groceries',
+      amount_cents: 4000,
+      splitwise_adjustment: -1000
+    }),
+    line({
+      line_id: 'tx-sw-groc:0',
+      date: '2024-10-06',
+      source: 'splitwise',
+      merchant: 'Example Grocer lunch',
+      category: 'Food/Groceries',
+      amount_cents: -1000
+    })
+  ];
+  const summary = summariseLedger(lines, cats);
+  const home = groupBreakdown(summary, 'Home');
+  const rent = leafBreakdown(summary, 'Home/Rent');
+  const groceries = leafBreakdown(summary, 'Food/Groceries');
+
+  assert.equal(rent?.cents, 60000);
+  assert.equal(lineCentsSum(rent?.lines ?? []), rent?.cents);
+  assert.equal(home?.cents, rent?.cents);
+  assert.equal(lineCentsSum(home?.leaves.flatMap((row) => row.lines) ?? []), home?.cents);
+  assert.equal(groceries?.cents, 3000);
+  assert.equal(lineCentsSum(groceries?.lines ?? []), groceries?.cents);
+  assert.equal(summary.spendCents, 63000);
+  assert.equal(
+    summary.groups.reduce((sum, group) => sum + group.cents, 0),
+    summary.spendCents
+  );
+
+  assert.ok(rent?.lines.some((row) => row.source === 'fixed' && row.amount_cents === 80000));
+  assert.ok(rent?.lines.some((row) => row.source === 'splitwise' && row.amount_cents < 0));
+  assert.ok(groceries?.lines.some((row) => row.splitwise_adjustment === -1000));
+  assert.deepEqual(
+    rent?.lines.map((row) => row.date),
+    ['2024-10-18', '2024-10-01']
+  );
 });

@@ -924,6 +924,15 @@ const ROUTES: Route[] = [
   },
   {
     method: 'GET',
+    pattern: new RegExp(`^/ui/v1/months/${YM}/ledger$`),
+    async handle({ res, params, opts }) {
+      const ym = yearMonth(params[0]!);
+      const lines = buildLedger(resolveStoredMonth(opts.db, ym));
+      sendJson(res, 200, { lines: lines.map(ledgerLineJson) });
+    }
+  },
+  {
+    method: 'GET',
     pattern: /^\/ui\/v1\/categories$/,
     async handle({ res, opts }) {
       sendJson(res, 200, { categories: listCategories(opts.db).map(categoryJson) });

@@ -9,6 +9,7 @@ import {
   createCategory,
   deletePayback,
   endBill,
+  getLedger,
   getQueue,
   isMonthClosedError,
   listBills,
@@ -29,6 +30,7 @@ import {
   type Category,
   type DecisionBody,
   type FlagCardJson,
+  type LedgerLineJson,
   type MonthRow,
   type PaybackCandidateJson,
   type TxCardJson,
@@ -85,8 +87,11 @@ import {
   ATTENTION_CONFIDENCE,
   activeVerdict,
   filterCards,
+  groupBreakdown,
   groupByDay,
+  leafBreakdown,
   needsAttention,
+  summariseLedger,
   summariseMonth,
   type ListFilter
 } from './summary.js';
@@ -118,6 +123,9 @@ const detailBody = $('detail-body');
 const detailActions = $('detail-actions');
 const paybackEl = $<HTMLDialogElement>('payback');
 const paybackList = $('payback-list');
+const breakdownEl = $<HTMLDialogElement>('breakdown');
+const breakdownBody = $('breakdown-body');
+const breakdownTotal = $('breakdown-total');
 
 const views: Record<View, HTMLElement> = {
   list: $('list-view'),
@@ -143,6 +151,8 @@ const controlsEl = document.querySelector('.controls') as HTMLElement | null;
 let months: MonthRow[] = [];
 let categories: Category[] = [];
 let cards: CardJson[] = [];
+let ledgerLines: LedgerLineJson[] = [];
+let breakdownView: { kind: 'group'; group: string } | { kind: 'leaf'; leafId: string } | null = null;
 let billsPayload: BillsPayload | null = null;
 let view: View = 'list';
 let billDraft: BillDraft | null = null;
@@ -754,8 +764,148 @@ function renderList(): void {
   }
 }
 
+function monthLedgerSummary() {
+  return summariseLedger(ledgerLines, categories);
+}
+
+function breakdownBarRow(
+  title: string,
+  subtitle: string | null,
+  cents: number,
+  max: number,
+  paintId: string | null,
+  onOpen: () => void
+): HTMLButtonElement {
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.className = 'breakdown-row press';
+  const name = document.createElement('div');
+  const head = document.createElement('div');
+  head.className = 'breakdown-name';
+  head.textContent = title;
+  name.appendChild(head);
+  if (subtitle) {
+    const sub = document.createElement('div');
+    sub.className = 'breakdown-group';
+    sub.textContent = subtitle;
+    name.appendChild(sub);
+  }
+  const amt = document.createElement('div');
+  amt.className = 'breakdown-amt';
+  amt.textContent = formatChf(cents);
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  const fill = document.createElement('span');
+  fill.style.width = `${Math.round((Math.abs(cents) / max) * 100)}%`;
+  applyCategoryPaint(fill, paintId ? paintForCategory(paintId) : null);
+  bar.appendChild(fill);
+  item.append(name, amt, bar);
+  item.addEventListener('click', onOpen);
+  return item;
+}
+
+function tintBreakdownSheet(paintId: string | null): void {
+  const paint = paintId ? paintForCategory(paintId) : null;
+  applyCategoryPaint(breakdownEl, paint);
+  breakdownEl.classList.toggle('cat-tint', paint != null);
+}
+
+function openGroupBreakdown(group: string): void {
+  breakdownView = { kind: 'group', group };
+  renderBreakdown();
+  openSheet(breakdownEl);
+}
+
+function openLeafBreakdown(leafId: string): void {
+  breakdownView = { kind: 'leaf', leafId };
+  renderBreakdown();
+  if (!breakdownEl.open) openSheet(breakdownEl);
+}
+
+function lineSubFlags(line: LedgerLineJson): string[] {
+  if (line.splitwise_adjustment != null && line.source !== 'splitwise') return ['splitwise'];
+  return [];
+}
+
+function renderBreakdownLine(line: LedgerLineJson): HTMLElement {
+  const card = line.tx_id
+    ? cards.find((row) => row.kind === 'tx' && row.tx.id === line.tx_id)
+    : undefined;
+  const node = document.createElement(card ? 'button' : 'div');
+  if (node instanceof HTMLButtonElement) node.type = 'button';
+  node.className = `row sheet-line${card ? ' press' : ''}`;
+  const main = document.createElement('div');
+  main.className = 'row-main';
+  const ident = document.createElement('div');
+  ident.className = 'row-id';
+  const title = document.createElement('div');
+  title.className = 'row-title';
+  title.textContent = line.merchant;
+  ident.appendChild(title);
+  const sub = document.createElement('div');
+  sub.className = 'row-sub';
+  fillSubline(sub, [formatBookedOn(line.date), sourceLabel(line.source)], lineSubFlags(line));
+  ident.appendChild(sub);
+  const end = document.createElement('div');
+  end.className = 'row-end';
+  const amt = document.createElement('div');
+  amt.className = `row-amt${isReceived(line.amount_cents) ? ' accept' : ''}`;
+  amt.textContent = formatSignedChf(line.amount_cents);
+  end.appendChild(amt);
+  main.append(categoryAvatar(line.category), ident, end);
+  node.appendChild(main);
+  if (card) node.addEventListener('click', () => openDetail(card));
+  return node;
+}
+
+function renderBreakdown(): void {
+  breakdownBody.replaceChildren();
+  const summary = monthLedgerSummary();
+  if (!breakdownView) return;
+  if (breakdownView.kind === 'group') {
+    const group = groupBreakdown(summary, breakdownView.group);
+    $('breakdown-title').textContent = group?.group ?? breakdownView.group;
+    breakdownTotal.textContent = formatChf(group?.cents ?? 0);
+    tintBreakdownSheet(group ? group.leaves[0]?.id ?? group.group : null);
+    if (!group || group.leaves.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'No lines in this category.';
+      breakdownBody.appendChild(empty);
+      return;
+    }
+    const list = document.createElement('div');
+    list.className = 'breakdown';
+    const max = Math.max(...group.leaves.map((row) => Math.abs(row.cents)), 1);
+    for (const leaf of group.leaves) {
+      list.appendChild(
+        breakdownBarRow(leaf.leaf, null, leaf.cents, max, leaf.id, () => openLeafBreakdown(leaf.id))
+      );
+    }
+    breakdownBody.appendChild(list);
+    return;
+  }
+
+  const leaf = leafBreakdown(summary, breakdownView.leafId);
+  $('breakdown-title').textContent = leaf?.leaf ?? breakdownView.leafId;
+  breakdownTotal.textContent = formatChf(leaf?.cents ?? 0);
+  tintBreakdownSheet(leaf?.id ?? null);
+  if (!leaf || leaf.lines.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = 'No lines in this category.';
+    breakdownBody.appendChild(empty);
+    return;
+  }
+  const list = document.createElement('div');
+  list.className = 'sheet-rows';
+  for (const line of leaf.lines) list.appendChild(renderBreakdownLine(line));
+  breakdownBody.appendChild(list);
+}
+
 function renderSummary(): void {
-  const summary = summariseMonth(cards, categories);
+  const summary = monthLedgerSummary();
+  const excluded = summariseMonth(cards, categories).excludedCents;
   summaryEl.replaceChildren();
   const hero = document.createElement('section');
   hero.className = 'summary-hero';
@@ -770,10 +920,10 @@ function renderSummary(): void {
   amount.append(ccy, num);
   const stats = document.createElement('div');
   stats.className = 'summary-stats';
-  stats.innerHTML = `<div>${formatChf(summary.excludedCents)} excluded</div>`;
+  stats.innerHTML = `<div>${formatChf(excluded)} excluded</div>`;
   hero.append(amount, stats);
   summaryEl.appendChild(hero);
-  if (summary.rows.length === 0) {
+  if (summary.groups.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty';
     empty.textContent = 'Nothing to summarise in this month.';
@@ -782,30 +932,12 @@ function renderSummary(): void {
   }
   const list = document.createElement('div');
   list.className = 'breakdown';
-  const max = Math.max(...summary.rows.map((row) => Math.abs(row.cents)), 1);
-  for (const row of summary.rows) {
-    const item = document.createElement('div');
-    item.className = 'breakdown-row';
-    const name = document.createElement('div');
-    const leaf = document.createElement('div');
-    leaf.className = 'breakdown-name';
-    leaf.textContent = row.leaf;
-    const group = document.createElement('div');
-    group.className = 'breakdown-group';
-    group.textContent = row.group;
-    name.append(leaf, group);
-    const amt = document.createElement('div');
-    amt.className = 'breakdown-amt';
-    amt.textContent = formatChf(row.cents);
-    const bar = document.createElement('div');
-    bar.className = 'bar';
-    const fill = document.createElement('span');
-    fill.style.width = `${Math.round((Math.abs(row.cents) / max) * 100)}%`;
-    const paint = row.id === 'uncategorised' ? null : paintForCategory(row.id);
-    applyCategoryPaint(fill, paint);
-    bar.appendChild(fill);
-    item.append(name, amt, bar);
-    list.appendChild(item);
+  const max = Math.max(...summary.groups.map((row) => Math.abs(row.cents)), 1);
+  for (const group of summary.groups) {
+    const paintId = group.leaves[0]?.id ?? group.group;
+    list.appendChild(
+      breakdownBarRow(group.group, null, group.cents, max, paintId, () => openGroupBreakdown(group.group))
+    );
   }
   summaryEl.appendChild(list);
 }
@@ -1002,19 +1134,22 @@ function refreshOpenSheets(): void {
     const next = findCard(pickerCard);
     pickerCard = next?.kind === 'tx' ? next : null;
   }
+  if (breakdownEl.open) renderBreakdown();
 }
 
 async function reload(): Promise<void> {
   const ym = selectedYm();
   if (!ym) {
     cards = [];
+    ledgerLines = [];
     renderList();
     renderSummary();
     return;
   }
   localStorage.setItem('reviewMonth', ym);
-  const queue = await getQueue(ym, 'full');
+  const [queue, ledger] = await Promise.all([getQueue(ym, 'full'), getLedger(ym)]);
   cards = queue.cards;
+  ledgerLines = ledger.lines;
   closedEl.hidden = !monthClosed();
   undoEl.hidden = lastUndo === null;
   renderList();
@@ -2219,13 +2354,18 @@ billActions.addEventListener('click', (e) => {
   void onBillAction(target.id);
 });
 
-for (const id of ['detail', 'picker', 'split', 'note', 'payback', 'bill']) {
+for (const id of ['detail', 'picker', 'split', 'note', 'payback', 'bill', 'breakdown']) {
   pullDownToClose($<HTMLDialogElement>(id));
 }
 followKeyboard();
 
 detailEl.addEventListener('close', () => {
   if (!pickerEl.open && !splitEl.open && !noteEl.open) sheetCard = null;
+});
+breakdownEl.addEventListener('close', () => {
+  breakdownView = null;
+  applyCategoryPaint(breakdownEl, null);
+  breakdownEl.classList.remove('cat-tint');
 });
 noteEl.addEventListener('close', () => {
   pendingIgnore = null;

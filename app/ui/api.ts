@@ -106,6 +106,20 @@ export type TxCardJson = {
   self_transfer?: SelfTransferJson | null;
 };
 
+export type LedgerLineJson = {
+  line_id: string;
+  month: string;
+  date: string;
+  source: string;
+  merchant: string;
+  category: string;
+  amount_cents: number;
+  currency: string;
+  tx_id: string | null;
+  reviewed: boolean;
+  splitwise_adjustment: number | null;
+};
+
 export type FlagCardJson = {
   kind: 'fixed_flag';
   month: string;
@@ -238,6 +252,10 @@ export function listMonths(): Promise<{ months: MonthRow[] }> {
 
 export function getQueue(ym: string, mode: QueueMode): Promise<{ cards: CardJson[] }> {
   return request(`/ui/v1/months/${encodeURIComponent(ym)}/queue?mode=${mode}`);
+}
+
+export function getLedger(ym: string): Promise<{ lines: LedgerLineJson[] }> {
+  return request(`/ui/v1/months/${encodeURIComponent(ym)}/ledger`);
 }
 
 export function listCategories(): Promise<{ categories: Category[] }> {
