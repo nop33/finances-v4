@@ -106,6 +106,20 @@ test('createUserLeaf stores a leaf under the group, inherits tier, and appends a
   }
 });
 
+test('createUserLeaf under Income inherits kind and has no sheet column', () => {
+  const db = openStore();
+  try {
+    const leaf = createUserLeaf(db, { group: 'Income', leaf: 'Freelance' });
+    assert.equal(leaf.group, 'Income');
+    assert.equal(leaf.leaf, 'Freelance');
+    assert.equal(leaf.kind, 'income');
+    assert.equal(leaf.sheetColumn, null);
+    assert.equal(leaf.userCreated, true);
+  } finally {
+    db.close();
+  }
+});
+
 test('createUserLeaf rejects empty names and case-insensitive duplicates in the group', () => {
   const db = openStore();
   try {

@@ -184,6 +184,7 @@ function categoryJson(row: StoredCategory) {
     group: row.group,
     leaf: row.leaf,
     tier: row.tier,
+    kind: row.kind ?? 'expense',
     active: row.active,
     sheet_column: row.sheetColumn,
     user_created: Boolean(row.userCreated)
@@ -927,7 +928,8 @@ const ROUTES: Route[] = [
     pattern: new RegExp(`^/ui/v1/months/${YM}/ledger$`),
     async handle({ res, params, opts }) {
       const ym = yearMonth(params[0]!);
-      const lines = buildLedger(resolveStoredMonth(opts.db, ym));
+      const view = resolveStoredMonth(opts.db, ym);
+      const lines = [...view.lines, ...view.incomeLines];
       sendJson(res, 200, { lines: lines.map(ledgerLineJson) });
     }
   },

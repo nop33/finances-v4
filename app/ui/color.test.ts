@@ -17,6 +17,7 @@ const GROUPS = [
   'Health',
   'Hobbies',
   'Home',
+  'Income',
   'Pension',
   'Recreation',
   'Security/Safety',
@@ -97,7 +98,9 @@ test('chip ink stays darker than the light fill with contrast at least 4.5:1', (
     'Food/Restaurants',
     'Security/Safety/VPN',
     'Exclude/Self-transfer',
-    'Exclude/Ignore'
+    'Exclude/Ignore',
+    'Income',
+    'Income/Salary'
   ];
   for (const id of samples) {
     const paint = categoryPaint(id);

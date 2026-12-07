@@ -42,6 +42,7 @@ export type {
   Suggestion,
   SuggestionVerdict,
   Tier,
+  CategoryKind,
   Verdict
 } from './types.js';
 export {
@@ -61,13 +62,22 @@ export {
 } from './exclude.js';
 export type { ExcludeCandidate, ExcludeRule, PatternMatch } from './exclude.js';
 export {
+  CASHBACK_ID,
   EXCLUDE_GROUP,
   IGNORE_ID,
   IGNORE_LEAF,
+  INCOME_GROUP,
+  OTHER_INCOME_ID,
+  SALARY_ID,
   SELF_TRANSFER_ID,
   SELF_TRANSFER_LEAF,
+  SIGNUP_BONUS_ID,
+  asIncomeCents,
   bucketIdForExcludeReason,
+  categoryKindOf,
+  isExpenseCategory,
   isIgnore,
+  isIncome,
   isNonSpending,
   isNonSpendingVerdict,
   isSelfTransfer,
@@ -159,7 +169,15 @@ export type {
   PaybackView,
   RepaymentCandidate
 } from './payback.js';
-export { countedLedger, buildLedger, merchantsMatch, roundToCentsSum, totalsFromLines, txLineId } from './ledger.js';
+export {
+  countedLedger,
+  incomeLedger,
+  buildLedger,
+  merchantsMatch,
+  roundToCentsSum,
+  totalsFromLines,
+  txLineId
+} from './ledger.js';
 export type { LedgerLine } from './ledger.js';
 export { resolveMonth } from './resolve.js';
 export type {

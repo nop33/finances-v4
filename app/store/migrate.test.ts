@@ -52,8 +52,18 @@ test('openStore enables foreign keys and applies numbered migrations', () => {
       applied.map((row) => ({ id: row.id, name: row.name })),
       MIGRATIONS.map((m) => ({ id: m.id, name: m.name }))
     );
-    assert.equal(SCHEMA_VERSION, 14);
-    assert.equal(MIGRATIONS.at(-1)?.name, '0014_bill_paid_back');
+    assert.equal(SCHEMA_VERSION, 15);
+    assert.equal(MIGRATIONS.at(-1)?.name, '0015_income');
+    const salary = db.prepare('SELECT id, "group", leaf, kind, sheet_column FROM category WHERE id = ?').get(
+      'Income/Salary'
+    ) as { id: string; group: string; leaf: string; kind: string; sheet_column: string | null } | undefined;
+    assert.equal(salary?.id, 'Income/Salary');
+    assert.equal(salary?.group, 'Income');
+    assert.equal(salary?.leaf, 'Salary');
+    assert.equal(salary?.kind, 'income');
+    assert.equal(salary?.sheet_column, null);
+    const kindCol = db.prepare(`PRAGMA table_info(category)`).all() as Array<{ name: string }>;
+    assert.ok(kindCol.some((col) => col.name === 'kind'));
     const paid = db.prepare('SELECT id, sheet_column FROM category WHERE id = ?').get(
       'Exclude/Paid-for-someone'
     ) as { id: string; sheet_column: string | null } | undefined;
@@ -281,6 +291,31 @@ test('0014 defaults paid_back_cents to 0 on existing bills', () => {
     ).get() as { amount_cents: number; paid_back_cents: number };
     assert.equal(row.amount_cents, 300000);
     assert.equal(row.paid_back_cents, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test('0015 seeds Income leaves as kind=income with no sheet column', () => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  try {
+    applyUpTo(db, 14);
+    db.prepare(
+      `INSERT INTO category (id, "group", leaf, tier, active, sheet_column)
+       VALUES ('coffee', 'Food', 'Coffee', 'want', 1, 'C')`
+    ).run();
+    migrate(db);
+    const coffee = db.prepare('SELECT kind FROM category WHERE id = ?').get('coffee') as { kind: string };
+    assert.equal(coffee.kind, 'expense');
+    const rows = db.prepare(
+      `SELECT id, leaf, kind, sheet_column FROM category WHERE "group" = 'Income' ORDER BY id`
+    ).all() as Array<{ id: string; leaf: string; kind: string; sheet_column: string | null }>;
+    assert.deepEqual(
+      rows.map((row) => row.id),
+      ['Income/Cashback-rewards', 'Income/Other-income', 'Income/Salary', 'Income/Sign-up-bonuses']
+    );
+    assert.ok(rows.every((row) => row.kind === 'income' && row.sheet_column == null));
   } finally {
     db.close();
   }

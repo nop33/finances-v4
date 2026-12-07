@@ -1,5 +1,5 @@
 import type { CardJson, Category, LedgerLineJson, TxCardJson, VerdictJson } from './api.js';
-import { isIgnore, isNonSpending, PAID_FOR_SOMEONE_ID } from './buckets.js';
+import { asIncomeCents, isIgnore, isIncome, isNonSpending, PAID_FOR_SOMEONE_ID } from './buckets.js';
 
 export { PAID_FOR_SOMEONE_ID };
 
@@ -51,6 +51,13 @@ export type GroupBreakdown = {
 export type LedgerSummary = {
   spendCents: number;
   groups: GroupBreakdown[];
+};
+
+export type MonthHeader = {
+  incomeCents: number;
+  expenseCents: number;
+  leftoverCents: number;
+  savingsRate: number | null;
 };
 
 export function activeVerdict(card: TxCardJson): VerdictJson {
@@ -127,6 +134,7 @@ export function summariseMonth(cards: readonly CardJson[], categories: readonly 
       excludedCents += card.tx.chf.amount_cents;
       continue;
     }
+    if (verdict.type === 'category' && isIncome(verdict.category)) continue;
     const linkedIn = card.payback?.role === 'repayment' ? card.payback.linked_cents : 0;
     const fullyLinked = linkedIn > 0 && linkedIn >= Math.abs(card.tx.chf.amount_cents);
     if (fullyLinked) continue;
@@ -145,6 +153,7 @@ export function summariseMonth(cards: readonly CardJson[], categories: readonly 
           excludedCents += part.amount_cents;
           continue;
         }
+        if (isIncome(part.category)) continue;
         spendCents += part.amount_cents;
         const cat = labels.get(part.category);
         add(part.category, cat?.group ?? 'Other', cat?.leaf ?? part.category, part.amount_cents);
@@ -164,8 +173,7 @@ function byAbsAmount<T extends { cents: number }>(a: T, b: T): number {
   return Math.abs(b.cents) - Math.abs(a.cents);
 }
 
-/** Group ledger lines the same way the month page totals them. */
-export function summariseLedger(
+function groupLedgerLines(
   lines: readonly LedgerLineJson[],
   categories: readonly Category[]
 ): LedgerSummary {
@@ -204,6 +212,38 @@ export function summariseLedger(
   const groups = [...byGroup.values()].sort(byAbsAmount);
   const spendCents = groups.reduce((sum, row) => sum + row.cents, 0);
   return { spendCents, groups };
+}
+
+/** Group expense ledger lines the same way the month page totals them. */
+export function summariseLedger(
+  lines: readonly LedgerLineJson[],
+  categories: readonly Category[]
+): LedgerSummary {
+  return groupLedgerLines(
+    lines.filter((line) => !isIncome(line.category)),
+    categories
+  );
+}
+
+export function summariseIncome(
+  lines: readonly LedgerLineJson[],
+  categories: readonly Category[]
+): LedgerSummary {
+  return groupLedgerLines(
+    lines.filter((line) => isIncome(line.category)),
+    categories
+  );
+}
+
+export function monthHeader(expenseCents: number, incomeLedgerCents: number): MonthHeader {
+  const incomeCents = asIncomeCents(incomeLedgerCents);
+  const leftoverCents = incomeCents - expenseCents;
+  return {
+    incomeCents,
+    expenseCents,
+    leftoverCents,
+    savingsRate: incomeCents === 0 ? null : leftoverCents / incomeCents
+  };
 }
 
 export function groupBreakdown(summary: LedgerSummary, group: string): GroupBreakdown | undefined {

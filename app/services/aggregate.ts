@@ -1,4 +1,5 @@
 import {
+  asIncomeCents,
   buildExpencesRow,
   categoryId,
   cents,
@@ -52,6 +53,8 @@ export type ReportPresentMonth = {
   total_cents: number;
   categories: { [categoryId: string]: number };
   unmapped: UnmappedBucket[];
+  income_cents: number;
+  income: { [categoryId: string]: number };
 };
 
 export type ReportGapMonth = {
@@ -162,6 +165,21 @@ function originOf(db: Db, ym: string): MonthKind | 'gap' {
   return 'gap';
 }
 
+function incomeMap(rows: Array<{ category: string; amount: number }>): {
+  income_cents: number;
+  income: { [id: string]: number };
+} {
+  const income: { [id: string]: number } = {};
+  let total = 0;
+  for (const row of rows) {
+    if (row.amount === 0) continue;
+    const amount = asIncomeCents(row.amount);
+    income[row.category] = amount;
+    total += amount;
+  }
+  return { income_cents: cents(total), income };
+}
+
 function transactionalMonth(db: Db, ym: YearMonth): ReportPresentMonth {
   const view = resolveStoredMonth(db, ym);
   const cols = sheetColumnMap(listCategories(db));
@@ -178,7 +196,8 @@ function transactionalMonth(db: Db, ym: YearMonth): ReportPresentMonth {
     unmapped: exp.unmapped.map((row) => ({
       category: row.category,
       amount_cents: row.amount
-    }))
+    })),
+    ...incomeMap(view.incomeTotals.byCategory)
   };
 }
 
@@ -189,7 +208,9 @@ function aggregateMonth(db: Db, ym: YearMonth): ReportPresentMonth {
     origin: 'aggregate',
     total_cents: view.total_cents,
     categories: view.categories,
-    unmapped: view.unmapped
+    unmapped: view.unmapped,
+    income_cents: 0,
+    income: {}
   };
 }
 

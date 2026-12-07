@@ -48,7 +48,7 @@ import {
   shareCaption,
   shareRowHint
 } from './bills.js';
-import { IGNORE_ID, isIgnore } from './buckets.js';
+import { IGNORE_ID, asIncomeCents, isIgnore, isIncome } from './buckets.js';
 import { CATEGORY_ICONS, categoryIconSvg, groupIconSvg } from './category-icon.js';
 import { applyCategoryPaint, categoryPaint } from './color.js';
 import {
@@ -100,7 +100,9 @@ import {
   groupBreakdown,
   groupByDay,
   leafBreakdown,
+  monthHeader,
   needsAttention,
+  summariseIncome,
   summariseLedger,
   summariseMonth,
   type ListFilter
@@ -784,6 +786,14 @@ function monthLedgerSummary() {
   return summariseLedger(ledgerLines, categories);
 }
 
+function monthIncomeSummary() {
+  return summariseIncome(ledgerLines, categories);
+}
+
+function formatBreakdownCents(id: string | null | undefined, cents: number): string {
+  return formatChf(isIncome(id) ? asIncomeCents(cents) : cents);
+}
+
 function breakdownBarRow(
   title: string,
   subtitle: string | null,
@@ -877,11 +887,12 @@ function renderBreakdownLine(line: LedgerLineJson): HTMLElement {
 function renderBreakdown(): void {
   breakdownBody.replaceChildren();
   const summary = monthLedgerSummary();
+  const income = monthIncomeSummary();
   if (!breakdownView) return;
   if (breakdownView.kind === 'group') {
-    const group = groupBreakdown(summary, breakdownView.group);
+    const group = groupBreakdown(summary, breakdownView.group) ?? groupBreakdown(income, breakdownView.group);
     $('breakdown-title').textContent = group?.group ?? breakdownView.group;
-    breakdownTotal.textContent = formatChf(group?.cents ?? 0);
+    breakdownTotal.textContent = formatBreakdownCents(group?.leaves[0]?.id, group?.cents ?? 0);
     tintBreakdownSheet(group ? group.leaves[0]?.id ?? group.group : null);
     if (!group || group.leaves.length === 0) {
       const empty = document.createElement('div');
@@ -895,16 +906,18 @@ function renderBreakdown(): void {
     const max = Math.max(...group.leaves.map((row) => Math.abs(row.cents)), 1);
     for (const leaf of group.leaves) {
       list.appendChild(
-        breakdownBarRow(leaf.leaf, null, leaf.cents, max, leaf.id, () => openLeafBreakdown(leaf.id))
+        breakdownBarRow(leaf.leaf, null, isIncome(leaf.id) ? asIncomeCents(leaf.cents) : leaf.cents, max, leaf.id, () =>
+          openLeafBreakdown(leaf.id)
+        )
       );
     }
     breakdownBody.appendChild(list);
     return;
   }
 
-  const leaf = leafBreakdown(summary, breakdownView.leafId);
+  const leaf = leafBreakdown(summary, breakdownView.leafId) ?? leafBreakdown(income, breakdownView.leafId);
   $('breakdown-title').textContent = leaf?.leaf ?? breakdownView.leafId;
-  breakdownTotal.textContent = formatChf(leaf?.cents ?? 0);
+  breakdownTotal.textContent = formatBreakdownCents(leaf?.id, leaf?.cents ?? 0);
   tintBreakdownSheet(leaf?.id ?? null);
   if (!leaf || leaf.lines.length === 0) {
     const empty = document.createElement('div');
@@ -921,41 +934,79 @@ function renderBreakdown(): void {
 
 function renderSummary(): void {
   const summary = monthLedgerSummary();
+  const income = monthIncomeSummary();
+  const header = monthHeader(summary.spendCents, income.spendCents);
   const excluded = summariseMonth(cards, categories).excludedCents;
+  const incomeLeaves = income.groups.flatMap((group) => group.leaves);
   summaryEl.replaceChildren();
   const hero = document.createElement('section');
   hero.className = 'summary-hero';
-  const amount = document.createElement('div');
-  amount.className = 'amount';
-  const ccy = document.createElement('span');
-  ccy.className = 'amount-ccy';
-  ccy.textContent = 'CHF';
-  const num = document.createElement('span');
-  num.className = 'amount-num';
-  num.textContent = formatAmountNumber(summary.spendCents);
-  amount.append(ccy, num);
+  const metrics = document.createElement('div');
+  metrics.className = 'summary-metrics';
+  const metric = (label: string, cents: number, extraClass?: string): HTMLElement => {
+    const wrap = document.createElement('div');
+    wrap.className = extraClass ? `summary-metric ${extraClass}` : 'summary-metric';
+    const name = document.createElement('div');
+    name.className = 'summary-metric-label';
+    name.textContent = label;
+    const value = document.createElement('div');
+    value.className = 'summary-metric-value';
+    value.textContent = formatChf(cents);
+    wrap.append(name, value);
+    return wrap;
+  };
+  metrics.append(
+    metric('Income', header.incomeCents, 'accept'),
+    metric('Expenses', header.expenseCents),
+    metric('Left over', header.leftoverCents, header.leftoverCents >= 0 ? 'accept' : undefined)
+  );
+  hero.appendChild(metrics);
+  if (header.savingsRate != null) {
+    const rate = document.createElement('div');
+    rate.className = 'summary-rate';
+    rate.textContent = `Saved ${Math.round(header.savingsRate * 100)}%`;
+    hero.appendChild(rate);
+  }
   const stats = document.createElement('div');
   stats.className = 'summary-stats';
   stats.innerHTML = `<div>${formatChf(excluded)} excluded</div>`;
-  hero.append(amount, stats);
+  hero.appendChild(stats);
   summaryEl.appendChild(hero);
-  if (summary.groups.length === 0) {
+  if (summary.groups.length === 0 && incomeLeaves.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty';
     empty.textContent = 'Nothing to summarise in this month.';
     summaryEl.appendChild(empty);
     return;
   }
-  const list = document.createElement('div');
-  list.className = 'breakdown';
-  const max = Math.max(...summary.groups.map((row) => Math.abs(row.cents)), 1);
-  for (const group of summary.groups) {
-    const paintId = group.leaves[0]?.id ?? group.group;
-    list.appendChild(
-      breakdownBarRow(group.group, null, group.cents, max, paintId, () => openGroupBreakdown(group.group))
+  if (summary.groups.length > 0) {
+    const list = document.createElement('div');
+    list.className = 'breakdown';
+    const max = Math.max(...summary.groups.map((row) => Math.abs(row.cents)), 1);
+    for (const group of summary.groups) {
+      const paintId = group.leaves[0]?.id ?? group.group;
+      list.appendChild(
+        breakdownBarRow(group.group, null, group.cents, max, paintId, () => openGroupBreakdown(group.group))
+      );
+    }
+    summaryEl.appendChild(list);
+  }
+  if (incomeLeaves.length === 0) return;
+  const heading = document.createElement('h2');
+  heading.className = 'summary-heading';
+  heading.textContent = 'Income';
+  summaryEl.appendChild(heading);
+  const incomeList = document.createElement('div');
+  incomeList.className = 'breakdown';
+  const incomeMax = Math.max(...incomeLeaves.map((row) => Math.abs(row.cents)), 1);
+  for (const leaf of incomeLeaves) {
+    incomeList.appendChild(
+      breakdownBarRow(leaf.leaf, null, asIncomeCents(leaf.cents), incomeMax, leaf.id, () =>
+        openLeafBreakdown(leaf.id)
+      )
     );
   }
-  summaryEl.appendChild(list);
+  summaryEl.appendChild(incomeList);
 }
 
 function openDetail(card: CardJson): void {

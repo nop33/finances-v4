@@ -9,7 +9,7 @@ import {
   type FixedFlagKind
 } from './fixed.js';
 import type { TxId } from './ids.js';
-import { countedLedger, totalsFromLines, type LedgerLine } from './ledger.js';
+import { countedLedger, incomeLedger, totalsFromLines, type LedgerLine } from './ledger.js';
 import type { MerchantMemory } from './merchant.js';
 import type { Cents } from './money.js';
 import { suggest, type CategorisationRule } from './suggest.js';
@@ -56,7 +56,9 @@ export type MonthTotals = {
 export type MonthView = {
   cards: Card[];
   lines: LedgerLine[];
+  incomeLines: LedgerLine[];
   totals: MonthTotals;
+  incomeTotals: MonthTotals;
   blockers: Blocker[];
 };
 
@@ -181,7 +183,14 @@ export function resolveMonth(i: ResolveMonthInput): MonthView {
     billLines: matched.lines,
     paybacks: i.paybacks ?? []
   });
+  const incomeLines = incomeLedger({
+    month: i.month,
+    raw,
+    decisions: i.decisions,
+    paybacks: i.paybacks ?? []
+  });
   const totals = totalsFromLines(lines);
+  const incomeTotals = totalsFromLines(incomeLines);
 
   blockers.sort((a, b) => {
     if (a.kind !== b.kind) return a.kind.localeCompare(b.kind);
@@ -192,5 +201,5 @@ export function resolveMonth(i: ResolveMonthInput): MonthView {
     return 0;
   });
 
-  return { cards, lines, totals, blockers };
+  return { cards, lines, incomeLines, totals, incomeTotals, blockers };
 }

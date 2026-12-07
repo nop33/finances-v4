@@ -278,6 +278,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.row-parts\s*\{/);
     assert.match(css.text, /\.bills-hero/);
     assert.match(css.text, /dialog\.dialog-sheet\.cat-tint/);
+    assert.match(css.text, /\.summary-metrics/);
+    assert.match(css.text, /\.summary-heading/);
     assert.match(css.text, /grid-template-columns:\s*repeat\(4, 1fr\)/);
     assert.doesNotMatch(css.text, /\.row-tools\s*\{/);
     assert.doesNotMatch(css.text, /need attention|all good/);

@@ -18,6 +18,7 @@ export type Category = {
   group: string;
   leaf: string;
   tier: string;
+  kind?: string;
   active: boolean;
   sheet_column: string | null;
   user_created?: boolean;

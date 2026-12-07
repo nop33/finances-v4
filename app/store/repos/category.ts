@@ -1,13 +1,14 @@
-import { categoryId, type Category } from '../../domain/index.js';
+import { categoryId, categoryKindOf, isIncome, type Category } from '../../domain/index.js';
 import type { Db } from '../connection.js';
 import { ConflictError } from '../types.js';
-import type { Tier } from '../types.js';
+import type { CategoryKind, Tier } from '../types.js';
 
 export type StoredCategory = {
   id: string;
   group: string;
   leaf: string;
   tier: Tier;
+  kind?: CategoryKind;
   active: boolean;
   sheetColumn: string | null;
   userCreated?: boolean;
@@ -18,6 +19,7 @@ type Row = {
   group: string;
   leaf: string;
   tier: Tier;
+  kind: CategoryKind;
   active: number;
   sheet_column: string | null;
   user_created: number;
@@ -73,24 +75,22 @@ function mapRow(row: Row): StoredCategory {
     group: row.group,
     leaf: row.leaf,
     tier: row.tier,
+    kind: row.kind,
     active: row.active === 1,
     sheetColumn: row.sheet_column,
     userCreated: row.user_created === 1
   };
 }
 
+const CATEGORY_SELECT =
+  'SELECT id, "group", leaf, tier, kind, active, sheet_column, user_created FROM category';
+
 export function listCategories(db: Db): StoredCategory[] {
-  return (
-    db.prepare(
-      `SELECT id, "group", leaf, tier, active, sheet_column, user_created FROM category ORDER BY id`
-    ).all() as Row[]
-  ).map(mapRow);
+  return (db.prepare(`${CATEGORY_SELECT} ORDER BY id`).all() as Row[]).map(mapRow);
 }
 
 export function getCategory(db: Db, id: string): StoredCategory | undefined {
-  const row = db.prepare(
-    `SELECT id, "group", leaf, tier, active, sheet_column, user_created FROM category WHERE id = ?`
-  ).get(id) as Row | undefined;
+  const row = db.prepare(`${CATEGORY_SELECT} WHERE id = ?`).get(id) as Row | undefined;
   return row ? mapRow(row) : undefined;
 }
 
@@ -99,19 +99,21 @@ export function upsertCategory(db: Db, input: StoredCategory): StoredCategory {
   const existing = getCategory(db, input.id);
   if (existing) return existing;
   const userCreated = input.userCreated ? 1 : 0;
+  const kind = input.kind ?? categoryKindOf(input.id);
   db.prepare(
-    `INSERT INTO category (id, "group", leaf, tier, active, sheet_column, user_created)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO category (id, "group", leaf, tier, kind, active, sheet_column, user_created)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     input.id,
     input.group,
     input.leaf,
     input.tier,
+    kind,
     input.active ? 1 : 0,
     input.sheetColumn,
     userCreated
   );
-  return { ...input, userCreated: userCreated === 1 };
+  return { ...input, kind, userCreated: userCreated === 1 };
 }
 
 export function createUserLeaf(db: Db, input: { group: string; leaf: string }): StoredCategory {
@@ -127,13 +129,15 @@ export function createUserLeaf(db: Db, input: { group: string; leaf: string }): 
     throw new ConflictError('duplicate category in group');
   }
 
+  const kind = siblings[0]!.kind ?? categoryKindOf(siblings[0]!.id);
   const created: StoredCategory = {
     id: categoryIdFromGroupLeaf(group, leaf),
     group,
     leaf,
     tier: siblings[0]!.tier,
+    kind,
     active: true,
-    sheetColumn: nextSheetColumn(rows),
+    sheetColumn: kind === 'income' || isIncome(siblings[0]!.id) ? null : nextSheetColumn(rows),
     userCreated: true
   };
   if (getCategory(db, created.id)) throw new ConflictError('duplicate category in group');
@@ -155,6 +159,7 @@ export function toDomainCategories(rows: readonly StoredCategory[]): Category[] 
     group: row.group,
     leaf: row.leaf,
     tier: row.tier,
+    kind: row.kind ?? categoryKindOf(row.id),
     active: row.active
   }));
 }

@@ -9,6 +9,8 @@ import {
   lineCentsSum,
   needsAttention,
   PAID_FOR_SOMEONE_ID,
+  monthHeader,
+  summariseIncome,
   summariseLedger,
   summariseMonth
 } from './summary.js';
@@ -391,4 +393,70 @@ test('breakdown totals equal the month summary for a bill, Splitwise adjustment,
     rent?.lines.map((row) => row.date),
     ['2024-10-18', '2024-10-01']
   );
+});
+
+test('income is excluded from spend and shown separately with leftover and savings rate', () => {
+  const catsWithIncome: Category[] = [
+    ...cats,
+    { id: 'Income/Salary', group: 'Income', leaf: 'Salary', tier: 'want', active: true, sheet_column: null, kind: 'income' }
+  ];
+  const salary = tx({
+    id: 'salary',
+    booked_on: '2024-10-25',
+    merchant_raw: 'Example Employer AG',
+    amount: -500000
+  });
+  salary.decision = {
+    tx_id: 'salary',
+    verdict: { type: 'category', category: 'Income/Salary' },
+    note: null,
+    remember_merchant: true,
+    decided_at: '2024-10-25T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 1
+  };
+  const cafe = tx({ id: 'cafe', booked_on: '2024-10-12', merchant_raw: 'Cafe Example', amount: 1250 });
+  cafe.decision = {
+    tx_id: 'cafe',
+    verdict: { type: 'category', category: 'coffee' },
+    note: null,
+    remember_merchant: true,
+    decided_at: '2024-10-12T00:00:00.000Z',
+    decided_by: 'ui',
+    rev: 1
+  };
+  const cardsSummary = summariseMonth([cafe, salary], catsWithIncome);
+  assert.equal(cardsSummary.spendCents, 1250);
+  assert.equal(cardsSummary.rows.find((row) => row.id === 'Income/Salary'), undefined);
+
+  const lines: LedgerLineJson[] = [
+    line({
+      line_id: 'tx-cafe:0',
+      date: '2024-10-12',
+      source: 'neon',
+      merchant: 'Cafe Example',
+      category: 'coffee',
+      amount_cents: 1250
+    }),
+    line({
+      line_id: 'tx-salary:0',
+      date: '2024-10-25',
+      source: 'neon',
+      merchant: 'Example Employer AG',
+      category: 'Income/Salary',
+      amount_cents: -500000
+    })
+  ];
+  const expenses = summariseLedger(lines, catsWithIncome);
+  const income = summariseIncome(lines, catsWithIncome);
+  assert.equal(expenses.spendCents, 1250);
+  assert.equal(expenses.groups.some((group) => group.group === 'Income'), false);
+  assert.equal(income.spendCents, -500000);
+  assert.equal(income.groups[0]?.leaves[0]?.id, 'Income/Salary');
+  const header = monthHeader(expenses.spendCents, income.spendCents);
+  assert.equal(header.incomeCents, 500000);
+  assert.equal(header.expenseCents, 1250);
+  assert.equal(header.leftoverCents, 498750);
+  assert.equal(header.savingsRate, 498750 / 500000);
+  assert.equal(monthHeader(1250, 0).savingsRate, null);
 });
