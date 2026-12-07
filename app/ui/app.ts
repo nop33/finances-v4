@@ -93,20 +93,21 @@ import {
   isReceived,
   parseChfToCents
 } from './money.js';
+import { toggleAccordion } from './accordion.js';
 import { refreshToNewestBuild } from './refresh.js';
 import { dismissSheet, followKeyboard, openSheet, pullDownToClose } from './sheet.js';
 import {
   ATTENTION_CONFIDENCE,
   activeVerdict,
   filterCards,
-  groupBreakdown,
   groupByDay,
-  leafBreakdown,
   monthHeader,
   needsAttention,
   summariseIncome,
   summariseLedger,
   summariseMonth,
+  type GroupBreakdown,
+  type LeafBreakdown,
   type ListFilter
 } from './summary.js';
 import { bindRowReveal, closeOpenReveal } from './swipe.js';
@@ -142,9 +143,6 @@ const detailBody = $('detail-body');
 const detailActions = $('detail-actions');
 const paybackEl = $<HTMLDialogElement>('payback');
 const paybackList = $('payback-list');
-const breakdownEl = $<HTMLDialogElement>('breakdown');
-const breakdownBody = $('breakdown-body');
-const breakdownTotal = $('breakdown-total');
 
 const views: Record<View, HTMLElement> = {
   list: $('list-view'),
@@ -173,7 +171,8 @@ let months: MonthRow[] = [];
 let categories: Category[] = [];
 let cards: CardJson[] = [];
 let ledgerLines: LedgerLineJson[] = [];
-let breakdownView: { kind: 'group'; group: string } | { kind: 'leaf'; leafId: string } | null = null;
+let openGroups = new Set<string>();
+let openLeaves = new Set<string>();
 let billsPayload: BillsPayload | null = null;
 let view: View = 'list';
 let billDraft: BillDraft | null = null;
@@ -805,32 +804,23 @@ function monthIncomeSummary() {
   return summariseIncome(ledgerLines, categories);
 }
 
-function formatBreakdownCents(id: string | null | undefined, cents: number): string {
-  return formatChf(isIncome(id) ? asIncomeCents(cents) : cents);
-}
-
 function breakdownBarRow(
   title: string,
-  subtitle: string | null,
   cents: number,
   max: number,
   paintId: string | null,
-  onOpen: () => void
+  expanded: boolean,
+  onToggle: () => void
 ): HTMLButtonElement {
   const item = document.createElement('button');
   item.type = 'button';
   item.className = 'breakdown-row press';
+  item.setAttribute('aria-expanded', expanded ? 'true' : 'false');
   const name = document.createElement('div');
   const head = document.createElement('div');
   head.className = 'breakdown-name';
   head.textContent = title;
   name.appendChild(head);
-  if (subtitle) {
-    const sub = document.createElement('div');
-    sub.className = 'breakdown-group';
-    sub.textContent = subtitle;
-    name.appendChild(sub);
-  }
   const amt = document.createElement('div');
   amt.className = 'breakdown-amt';
   amt.textContent = formatChf(cents);
@@ -841,31 +831,8 @@ function breakdownBarRow(
   applyCategoryPaint(fill, paintId ? paintForCategory(paintId) : null);
   bar.appendChild(fill);
   item.append(name, amt, bar);
-  item.addEventListener('click', onOpen);
+  item.addEventListener('click', onToggle);
   return item;
-}
-
-function tintBreakdownSheet(paintId: string | null): void {
-  const paint = paintId ? paintForCategory(paintId) : null;
-  applyCategoryPaint(breakdownEl, paint);
-  breakdownEl.classList.toggle('cat-tint', paint != null);
-}
-
-function openGroupBreakdown(group: string): void {
-  breakdownView = { kind: 'group', group };
-  renderBreakdown();
-  openSheet(breakdownEl);
-}
-
-function openLeafBreakdown(leafId: string): void {
-  breakdownView = { kind: 'leaf', leafId };
-  renderBreakdown();
-  if (!breakdownEl.open) openSheet(breakdownEl);
-}
-
-function lineSubFlags(line: LedgerLineJson): string[] {
-  if (line.splitwise_adjustment != null && line.source !== 'splitwise') return ['splitwise'];
-  return [];
 }
 
 function renderBreakdownLine(line: LedgerLineJson): HTMLElement {
@@ -874,77 +841,59 @@ function renderBreakdownLine(line: LedgerLineJson): HTMLElement {
     : undefined;
   const node = document.createElement(card ? 'button' : 'div');
   if (node instanceof HTMLButtonElement) node.type = 'button';
-  node.className = `row sheet-line${card ? ' press' : ''}`;
-  const main = document.createElement('div');
-  main.className = 'row-main';
-  const ident = document.createElement('div');
-  ident.className = 'row-id';
-  const title = document.createElement('div');
-  title.className = 'row-title';
-  title.textContent = line.merchant;
-  ident.appendChild(title);
-  const sub = document.createElement('div');
-  sub.className = 'row-sub';
-  fillSubline(sub, [formatBookedOn(line.date), sourceLabel(line.source)], lineSubFlags(line));
-  ident.appendChild(sub);
-  const end = document.createElement('div');
-  end.className = 'row-end';
+  node.className = `breakdown-tx${card ? ' press' : ''}`;
+  const merchant = document.createElement('div');
+  merchant.className = 'breakdown-tx-merchant';
+  merchant.textContent = line.merchant;
   const amt = document.createElement('div');
-  amt.className = `row-amt${isReceived(line.amount_cents) ? ' accept' : ''}`;
-  amt.textContent = formatSignedChf(line.amount_cents);
-  end.appendChild(amt);
-  main.append(categoryAvatar(line.category), ident, end);
-  node.appendChild(main);
+  const income = isIncome(line.category);
+  amt.className = `breakdown-tx-amt${income || isReceived(line.amount_cents) ? ' accept' : ''}`;
+  amt.textContent = income ? formatChf(asIncomeCents(line.amount_cents)) : formatSignedChf(line.amount_cents);
+  const date = document.createElement('div');
+  date.className = 'breakdown-tx-date';
+  date.textContent = formatBookedOn(line.date);
+  node.append(merchant, amt, date);
   if (card) node.addEventListener('click', () => openDetail(card));
   return node;
 }
 
-function renderBreakdown(): void {
-  breakdownBody.replaceChildren();
-  const summary = monthLedgerSummary();
-  const income = monthIncomeSummary();
-  if (!breakdownView) return;
-  if (breakdownView.kind === 'group') {
-    const group = groupBreakdown(summary, breakdownView.group) ?? groupBreakdown(income, breakdownView.group);
-    $('breakdown-title').textContent = group?.group ?? breakdownView.group;
-    breakdownTotal.textContent = formatBreakdownCents(group?.leaves[0]?.id, group?.cents ?? 0);
-    tintBreakdownSheet(group ? group.leaves[0]?.id ?? group.group : null);
-    if (!group || group.leaves.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'empty';
-      empty.textContent = 'No lines in this category.';
-      breakdownBody.appendChild(empty);
-      return;
-    }
-    const list = document.createElement('div');
-    list.className = 'breakdown';
-    const max = Math.max(...group.leaves.map((row) => Math.abs(row.cents)), 1);
-    for (const leaf of group.leaves) {
-      list.appendChild(
-        breakdownBarRow(leaf.leaf, null, isIncome(leaf.id) ? asIncomeCents(leaf.cents) : leaf.cents, max, leaf.id, () =>
-          openLeafBreakdown(leaf.id)
-        )
-      );
-    }
-    breakdownBody.appendChild(list);
-    return;
-  }
+function renderLeafBlock(leaf: LeafBreakdown, max: number): HTMLElement {
+  const item = document.createElement('div');
+  item.className = 'breakdown-item';
+  const expanded = openLeaves.has(leaf.id);
+  const cents = isIncome(leaf.id) ? asIncomeCents(leaf.cents) : leaf.cents;
+  item.appendChild(
+    breakdownBarRow(leaf.leaf, cents, max, leaf.id, expanded, () => {
+      openLeaves = toggleAccordion(openLeaves, leaf.id);
+      item.replaceWith(renderLeafBlock(leaf, max));
+    })
+  );
+  if (!expanded) return item;
+  const children = document.createElement('div');
+  children.className = 'breakdown-children';
+  for (const line of leaf.lines) children.appendChild(renderBreakdownLine(line));
+  item.appendChild(children);
+  return item;
+}
 
-  const leaf = leafBreakdown(summary, breakdownView.leafId) ?? leafBreakdown(income, breakdownView.leafId);
-  $('breakdown-title').textContent = leaf?.leaf ?? breakdownView.leafId;
-  breakdownTotal.textContent = formatBreakdownCents(leaf?.id, leaf?.cents ?? 0);
-  tintBreakdownSheet(leaf?.id ?? null);
-  if (!leaf || leaf.lines.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'empty';
-    empty.textContent = 'No lines in this category.';
-    breakdownBody.appendChild(empty);
-    return;
-  }
-  const list = document.createElement('div');
-  list.className = 'sheet-rows';
-  for (const line of leaf.lines) list.appendChild(renderBreakdownLine(line));
-  breakdownBody.appendChild(list);
+function renderGroupBlock(group: GroupBreakdown, max: number): HTMLElement {
+  const item = document.createElement('div');
+  item.className = 'breakdown-item';
+  const expanded = openGroups.has(group.group);
+  const paintId = group.leaves[0]?.id ?? group.group;
+  item.appendChild(
+    breakdownBarRow(group.group, group.cents, max, paintId, expanded, () => {
+      openGroups = toggleAccordion(openGroups, group.group);
+      item.replaceWith(renderGroupBlock(group, max));
+    })
+  );
+  if (!expanded) return item;
+  const children = document.createElement('div');
+  children.className = 'breakdown-children';
+  const leafMax = Math.max(...group.leaves.map((row) => Math.abs(row.cents)), 1);
+  for (const leaf of group.leaves) children.appendChild(renderLeafBlock(leaf, leafMax));
+  item.appendChild(children);
+  return item;
 }
 
 function renderSummary(): void {
@@ -998,12 +947,7 @@ function renderSummary(): void {
     const list = document.createElement('div');
     list.className = 'breakdown';
     const max = Math.max(...summary.groups.map((row) => Math.abs(row.cents)), 1);
-    for (const group of summary.groups) {
-      const paintId = group.leaves[0]?.id ?? group.group;
-      list.appendChild(
-        breakdownBarRow(group.group, null, group.cents, max, paintId, () => openGroupBreakdown(group.group))
-      );
-    }
+    for (const group of summary.groups) list.appendChild(renderGroupBlock(group, max));
     summaryEl.appendChild(list);
   }
   if (incomeLeaves.length === 0) return;
@@ -1014,13 +958,7 @@ function renderSummary(): void {
   const incomeList = document.createElement('div');
   incomeList.className = 'breakdown';
   const incomeMax = Math.max(...incomeLeaves.map((row) => Math.abs(row.cents)), 1);
-  for (const leaf of incomeLeaves) {
-    incomeList.appendChild(
-      breakdownBarRow(leaf.leaf, null, asIncomeCents(leaf.cents), incomeMax, leaf.id, () =>
-        openLeafBreakdown(leaf.id)
-      )
-    );
-  }
+  for (const leaf of incomeLeaves) incomeList.appendChild(renderLeafBlock(leaf, incomeMax));
   summaryEl.appendChild(incomeList);
 }
 
@@ -1216,7 +1154,6 @@ function refreshOpenSheets(): void {
     const next = findCard(pickerCard);
     pickerCard = next?.kind === 'tx' ? next : null;
   }
-  if (breakdownEl.open) renderBreakdown();
 }
 
 async function reload(): Promise<void> {
@@ -2578,6 +2515,8 @@ document.querySelectorAll<HTMLButtonElement>('.chips .chip').forEach((btn) => {
 });
 monthEl.addEventListener('change', () => {
   lastUndo = null;
+  openGroups = new Set();
+  openLeaves = new Set();
   void reload();
 });
 undoEl.addEventListener('click', () => void undoLast());
@@ -2604,18 +2543,13 @@ billActions.addEventListener('click', (e) => {
   void onBillAction(target.id);
 });
 
-for (const id of ['detail', 'picker', 'split', 'note', 'payback', 'bill', 'breakdown']) {
+for (const id of ['detail', 'picker', 'split', 'note', 'payback', 'bill']) {
   pullDownToClose($<HTMLDialogElement>(id));
 }
 followKeyboard();
 
 detailEl.addEventListener('close', () => {
   if (!pickerEl.open && !splitEl.open && !noteEl.open) sheetCard = null;
-});
-breakdownEl.addEventListener('close', () => {
-  breakdownView = null;
-  applyCategoryPaint(breakdownEl, null);
-  breakdownEl.classList.remove('cat-tint');
 });
 noteEl.addEventListener('close', () => {
   pendingIgnore = null;
