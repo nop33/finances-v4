@@ -9,6 +9,7 @@ import {
   categoryId,
   cents,
   ledgerHash,
+  needsAttention,
   yearMonth,
   type Decision,
   type LedgerLine,
@@ -257,6 +258,7 @@ function cardJson(card: Card): unknown {
       bill_id: card.billId,
       flag_kind: card.flagKind,
       category: card.category ?? null,
+      needs_attention: needsAttention(card),
       ack: card.ack
         ? {
             month: card.ack.month,
@@ -272,6 +274,7 @@ function cardJson(card: Card): unknown {
     tx: txJson(card.tx),
     suggestion: suggestionJson(card.suggestion),
     decision: card.decision ? decisionJson(card.decision) : null,
+    needs_attention: needsAttention(card),
     explanation: card.explanation,
     payback: card.payback
       ? {
@@ -485,6 +488,7 @@ const ROUTES: Route[] = [
           cards: prog.total,
           decided: prog.decided,
           undecided: prog.total - prog.decided,
+          needs_attention: prog.needs_attention,
           blockers: pf.blockers.length
         },
         last_close:
@@ -760,7 +764,8 @@ const ROUTES: Route[] = [
             state: month?.state ?? 'open',
             kind: month?.kind ?? null,
             decided: prog.decided,
-            total: prog.total
+            total: prog.total,
+            needs_attention: prog.needs_attention
           };
         })
       });
@@ -776,14 +781,6 @@ const ROUTES: Route[] = [
         throw new HttpError(400, 'invalid_request', 'mode must be full or open');
       }
       sendJson(res, 200, { cards: queue(opts.db, ym, mode).map(cardJson) });
-    }
-  },
-  {
-    method: 'GET',
-    pattern: new RegExp(`^/ui/v1/months/${YM}/progress$`),
-    async handle({ res, params, opts }) {
-      const ym = yearMonth(params[0]!);
-      sendJson(res, 200, progress(opts.db, ym));
     }
   },
   {

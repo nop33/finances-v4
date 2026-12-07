@@ -9,6 +9,7 @@ import {
   repaymentNetAmount,
   type PaybackLink
 } from './payback.js';
+import { isReviewed } from './attention.js';
 import type { Decision, RawTransaction } from './types.js';
 import type { FixedLine } from './fixed.js';
 
@@ -159,7 +160,7 @@ function txLines(
         category: decision.verdict.category,
         amount,
         txId: tx.id,
-        reviewed: true,
+        reviewed: isReviewed(decision),
         splitwiseAdjustment: adjustment
       }
     ];
@@ -177,7 +178,7 @@ function txLines(
         category: part.category,
         amount: part.amount,
         txId: tx.id,
-        reviewed: true,
+        reviewed: isReviewed(decision),
         splitwiseAdjustment: n === 0 ? adjustment : null
       }
     ];

@@ -37,11 +37,11 @@ Not safe to fire blindly:
 
 `GET /agent/v1/status?month=YYYY-MM`
 
-Read `state`, `current_version`, `counts` (`cards`, `decided`, `undecided`, `blockers`). If `state` is `closed`, stop mutating (no decisions, no manual entries): report `last_close` and wait for the owner. Re-ingest of the same bytes and re-close are still safe.
+Read `state`, `current_version`, `counts` (`cards`, `decided`, `undecided`, `needs_attention`, `blockers`). Owner close-readiness is `needs_attention == 0`; `blockers` must still be empty to close. If `state` is `closed`, stop mutating (no decisions, no manual entries): report `last_close` and wait for the owner. Re-ingest of the same bytes and re-close are still safe.
 
 `GET /agent/v1/months/YYYY-MM/preflight`
 
-`blockers` must be empty before close (`undecided`, `fx_missing`, `split_sum`, `fixed_flag`, `no_coverage`). Covered bill charges still appear as `undecided` until they have a verdict; do not rely on `queue?mode=open` alone (it hides covered charges). Use `mode=full` (default).
+`blockers` must be empty before close (`undecided`, `fx_missing`, `split_sum`, `fixed_flag`, `no_coverage`). Covered bill charges still appear as `undecided` until they have a verdict. `queue?mode=open` is needs-attention cards, including covered uncategorised charges. Use `mode=full` (default) when closing.
 
 **Fail:** 401 stop (bad token). 5xx retry a few times, then report. 400 `month` missing or invalid: fix the query, do not retry the same URL.
 
@@ -81,7 +81,7 @@ Otherwise `POST /agent/v1/manual-entries`:
 
 `GET /agent/v1/months/YYYY-MM/queue` (optional `?mode=full|open`).
 
-Tell the owner every card that still needs eyes: merchant, amount_cents, suggestion, flags, fixed-bill cards. Do not pick a category. Do not skip blockers.
+Tell the owner every card that still needs attention: merchant, amount_cents, suggestion, flags, fixed-bill cards. `mode=open` is that set (including covered uncategorised charges). Do not pick a category. Do not skip blockers.
 
 When the owner answers, `POST /agent/v1/decisions`:
 

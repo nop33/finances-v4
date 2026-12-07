@@ -5,7 +5,6 @@ import {
   convertToGift,
   createCategory,
   deletePayback,
-  getProgress,
   getQueue,
   isMonthClosedError,
   listCategories,
@@ -28,13 +27,10 @@ import { applyCategoryPaint, categoryPaint } from './color.js';
 import {
   changeCategoryBody,
   changeSplitPartVerdict,
-  confirmBody,
   confirmVerdict,
   decisionBody,
   defaultSplitExtraCategory,
-  initialSplitDraft,
-  markAllTxBodies,
-  unackedFlags
+  initialSplitDraft
 } from './decide.js';
 import { createLucideIcon } from './lucide.js';
 import {
@@ -60,15 +56,21 @@ import {
 } from './money.js';
 import { refreshToNewestBuild } from './refresh.js';
 import { dismissSheet, followKeyboard, openSheet, pullDownToClose } from './sheet.js';
-import { activeVerdict, filterCards, groupByDay, summariseMonth, type ListFilter } from './summary.js';
+import {
+  ATTENTION_CONFIDENCE,
+  activeVerdict,
+  filterCards,
+  groupByDay,
+  needsAttention,
+  summariseMonth,
+  type ListFilter
+} from './summary.js';
 import { bindRowReveal, closeOpenReveal } from './swipe.js';
 
 type View = 'list' | 'summary' | 'manual';
 type PickerTarget = 'change' | 'change-part' | 'split-a' | 'split-b' | 'split-part';
 
 const monthEl = $<HTMLSelectElement>('month');
-const progressEl = $('progress');
-const progressFill = $('progress-fill');
 const closedEl = $('closed');
 const messageEl = $('message');
 const undoEl = $<HTMLButtonElement>('undo');
@@ -76,7 +78,7 @@ const refreshEl = $<HTMLButtonElement>('refresh');
 const titleEl = $('title');
 const listEl = $('list');
 const summaryEl = $('summary');
-const markAllEl = $<HTMLButtonElement>('mark-all');
+const attentionCountEl = $('attention-count');
 const pickerEl = $<HTMLDialogElement>('picker');
 const pickerList = $('picker-list');
 const pickerSearch = $<HTMLInputElement>('picker-search');
@@ -89,8 +91,6 @@ const noteText = $<HTMLTextAreaElement>('note-text');
 const detailEl = $<HTMLDialogElement>('detail');
 const detailBody = $('detail-body');
 const detailActions = $('detail-actions');
-const confirmAllEl = $<HTMLDialogElement>('confirm-all');
-const confirmAllCopy = $('confirm-all-copy');
 const paybackEl = $<HTMLDialogElement>('payback');
 const paybackList = $('payback-list');
 
@@ -122,8 +122,6 @@ let splitMode: 'even' | 'custom' = 'even';
 let evenCats: { a: string; b: string } = { a: '', b: '' };
 let customParts: Array<{ category: string; amount_cents: number }> = [];
 let busy = false;
-let decided = 0;
-let total = 0;
 
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -207,7 +205,6 @@ function showMessage(text: string, kind: 'error' | 'ok' | '' = ''): void {
 function applyDisabled(): void {
   const writes = monthClosed() || busy;
   undoEl.disabled = writes || lastUndo === null;
-  markAllEl.disabled = writes;
   const submit = document.querySelector<HTMLButtonElement>('#manual-form button[type="submit"]');
   if (submit) submit.disabled = writes;
   for (const id of ['just-one', 'sheet-just-one']) {
@@ -225,7 +222,7 @@ function applyDisabled(): void {
   const noteSave = document.getElementById('note-save');
   if (noteSave instanceof HTMLButtonElement) noteSave.disabled = writes;
   for (const btn of listEl.querySelectorAll<HTMLButtonElement>(
-    'button.part-chip, button.row-action-split, button.row-check, button.row-avatar, button.row-cat'
+    'button.part-chip, button.row-action-split, button.row-avatar, button.row-cat'
   )) {
     btn.disabled = writes;
   }
@@ -300,7 +297,7 @@ function categoryAvatar(categoryId: string | null | undefined, large = false): H
 
 function listCategoryAvatar(
   categoryId: string | null | undefined,
-  opts: { merchant: string; picker: boolean; split?: boolean }
+  opts: { merchant: string; picker: boolean; split?: boolean; uncategorised?: boolean }
 ): HTMLElement {
   const node = document.createElement(opts.picker ? 'button' : 'div');
   if (opts.picker && node instanceof HTMLButtonElement) {
@@ -310,6 +307,14 @@ function listCategoryAvatar(
     node.setAttribute('aria-label', `Change category for ${opts.merchant}`);
   }
   node.className = opts.picker ? 'row-avatar press' : 'row-avatar';
+  if (opts.uncategorised) {
+    const mark = document.createElement('div');
+    mark.className = 'avatar uncat-mark';
+    mark.textContent = '?';
+    mark.setAttribute('aria-hidden', 'true');
+    node.appendChild(mark);
+    return node;
+  }
   applyCategoryPaint(
     node,
     paintForCategory(categoryId && categoryId !== 'uncategorised' ? categoryId : 'uncategorised')
@@ -328,7 +333,7 @@ function rowCategoryName(verdict: VerdictJson, card: TxCardJson): HTMLButtonElem
   else node.append(label);
   node.title = card.decision ? 'Saved — tap to change' : 'Suggested — tap to change';
   node.setAttribute('aria-label', `Change category for ${card.tx.merchant_raw}`);
-  applyCategoryPaint(node, paintForVerdict(verdict));
+  if (verdict.type !== 'none') applyCategoryPaint(node, paintForVerdict(verdict));
   return node;
 }
 
@@ -341,24 +346,49 @@ function createSubTag(flag: string): HTMLSpanElement {
   return node;
 }
 
-function fillSubline(sub: HTMLElement, bits: string[], flags: string[]): void {
+function fillSubline(
+  sub: HTMLElement,
+  bits: string[],
+  flags: string[],
+  conf?: { text: string; low: boolean }
+): void {
   const prefix = bits.join(' · ');
-  if (flags.length === 0) {
+  const hasConf = Boolean(conf?.text);
+  if (flags.length === 0 && !hasConf) {
     sub.textContent = prefix;
     return;
   }
   sub.classList.add('has-tags');
-  const bitsAndFlags: Array<{ flag?: string; text?: string }> = [];
-  if (prefix) bitsAndFlags.push({ text: prefix });
-  for (const flag of flags) bitsAndFlags.push({ flag });
-  bitsAndFlags.forEach((part, i) => {
+  const parts: Array<{ flag?: string; text?: string; conf?: { text: string; low: boolean } }> = [];
+  if (prefix) parts.push({ text: prefix });
+  if (conf?.text) parts.push({ conf });
+  for (const flag of flags) parts.push({ flag });
+  parts.forEach((part, i) => {
     const bit = document.createElement('span');
     bit.className = 'sub-tag-bit';
     if (part.flag) bit.appendChild(createSubTag(part.flag));
-    else bit.append(part.text ?? '');
-    if (i < bitsAndFlags.length - 1) bit.append(' ·');
+    else if (part.conf) {
+      const confEl = document.createElement('span');
+      confEl.className = part.conf.low ? 'row-conf low' : 'row-conf';
+      confEl.textContent = part.conf.text;
+      bit.appendChild(confEl);
+    } else bit.append(part.text ?? '');
+    if (i < parts.length - 1) bit.append(' ·');
     sub.appendChild(bit);
   });
+}
+
+function appendRowNote(parent: HTMLElement, note: string | null | undefined): void {
+  const text = note?.trim();
+  if (!text) return;
+  const row = document.createElement('div');
+  row.className = 'row-note';
+  row.appendChild(createLucideIcon('sticky-note'));
+  const label = document.createElement('span');
+  label.className = 'row-note-text';
+  label.textContent = text;
+  row.appendChild(label);
+  parent.appendChild(row);
 }
 
 function appendDetailTags(parent: HTMLElement, flags: string[]): void {
@@ -426,61 +456,6 @@ function splitPartChip(part: { category: string; amount_cents: number }, disable
   return node;
 }
 
-function prefersReducedMotion(): boolean {
-  return matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-function waitCheckMotion(btn: HTMLElement): Promise<void> {
-  if (prefersReducedMotion()) {
-    btn.classList.remove('pop');
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (): void => {
-      if (settled) return;
-      settled = true;
-      btn.removeEventListener('animationend', onEnd);
-      btn.classList.remove('pop');
-      resolve();
-    };
-    const onEnd = (ev: AnimationEvent): void => {
-      if (ev.target === btn) finish();
-    };
-    btn.addEventListener('animationend', onEnd);
-    window.setTimeout(finish, 280);
-  });
-}
-
-function playCheckPop(btn: HTMLElement): Promise<void> {
-  btn.classList.remove('pop');
-  void btn.offsetWidth;
-  if (prefersReducedMotion()) return Promise.resolve();
-  btn.classList.add('pop');
-  return waitCheckMotion(btn);
-}
-
-function paintRowCheck(btn: HTMLButtonElement, done: boolean, merchant: string): void {
-  btn.classList.toggle('done', done);
-  btn.setAttribute('aria-pressed', done ? 'true' : 'false');
-  btn.title = done ? 'Mark unreviewed' : 'Confirm as correct';
-  btn.setAttribute('aria-label', done ? `Unreview ${merchant}` : `Confirm ${merchant}`);
-}
-
-function appendRowCheck(parent: HTMLElement, card: TxCardJson): void {
-  const check = document.createElement('button');
-  check.type = 'button';
-  check.className = 'row-check';
-  check.textContent = '✓';
-  paintRowCheck(check, Boolean(card.decision), card.tx.merchant_raw);
-  check.disabled = monthClosed() || busy;
-  check.addEventListener('click', (e) => {
-    e.stopPropagation();
-    void toggleRowReviewed(card, check);
-  });
-  parent.appendChild(check);
-}
-
 function bindOpenPicker(el: HTMLElement, card: TxCardJson, partIndex?: number): void {
   el.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -511,8 +486,8 @@ function sameCard(a: CardJson, b: CardJson): boolean {
 
 function renderListTx(card: TxCardJson): HTMLElement {
   const node = document.createElement('div');
-  node.className = `row${card.decision ? ' reviewed' : ' open'}`;
   const verdict = activeVerdict(card);
+  node.className = `row${verdict.type === 'none' ? ' uncategorised' : ''}`;
   const split = verdict.type === 'split';
   const catId = verdictCategoryId(verdict);
   const main = document.createElement('div');
@@ -520,7 +495,8 @@ function renderListTx(card: TxCardJson): HTMLElement {
   const avatar = listCategoryAvatar(catId, {
     merchant: card.tx.merchant_raw,
     picker: !split,
-    split
+    split,
+    uncategorised: verdict.type === 'none'
   });
   if (!split) bindOpenPicker(avatar, card);
   const ident = document.createElement('div');
@@ -537,11 +513,18 @@ function renderListTx(card: TxCardJson): HTMLElement {
   }
   const sub = document.createElement('div');
   sub.className = 'row-sub';
-  const conf = formatConfidenceShort(card.suggestion.confidence);
-  const bits = [sourceLabel(card.tx.source)];
-  if (conf) bits.push(conf);
-  fillSubline(sub, bits, [...anomalyFlags(card), ...paybackSubTags(card)]);
+  const lowConf =
+    !card.decision &&
+    card.suggestion.confidence > 0 &&
+    card.suggestion.confidence < ATTENTION_CONFIDENCE;
+  fillSubline(
+    sub,
+    [sourceLabel(card.tx.source)],
+    [...anomalyFlags(card), ...paybackSubTags(card)],
+    lowConf ? { text: formatConfidenceShort(card.suggestion.confidence), low: true } : undefined
+  );
   ident.appendChild(sub);
+  appendRowNote(ident, card.decision?.note);
   const end = document.createElement('div');
   end.className = 'row-end';
   const amt = document.createElement('div');
@@ -549,7 +532,6 @@ function renderListTx(card: TxCardJson): HTMLElement {
   amt.className = `row-amt${isReceived(cents) ? ' accept' : ''}`;
   amt.textContent = formatSignedChf(cents);
   end.appendChild(amt);
-  if (!split) appendRowCheck(end, card);
   if (avatar instanceof HTMLButtonElement) avatar.disabled = monthClosed() || busy;
   main.append(avatar, ident, end);
   node.appendChild(main);
@@ -565,7 +547,6 @@ function renderListTx(card: TxCardJson): HTMLElement {
       stack.appendChild(chip);
     });
     parts.appendChild(stack);
-    appendRowCheck(parts, card);
     node.appendChild(parts);
   }
 
@@ -600,7 +581,7 @@ function renderListTx(card: TxCardJson): HTMLElement {
 
 function renderFlagRow(card: FlagCardJson): HTMLElement {
   const node = document.createElement('article');
-  node.className = `row${card.ack ? ' reviewed' : ' open'}`;
+  node.className = 'row';
   const kind = card.flag_kind === 'missing' ? 'Missing fixed bill' : 'Amount changed';
   const main = document.createElement('button');
   main.type = 'button';
@@ -627,9 +608,7 @@ function renderList(): void {
   closeOpenReveal();
   const matches = shownCards();
   listEl.replaceChildren();
-  const canMark = !monthClosed() && (markAllTxBodies(matches, true).length > 0 || unackedFlags(matches).length > 0);
-  markAllEl.hidden = matches.length === 0;
-  markAllEl.disabled = monthClosed() || busy || !canMark;
+  attentionCountEl.textContent = String(cards.filter(needsAttention).length);
   if (matches.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty';
@@ -667,7 +646,7 @@ function renderSummary(): void {
   amount.append(ccy, num);
   const stats = document.createElement('div');
   stats.className = 'summary-stats';
-  stats.innerHTML = `<div>${summary.decidedCount} reviewed</div><div>${summary.openCount} open</div><div>${formatChf(summary.excludedCents)} excluded</div><div>${summary.flagCount} flag${summary.flagCount === 1 ? '' : 's'}</div>`;
+  stats.innerHTML = `<div>${formatChf(summary.excludedCents)} excluded</div>`;
   hero.append(amount, stats);
   summaryEl.appendChild(hero);
   if (summary.rows.length === 0) {
@@ -812,28 +791,17 @@ function renderDetail(): void {
   rememberLabel.append(justOne, document.createTextNode('Just this one'));
   detailBody.appendChild(rememberLabel);
 
-  if (card.decision) {
-    detailActions.append(
-      actionButton('btn-unreview', 'Mark unreviewed', 'btn-secondary span-2'),
-      actionButton('btn-change', 'Change', 'btn-ghost'),
-      actionButton('btn-split', 'Split', 'btn-ghost'),
-      actionButton('btn-exclude', 'Exclude', 'btn-ghost'),
-      actionButton('btn-note', 'Note', 'btn-ghost span-2')
-    );
-  } else {
-    const confirmable = confirmVerdict(card);
-    if (confirmable) detailActions.append(actionButton('btn-confirm', 'Confirm', 'btn-primary'));
-    detailActions.append(
-      actionButton(
-        'btn-change',
-        confirmable ? 'Change' : 'Pick category',
-        confirmable ? 'btn-secondary span-2' : 'btn-primary span-2'
-      ),
-      actionButton('btn-split', 'Split', 'btn-ghost'),
-      actionButton('btn-exclude', 'Exclude', 'btn-ghost'),
-      actionButton('btn-note', 'Note', 'btn-ghost span-2')
-    );
-  }
+  const confirmable = Boolean(card.decision || confirmVerdict(card));
+  detailActions.append(
+    actionButton(
+      'btn-change',
+      confirmable ? 'Change' : 'Pick category',
+      confirmable ? 'btn-secondary span-2' : 'btn-primary span-2'
+    ),
+    actionButton('btn-split', 'Split', 'btn-ghost'),
+    actionButton('btn-exclude', 'Exclude', 'btn-ghost'),
+    actionButton('btn-note', 'Note', 'btn-ghost span-2')
+  );
   appendPaybackActions(card);
   applyDisabled();
 }
@@ -868,11 +836,6 @@ function fillMonths(): void {
   }
 }
 
-function paintProgress(): void {
-  progressEl.textContent = total === 0 ? 'No cards yet' : `${decided} of ${total} reviewed`;
-  progressFill.style.width = `${total === 0 ? 0 : Math.round((decided / total) * 100)}%`;
-}
-
 function refreshOpenSheets(): void {
   if (sheetCard) {
     const next = findCard(sheetCard);
@@ -894,19 +857,13 @@ async function reload(): Promise<void> {
   const ym = selectedYm();
   if (!ym) {
     cards = [];
-    decided = 0;
-    total = 0;
-    paintProgress();
     renderList();
     renderSummary();
     return;
   }
   localStorage.setItem('reviewMonth', ym);
-  const [queue, prog] = await Promise.all([getQueue(ym, 'full'), getProgress(ym)]);
+  const queue = await getQueue(ym, 'full');
   cards = queue.cards;
-  decided = prog.decided;
-  total = prog.total;
-  paintProgress();
   closedEl.hidden = !monthClosed();
   undoEl.hidden = lastUndo === null;
   renderList();
@@ -939,71 +896,6 @@ async function postFor(card: TxCardJson, verdict: DecisionBody['verdict'], note?
     showMessage('');
     await reload();
   } catch (err) {
-    handleWriteError(err);
-  } finally {
-    setBusy(false);
-  }
-}
-
-async function confirmCard(card: TxCardJson): Promise<void> {
-  const verdict = confirmVerdict(card);
-  if (!verdict) {
-    openPicker('change', card);
-    return;
-  }
-  await postFor(card, verdict, undefined, sheetRemember());
-}
-
-async function toggleRowReviewed(card: TxCardJson, btn: HTMLButtonElement): Promise<void> {
-  const live = findCard(card);
-  if (!live || live.kind !== 'tx' || monthClosed() || busy) {
-    if (monthClosed()) showMessage('This month is closed.', 'error');
-    return;
-  }
-  if (live.decision) {
-    await unreviewFromList(live, btn);
-    return;
-  }
-  const verdict = confirmVerdict(live);
-  if (!verdict) {
-    openPicker('change', live);
-    return;
-  }
-  setBusy(true);
-  paintRowCheck(btn, true, live.tx.merchant_raw);
-  const motion = playCheckPop(btn);
-  try {
-    const result = await postDecision(decisionBody(live, verdict, true));
-    lastUndo = { txId: result.decision.tx_id, expectedRev: result.decision.rev };
-    showMessage('');
-    await motion;
-    await reload();
-  } catch (err) {
-    paintRowCheck(btn, false, live.tx.merchant_raw);
-    btn.classList.remove('pop');
-    handleWriteError(err);
-  } finally {
-    setBusy(false);
-  }
-}
-
-async function unreviewFromList(card: TxCardJson, btn: HTMLButtonElement): Promise<void> {
-  if (!card.decision || monthClosed()) {
-    if (monthClosed()) showMessage('This month is closed.', 'error');
-    return;
-  }
-  setBusy(true);
-  paintRowCheck(btn, false, card.tx.merchant_raw);
-  const motion = playCheckPop(btn);
-  try {
-    await undoDecision(card.tx.id, card.decision.rev);
-    lastUndo = null;
-    showMessage('');
-    await motion;
-    await reload();
-  } catch (err) {
-    paintRowCheck(btn, true, card.tx.merchant_raw);
-    btn.classList.remove('pop');
     handleWriteError(err);
   } finally {
     setBusy(false);
@@ -1448,25 +1340,6 @@ async function saveNote(): Promise<void> {
   await postFor(card, verdict, noteText.value, sheetRemember());
 }
 
-async function unreviewCard(): Promise<void> {
-  const card = splitCard();
-  if (!card?.decision || monthClosed()) {
-    if (monthClosed()) showMessage('This month is closed.', 'error');
-    return;
-  }
-  setBusy(true);
-  try {
-    await undoDecision(card.tx.id, card.decision.rev);
-    lastUndo = null;
-    showMessage('');
-    await reload();
-  } catch (err) {
-    handleWriteError(err);
-  } finally {
-    setBusy(false);
-  }
-}
-
 async function ackCurrent(): Promise<void> {
   const card = sheetCard?.kind === 'fixed_flag' ? sheetCard : undefined;
   if (!card || monthClosed()) {
@@ -1499,54 +1372,6 @@ async function undoLast(): Promise<void> {
     await reload();
   } catch (err) {
     handleWriteError(err);
-  } finally {
-    setBusy(false);
-  }
-}
-
-function openMarkAll(): void {
-  const matches = shownCards();
-  const bodies = markAllTxBodies(matches, true);
-  const flags = unackedFlags(matches);
-  if (bodies.length === 0 && flags.length === 0) {
-    showMessage('Nothing shown can be marked reviewed yet.', 'error');
-    return;
-  }
-  const bits: string[] = [];
-  if (bodies.length) bits.push(`${bodies.length} transaction${bodies.length === 1 ? '' : 's'} with a category`);
-  if (flags.length) bits.push(`${flags.length} fixed-bill flag${flags.length === 1 ? '' : 's'}`);
-  const skipped = matches.filter((card) => card.kind === 'tx' && !card.decision && !confirmBody(card, true)).length;
-  confirmAllCopy.textContent =
-    `Mark ${bits.join(' and ')} as reviewed.` +
-    (skipped ? ` ${skipped} still need a category.` : '');
-  openSheet(confirmAllEl);
-}
-
-async function markAllShown(): Promise<void> {
-  const matches = shownCards();
-  const bodies = markAllTxBodies(matches, true);
-  const flags = unackedFlags(matches);
-  dismissSheet(confirmAllEl);
-  if (monthClosed()) {
-    showMessage('This month is closed.', 'error');
-    return;
-  }
-  setBusy(true);
-  try {
-    let last: { txId: string; expectedRev: number } | null = null;
-    for (const body of bodies) {
-      const result = await postDecision(body);
-      last = { txId: result.decision.tx_id, expectedRev: result.decision.rev };
-    }
-    for (const flag of flags) {
-      await ackFlag({ month: flag.month, bill_id: flag.bill_id, kind: flag.flag_kind });
-    }
-    lastUndo = last;
-    showMessage('Marked reviewed.', 'ok');
-    await reload();
-  } catch (err) {
-    handleWriteError(err);
-    await reload();
   } finally {
     setBusy(false);
   }
@@ -1595,9 +1420,6 @@ function onDetailClick(e: Event): void {
   if (!target) return;
   const card = sheetCard?.kind === 'tx' ? sheetCard : undefined;
   switch (target.id) {
-    case 'btn-confirm':
-      if (card) void confirmCard(card);
-      break;
     case 'btn-change':
     case 'btn-chip-category':
       if (card) openPicker('change', card);
@@ -1621,9 +1443,6 @@ function onDetailClick(e: Event): void {
     case 'btn-note':
       openNote();
       break;
-    case 'btn-unreview':
-      void unreviewCard();
-      break;
     case 'btn-ack':
       void ackCurrent();
       break;
@@ -1645,7 +1464,7 @@ document.querySelectorAll<HTMLButtonElement>('.tab-bar .tab').forEach((btn) => {
 document.querySelectorAll<HTMLButtonElement>('.chips .chip').forEach((btn) => {
   btn.addEventListener('click', () => {
     const next = btn.dataset.filter;
-    if (next !== 'open' && next !== 'flags') return;
+    if (next !== 'attention') return;
     listFilter = listFilter === next ? 'all' : next;
     paintFilterChips();
     renderList();
@@ -1655,7 +1474,6 @@ monthEl.addEventListener('change', () => {
   lastUndo = null;
   void reload();
 });
-markAllEl.addEventListener('click', () => openMarkAll());
 undoEl.addEventListener('click', () => void undoLast());
 refreshEl.append(createLucideIcon('refresh-cw'));
 refreshEl.addEventListener('click', () => void runRefresh());
@@ -1678,12 +1496,10 @@ splitAdd.addEventListener('click', () => {
 });
 $('split-save').addEventListener('click', () => void saveSplit());
 $('note-save').addEventListener('click', () => void saveNote());
-$('confirm-all-cancel').addEventListener('click', () => dismissSheet(confirmAllEl));
-$('confirm-all-ok').addEventListener('click', () => void markAllShown());
 $('manual-form').addEventListener('submit', (e) => void submitManual(e));
 $<HTMLInputElement>('manual-date').value = new Date().toISOString().slice(0, 10);
 
-for (const id of ['detail', 'picker', 'split', 'note', 'confirm-all', 'payback']) {
+for (const id of ['detail', 'picker', 'split', 'note', 'payback']) {
   pullDownToClose($<HTMLDialogElement>(id));
 }
 followKeyboard();

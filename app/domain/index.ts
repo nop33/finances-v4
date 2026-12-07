@@ -20,6 +20,14 @@ export type {
   Tier,
   Verdict
 } from './types.js';
+export {
+  ATTENTION_CONFIDENCE,
+  hasAttentionFlag,
+  isCategorised,
+  isReviewed,
+  needsAttention
+} from './attention.js';
+export type { AttentionCard, AttentionFlag, AttentionTx } from './attention.js';
 export { merchantKeyFromRaw, normalizeMerchant, projectMerchantMemory } from './merchant.js';
 export type { MemoryInput, MerchantMemory } from './merchant.js';
 export {

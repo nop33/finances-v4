@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CardJson, TxCardJson } from './api.js';
+import type { TxCardJson } from './api.js';
 import { CATEGORY_ICONS } from './category-icon.js';
 import {
   categoryIdByLeaf,
@@ -9,9 +9,7 @@ import {
   confirmBody,
   confirmVerdict,
   defaultSplitExtraCategory,
-  initialSplitDraft,
-  markAllTxBodies,
-  unackedFlags
+  initialSplitDraft
 } from './decide.js';
 
 function tx(over: Partial<TxCardJson['tx']> & { id: string; merchant_raw: string; amount: number }): TxCardJson {
@@ -41,7 +39,7 @@ function tx(over: Partial<TxCardJson['tx']> & { id: string; merchant_raw: string
   };
 }
 
-test('changeCategoryBody posts the picked leaf, marks reviewed, and keeps remember', () => {
+test('changeCategoryBody posts the picked leaf and keeps remember', () => {
   const card = tx({ id: 'tx-shop', merchant_raw: 'Shop Example', amount: 2000 });
   const remembered = changeCategoryBody(card, 'snacks', true);
   assert.deepEqual(remembered, {
@@ -118,35 +116,7 @@ test('confirmBody uses the suggestion until a decision exists', () => {
   assert.equal(confirmBody(card, true), null);
 });
 
-test('markAllTxBodies confirms open rows that already have a verdict', () => {
-  const cafe = tx({ id: 'tx-cafe', merchant_raw: 'Cafe Example', amount: 1250 });
-  const shop = tx({ id: 'tx-shop', merchant_raw: 'Shop Example', amount: 2000 });
-  shop.suggestion.verdict = { type: 'none' };
-  const reviewed = tx({ id: 'tx-deli', merchant_raw: 'Deli Example', amount: 1001 });
-  reviewed.decision = {
-    tx_id: 'tx-deli',
-    verdict: { type: 'category', category: 'snacks' },
-    note: null,
-    remember_merchant: true,
-    decided_at: '2024-10-14T00:00:00.000Z',
-    decided_by: 'ui',
-    rev: 1
-  };
-  const cards: CardJson[] = [
-    cafe,
-    shop,
-    reviewed,
-    { kind: 'fixed_flag', month: '2024-10', bill_id: 'example-rent', flag_kind: 'missing', ack: null }
-  ];
-  const bodies = markAllTxBodies(cards, true);
-  assert.deepEqual(
-    bodies.map((row) => row.tx_id),
-    ['tx-cafe']
-  );
-  assert.deepEqual(unackedFlags(cards).map((row) => row.bill_id), ['example-rent']);
-});
-
-test('sheet undo and exclude payloads follow the existing decision shape', () => {
+test('sheet note and exclude payloads follow the existing decision shape', () => {
   const card = tx({ id: 'tx-transfer', merchant_raw: 'Transfer Example', amount: 5000 });
   card.decision = {
     tx_id: 'tx-transfer',

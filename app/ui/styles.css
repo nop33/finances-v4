@@ -12,6 +12,8 @@
   --color-accept-soft: #d9f3e8;
   --color-warn: #b45309;
   --color-warn-soft: #f8e7d2;
+  --uncat-bg: #e9e6f4;
+  --uncat-accent: #5c5480;
   --color-danger: #b42318;
   --color-danger-soft: #f8d9d6;
   --color-banner: #f8ead2;
@@ -188,8 +190,15 @@ h1 {
 }
 
 .controls .field {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
+  width: auto;
   min-width: 0;
+}
+
+.controls .month-field select {
+  width: auto;
+  min-width: 0;
+  padding-right: 32px;
 }
 
 .field select,
@@ -216,32 +225,6 @@ h1 {
   padding: 12px 14px;
   min-height: 96px;
   resize: vertical;
-}
-
-.progress-block {
-  margin-top: 8px;
-}
-
-.progress-label {
-  font-size: var(--fs-sm);
-  color: var(--color-ink-muted);
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-
-.progress-track {
-  height: 6px;
-  border-radius: var(--r-pill);
-  background: var(--color-surface-2);
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  width: 0;
-  background: var(--color-accent);
-  border-radius: inherit;
-  transition: width 280ms var(--ease-out);
 }
 
 .banner {
@@ -609,15 +592,30 @@ h1 {
   color: var(--color-bg);
 }
 
+.chip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25em;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--uncat-bg);
+  color: var(--uncat-accent);
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip.active .chip-count {
+  background: var(--uncat-accent);
+  color: #fff;
+}
+
 .list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-#mark-all {
-  width: 100%;
-  margin-top: 16px;
 }
 
 .day-group {
@@ -643,7 +641,6 @@ h1 {
 .row-swipe .row,
 .row-swipe button,
 .row-swipe .part-chip,
-.row-swipe .row-check,
 .row-swipe .row-avatar,
 .row-swipe .row-cat {
   touch-action: pan-y;
@@ -732,6 +729,29 @@ h1 {
   font: inherit;
   color: inherit;
   box-shadow: 0 1px 0 var(--color-line);
+}
+
+.row.uncategorised {
+  background: var(--uncat-bg);
+  border: 0;
+  box-shadow: none;
+}
+
+.row.uncategorised .row-avatar {
+  background: transparent;
+  border: 2px dashed var(--uncat-accent);
+}
+
+.row.uncategorised .row-avatar .avatar,
+.row.uncategorised .uncat-mark {
+  width: 32px;
+  height: 32px;
+  background: var(--uncat-accent);
+  color: #fff;
+}
+
+.row.uncategorised .row-cat.none {
+  color: var(--uncat-accent);
 }
 
 .row-main {
@@ -875,6 +895,36 @@ div.row-avatar {
   text-overflow: ellipsis;
 }
 
+.row-conf.low {
+  color: var(--color-warn);
+  font-weight: 750;
+}
+
+.row-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.row-note svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--color-ink-faint);
+}
+
+.row-note-text {
+  min-width: 0;
+  font-size: var(--fs-xs);
+  font-style: italic;
+  color: var(--color-ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .row-sub.has-tags {
   display: flex;
   flex-wrap: wrap;
@@ -925,42 +975,6 @@ div.row-avatar {
 
 .amount.accept .amount-ccy {
   color: var(--color-accept);
-}
-
-.row-check {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: var(--tap);
-  height: var(--tap);
-  border: 2px dashed var(--color-ink-muted);
-  border-radius: 50%;
-  background: transparent;
-  color: var(--color-ink-muted);
-  font: inherit;
-  font-size: 1.1rem;
-  font-weight: 800;
-  transition:
-    background-color 220ms var(--ease-out),
-    border-color 220ms var(--ease-out),
-    color 180ms var(--ease-out);
-}
-
-.row-check.done {
-  border-style: solid;
-  border-color: var(--color-accept);
-  background: var(--color-accept);
-  color: #fff;
-}
-
-.row-check.pop {
-  animation: row-check-pop 240ms var(--ease-spring);
-}
-
-@keyframes row-check-pop {
-  0% { transform: scale(1); }
-  40% { transform: scale(1.14); }
-  100% { transform: scale(1); }
 }
 
 .summary-hero {
@@ -1396,10 +1410,7 @@ dialog.sheet-closing::backdrop {
   .view,
   dialog.dialog-sheet[open],
   dialog.dialog-sheet[open]::backdrop,
-  .progress-fill,
-  .icon-btn.is-spinning svg,
-  .row-check,
-  .row-check.pop {
+  .icon-btn.is-spinning svg {
     transition: none;
     animation: none;
     transform: none;

@@ -25,19 +25,15 @@
         </div>
       </div>
       <div class="controls">
-        <label class="field">
+        <label class="field month-field">
           <span class="vh">Month</span>
           <select id="month" aria-label="Month"></select>
         </label>
         <div class="chips" role="group" aria-label="Filter cards">
-          <button type="button" class="chip press" data-filter="open" aria-pressed="false">Unreviewed</button>
-          <button type="button" class="chip press" data-filter="flags" aria-pressed="false">Flags</button>
-        </div>
-      </div>
-      <div class="progress-block">
-        <div id="progress" class="progress-label">Loading…</div>
-        <div class="progress-track" aria-hidden="true">
-          <div id="progress-fill" class="progress-fill"></div>
+          <button type="button" class="chip press" data-filter="attention" aria-pressed="false">
+            Needs attention
+            <span class="chip-count" id="attention-count">0</span>
+          </button>
         </div>
       </div>
       <div id="closed" class="banner" hidden>This month is closed. Writes are disabled.</div>
@@ -47,7 +43,6 @@
     <main class="main">
       <section id="list-view" class="view" aria-label="Review">
         <div id="list" class="list"></div>
-        <button type="button" id="mark-all" class="btn btn-secondary press">Mark all shown as reviewed</button>
       </section>
 
       <section id="summary-view" class="view" hidden aria-label="Month summary">
@@ -144,20 +139,6 @@
     </div>
     <div class="dialog-sheet-body">
       <div id="payback-list"></div>
-    </div>
-  </dialog>
-
-  <dialog id="confirm-all" class="dialog-sheet" aria-labelledby="confirm-all-title">
-    <button type="button" class="sheet-grabber" aria-label="Close"></button>
-    <div class="dialog-sheet-header">
-      <h2 id="confirm-all-title">Mark reviewed</h2>
-    </div>
-    <div class="dialog-sheet-body">
-      <p id="confirm-all-copy" class="sheet-copy"></p>
-    </div>
-    <div class="dialog-sheet-footer">
-      <button type="button" id="confirm-all-cancel" class="btn btn-ghost press">Cancel</button>
-      <button type="button" id="confirm-all-ok" class="btn btn-primary press">Mark reviewed</button>
     </div>
   </dialog>
 

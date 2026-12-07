@@ -205,38 +205,48 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(css.text, /\.flags\s*\{/);
     assert.doesNotMatch(css.text, /\.flag\s*\{/);
     assert.doesNotMatch(css.text, /\.flag\.warn/);
-    assert.match(css.text, /\.row-check\.done/);
-    assert.match(css.text, /2px dashed var\(--color-ink-muted\)/);
-    assert.match(css.text, /@keyframes row-check-pop/);
-    assert.match(css.text, /prefers-reduced-motion:\s*reduce[\s\S]*\.row-check/);
-    assert.doesNotMatch(css.text, /\.row-check\s*\{[^}]*--color-accent-soft/);
+    assert.doesNotMatch(css.text, /\.row-check/);
+    assert.doesNotMatch(css.text, /row-check-pop/);
+    assert.match(css.text, /--uncat-bg:\s*#e9e6f4/i);
+    assert.match(css.text, /--uncat-accent:\s*#5c5480/i);
+    assert.match(css.text, /\.row\.uncategorised/);
+    assert.match(css.text, /2px dashed var\(--uncat-accent\)/);
+    assert.match(css.text, /\.chip-count[\s\S]{0,220}background:\s*var\(--uncat-bg\)/);
+    assert.match(css.text, /\.chip-count[\s\S]{0,220}color:\s*var\(--uncat-accent\)/);
+    assert.match(css.text, /\.chip\.active \.chip-count[\s\S]{0,120}background:\s*var\(--uncat-accent\)/);
+    assert.match(css.text, /\.chip\.active \.chip-count[\s\S]{0,120}color:\s*#fff/);
+    assert.match(css.text, /\.row-conf\.low/);
+    assert.match(css.text, /\.row-note/);
     assert.match(css.text, /\.row-avatar\s*\{/);
     assert.match(css.text, /\.row-cat\.none/);
     assert.match(css.text, /\.row-end\s*\{/);
     assert.match(css.text, /\.row-parts\s*\{/);
     assert.doesNotMatch(css.text, /\.row-tools\s*\{/);
+    assert.doesNotMatch(css.text, /need attention|all good/);
+    assert.doesNotMatch(css.text, /\.progress-label|\.progress-fill|#mark-all/);
     assert.match(page.text, /tab-bar/);
     assert.match(page.text, /data-view="list"/);
     assert.match(page.text, /data-view="summary"/);
     assert.match(page.text, /<dialog id="detail" class="dialog-sheet"/);
     assert.match(page.text, /sheet-grabber/);
     assert.doesNotMatch(page.text, /modal-close|detail-close|picker-close|split-close|note-close|confirm-all-close|&times;/);
-    assert.match(page.text, /id="mark-all"/);
+    assert.doesNotMatch(page.text, /id="mark-all"|id="confirm-all"|id="progress"/);
+    assert.doesNotMatch(page.text, /need attention|all good|Mark all shown as reviewed/);
     assert.match(page.text, /id="refresh"/);
     assert.match(page.text, /aria-label="Refresh"/);
-    assert.match(page.text, /data-filter="open"/);
-    assert.match(page.text, /data-filter="flags"/);
+    assert.match(page.text, /data-filter="attention"/);
+    assert.match(page.text, /id="attention-count"/);
+    assert.doesNotMatch(page.text, /data-filter="open"|data-filter="flags"/);
     assert.doesNotMatch(page.text, /id="category-filter"|id="search"|data-filter="all"|data-filter="reviewed"/);
     assert.doesNotMatch(page.text, /id="review-view"|id="card-container"|data-view="review"/);
     assert.doesNotMatch(appJs.text, /bindSwipe|flyOff|swipe-stamp/);
-    assert.match(appJs.text, /changeCategoryBody|openDetail|markAllShown/);
+    assert.match(appJs.text, /changeCategoryBody|openDetail/);
+    assert.doesNotMatch(appJs.text, /markAllShown|toggleRowReviewed|playCheckPop|paintProgress/);
     assert.match(appJs.text, /sub-tag/);
     assert.match(appJs.text, /fillSubline|createSubTag/);
     assert.doesNotMatch(appJs.text, /appendFlags|className = ['"]flag['"]|className = ['"]flags['"]/);
     assert.doesNotMatch(appJs.text, /bits\.push\(['"]Reviewed['"]\)/);
-    assert.match(appJs.text, /toggleRowReviewed/);
-    assert.match(appJs.text, /playCheckPop/);
-    assert.doesNotMatch(appJs.text, /className = ['"]row-check press['"]/);
+    assert.doesNotMatch(appJs.text, /need attention|all good/);
     assert.match(appJs.text, /row-avatar/);
     assert.match(appJs.text, /row-cat/);
     assert.match(appJs.text, /Pick category/);
@@ -260,6 +270,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(lucideJs.text, /refresh-cw/);
     assert.match(lucideJs.text, /alert-triangle/);
     assert.match(lucideJs.text, /plus/);
+    assert.match(lucideJs.text, /sticky-note/);
 
     const iconJs = await call(origin, '/ui/category-icon.js');
     assert.equal(iconJs.status, 200);
@@ -325,7 +336,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
   });
 });
 
-test('smoke: the client /ui/v1 calls on a synthetic month move progress', async () => {
+test('smoke: the client /ui/v1 calls on a synthetic month move months', async () => {
   await withServer(async ({ origin, db }) => {
     seedUiFixture(db);
 
@@ -355,11 +366,17 @@ test('smoke: the client /ui/v1 calls on a synthetic month move progress', async 
       catBody.categories.some((row) => row.id === 'Exclude/Paid-for-someone' && row.sheet_column === null)
     );
 
-    const before = await call(origin, '/ui/v1/months/2024-10/progress');
-    assert.equal(before.status, 200);
-    const beforeProg = before.json as { decided: number; total: number };
-    assert.equal(beforeProg.decided, 0);
-    assert.ok(beforeProg.total >= 7);
+    const gone = await call(origin, '/ui/v1/months/2024-10/progress');
+    assert.equal(gone.status, 404);
+
+    const beforeMonths = await call(origin, '/ui/v1/months');
+    const beforeRow = (beforeMonths.json as { months: Array<{ ym: string; decided: number; total: number; needs_attention: number }> }).months.find(
+      (row) => row.ym === '2024-10'
+    );
+    assert.equal(beforeRow?.decided, 0);
+    assert.ok((beforeRow?.total ?? 0) >= 7);
+    assert.ok((beforeRow?.needs_attention ?? 0) >= 7);
+    assert.ok(cards.some((card) => 'needs_attention' in card));
 
     const confirm = await call(origin, '/ui/v1/decisions', {
       method: 'POST',
@@ -373,9 +390,12 @@ test('smoke: the client /ui/v1 calls on a synthetic month move progress', async 
     assert.equal(confirm.status, 200);
     assert.equal((confirm.json as { decision: { decided_by: string; rev: number } }).decision.decided_by, 'ui');
 
-    const afterConfirm = await call(origin, '/ui/v1/months/2024-10/progress');
-    const afterConfirmProg = afterConfirm.json as { decided: number; total: number };
-    assert.equal(afterConfirmProg.decided, beforeProg.decided + 1);
+    const afterConfirmMonths = await call(origin, '/ui/v1/months');
+    const afterConfirmRow = (
+      afterConfirmMonths.json as { months: Array<{ ym: string; decided: number; needs_attention: number }> }
+    ).months.find((row) => row.ym === '2024-10');
+    assert.equal(afterConfirmRow?.decided, (beforeRow?.decided ?? 0) + 1);
+    assert.equal(afterConfirmRow?.needs_attention, (beforeRow?.needs_attention ?? 0) - 1);
 
     const change = await call(origin, '/ui/v1/decisions', {
       method: 'POST',
@@ -484,10 +504,12 @@ test('smoke: the client /ui/v1 calls on a synthetic month move progress', async 
     });
     assert.equal(ack.status, 200);
 
-    const after = await call(origin, '/ui/v1/months/2024-10/progress');
-    const afterProg = after.json as { decided: number; total: number };
-    assert.ok(afterProg.decided > afterConfirmProg.decided);
-    assert.ok(afterProg.total > beforeProg.total);
+    const afterMonths = await call(origin, '/ui/v1/months');
+    const afterRow = (
+      afterMonths.json as { months: Array<{ ym: string; decided: number; total: number; needs_attention: number }> }
+    ).months.find((row) => row.ym === '2024-10');
+    assert.ok((afterRow?.decided ?? 0) > (afterConfirmRow?.decided ?? 0));
+    assert.ok((afterRow?.total ?? 0) > (beforeRow?.total ?? 0));
 
     insertMonth(db, { ym: '2024-11', kind: 'transactional', state: 'closed', currentVersion: 1 });
     insertRawTransaction(
@@ -517,7 +539,7 @@ test('smoke: the client /ui/v1 calls on a synthetic month move progress', async 
   });
 });
 
-test('category change from the list saves immediately, marks reviewed, and honours just-this-one', async () => {
+test('category change from the list saves immediately and honours just-this-one', async () => {
   await withServer(async ({ origin, db }) => {
     seedUiFixture(db);
 
@@ -560,11 +582,11 @@ test('category change from the list saves immediately, marks reviewed, and honou
       open.json as { cards: Array<{ kind: string; tx?: { id: string } }> }
     ).cards.filter((card) => card.kind === 'tx').map((card) => card.tx!.id);
     assert.equal(openIds.includes('tx-shop'), false);
-    assert.equal(openIds.includes('tx-bakery'), false);
+    assert.equal(openIds.includes('tx-bakery'), true);
   });
 });
 
-test('sheet actions confirm, split, exclude, note, and mark unreviewed', async () => {
+test('sheet actions split, exclude, note, and undo a decision', async () => {
   await withServer(async ({ origin, db }) => {
     seedUiFixture(db);
 

@@ -80,8 +80,7 @@ test('avatar and category name open the picker; the row body opens the sheet', (
   assert.equal(rowTapIntent(tapTarget('.row-main')), 'detail');
 });
 
-test('check, part chips, split action, and a non-picker split avatar do not open the sheet', () => {
-  assert.equal(rowTapIntent(tapTarget('.row-check', '.row-main')), 'none');
+test('part chips, split action, and a non-picker split avatar do not open the sheet', () => {
   assert.equal(rowTapIntent(tapTarget('.part-chip')), 'none');
   assert.equal(rowTapIntent(tapTarget('.row-action')), 'none');
   assert.equal(rowTapIntent(tapTarget('.row-avatar', '.row-main')), 'detail');
