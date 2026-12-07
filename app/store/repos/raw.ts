@@ -295,7 +295,16 @@ export function listFeedsMissingMonthCoverage(
        SELECT 1
        FROM import_batch b2
        INNER JOIN import_batch_date d2 ON d2.batch_id = b2.id
-       WHERE b2.source = f.source AND b2.account = f.account AND d2.date LIKE ?
+       WHERE b2.source = f.source
+         AND d2.date LIKE ?
+         AND (
+           b2.account = f.account
+           OR EXISTS (
+             SELECT 1
+             FROM raw_transaction t2
+             WHERE t2.batch_id = b2.id AND t2.source = f.source AND t2.account = f.account
+           )
+         )
      )
      ORDER BY f.source, f.account`
   ).all(inMonth, inMonth) as Array<{ source: string; account: string }>;
