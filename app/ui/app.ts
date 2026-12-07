@@ -333,10 +333,12 @@ function applyDisabled(): void {
     const extra = document.getElementById(id);
     if (extra instanceof HTMLButtonElement) extra.disabled = writes;
   }
-  for (const btn of listEl.querySelectorAll<HTMLButtonElement>(
-    'button.part-chip, button.row-action-split, button.row-avatar, button.row-cat'
-  )) {
-    btn.disabled = writes;
+  for (const root of [listEl, detailBody]) {
+    for (const btn of root.querySelectorAll<HTMLButtonElement>(
+      'button.part-chip, button.row-action-split, button.row-avatar, button.row-cat'
+    )) {
+      btn.disabled = writes;
+    }
   }
 }
 
@@ -603,6 +605,22 @@ function splitPartChip(part: { category: string; amount_cents: number }, disable
   return node;
 }
 
+function appendSplitParts(
+  parent: HTMLElement,
+  card: TxCardJson,
+  parts: Array<{ category: string; amount_cents: number }>,
+  disabled: boolean
+): void {
+  const stack = document.createElement('div');
+  stack.className = 'part-stack';
+  parts.forEach((part, i) => {
+    const chip = splitPartChip(part, disabled);
+    bindOpenPicker(chip, card, i);
+    stack.appendChild(chip);
+  });
+  parent.appendChild(stack);
+}
+
 function bindOpenPicker(el: HTMLElement, card: TxCardJson, partIndex?: number): void {
   el.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -692,15 +710,7 @@ function renderListTx(card: TxCardJson): HTMLElement {
   if (split) {
     const parts = document.createElement('div');
     parts.className = 'row-parts';
-    const stack = document.createElement('div');
-    stack.className = 'part-stack';
-    const writes = monthClosed() || busy;
-    verdict.parts.forEach((part, i) => {
-      const chip = splitPartChip(part, writes);
-      bindOpenPicker(chip, card, i);
-      stack.appendChild(chip);
-    });
-    parts.appendChild(stack);
+    appendSplitParts(parts, card, verdict.parts, monthClosed() || busy);
     node.appendChild(parts);
   }
 
@@ -1041,8 +1051,12 @@ function renderDetail(): void {
   }
 
   const verdict = activeVerdict(card);
-  const chip = categoryChip(verdict, { button: true, id: 'btn-chip-category' });
-  detailBody.appendChild(chip);
+  if (verdict.type === 'split') {
+    appendSplitParts(detailBody, card, verdict.parts, monthClosed() || busy);
+  } else {
+    const chip = categoryChip(verdict, { button: true, id: 'btn-chip-category' });
+    detailBody.appendChild(chip);
+  }
 
   const why = document.createElement('div');
   why.className = 'why';

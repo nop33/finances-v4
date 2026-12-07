@@ -277,6 +277,11 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.row-cat\.none/);
     assert.match(css.text, /\.row-end\s*\{/);
     assert.match(css.text, /\.row-parts\s*\{/);
+    assert.match(css.text, /\.row-parts[\s\S]{0,180}overflow:\s*hidden/);
+    assert.match(css.text, /\.part-stack[\s\S]{0,120}flex-direction:\s*column/);
+    assert.match(css.text, /\.part-leaf[\s\S]{0,120}text-overflow:\s*ellipsis/);
+    assert.match(css.text, /#detail-body \.part-stack/);
+    assert.match(css.text, /#detail-body \.part-chip/);
     assert.match(css.text, /\.bills-hero/);
     assert.match(css.text, /\.breakdown-children/);
     assert.match(css.text, /\.breakdown-tx/);
@@ -326,6 +331,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(appJs.text, /row-cat/);
     assert.match(appJs.text, /Pick category/);
     assert.match(appJs.text, /bindOpenPicker|stopPropagation/);
+    assert.match(appJs.text, /appendSplitParts/);
+    assert.match(appJs.text, /verdict\.type === ['"]split['"][\s\S]{0,180}appendSplitParts/);
     assert.match(appJs.text, /dataset\.openPicker|data-open-picker/);
     assert.doesNotMatch(appJs.text, /row-tools/);
     assert.doesNotMatch(appJs.text, /detail-close|picker-close|split-close|note-close|confirm-all-close/);
