@@ -617,3 +617,53 @@ test('payback links net, are idempotent, and convert to the generic gift leaf', 
     db.close();
   }
 });
+
+test('late health payment in November covers missing October and names it in why', () => {
+  const db = openStore();
+  try {
+    seedBase(db);
+    upsertBill(db, {
+      billId: 'example-health',
+      effectiveFrom: '2024-01',
+      amount: 10000,
+      category: 'health-insurance',
+      label: 'Example Health',
+      merchantPatterns: ['example health fund'],
+      coverAnyAmount: true
+    });
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-health-late',
+        bookedOn: '2024-11-02',
+        merchantRaw: 'Example Health Fund',
+        merchantKey: 'example health fund',
+        original: { amount: 10000, currency: 'CHF' },
+        chf: { amount: 10000, fx: null, status: 'ok' }
+      })
+    );
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-health-nov',
+        bookedOn: '2024-11-30',
+        merchantRaw: 'Example Health Fund',
+        merchantKey: 'example health fund',
+        original: { amount: 10000, currency: 'CHF' },
+        chf: { amount: 10000, fx: null, status: 'ok' }
+      })
+    );
+
+    const oct = queue(db, '2024-10');
+    assert.equal(flagCards(oct).length, 0);
+
+    const nov = queue(db, '2024-11');
+    assert.equal(flagCards(nov).length, 0);
+    const late = txCards(nov).find((card) => card.tx.id === 'tx-health-late');
+    assert.equal(late?.explanation, 'covers example-health for 2024-10 (paid late)');
+    const onTime = txCards(nov).find((card) => card.tx.id === 'tx-health-nov');
+    assert.equal(onTime?.explanation, 'fixed bill: example-health');
+  } finally {
+    db.close();
+  }
+});

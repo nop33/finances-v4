@@ -1,4 +1,5 @@
 import {
+  addMonths,
   buildExpencesRow,
   categoryId,
   cents,
@@ -20,7 +21,7 @@ import {
 } from '../domain/index.js';
 import {
   listAcks,
-  listBillsAsOf,
+  listBillVersions,
   listAggregateMonths,
   listCategories,
   listDecisions,
@@ -113,8 +114,13 @@ function decisionMap(rows: StoredDecision[]): Map<TxId, Decision> {
 
 export function resolveStoredMonth(db: Db, ym: string): MonthView {
   const month = yearMonth(ym);
+  const prev = addMonths(month, -1);
+  const next = addMonths(month, 1);
   const raw = listRawTransactions(db)
-    .filter((tx) => tx.bookedOn.startsWith(ym))
+    .filter((tx) => {
+      const booked = tx.bookedOn.slice(0, 7);
+      return booked === prev || booked === ym || booked === next;
+    })
     .map(toDomainRaw);
   return resolveMonth({
     month,
@@ -125,7 +131,7 @@ export function resolveStoredMonth(db: Db, ym: string): MonthView {
       exclude: toExcludeRules(listExcludeRules(db)),
       categorisation: toCategorisationRules(listCategorisationRules(db))
     },
-    bills: toFixedBills(listBillsAsOf(db, ym)),
+    bills: toFixedBills(listBillVersions(db)),
     acks: toFixedAcks(listAcks(db, ym)),
     categories: toDomainCategories(listCategories(db)),
     paybacks: toDomainPaybacks(listPaybackLinks(db))

@@ -1,4 +1,4 @@
-import type { IsoDate } from './dates.js';
+import type { IsoDate, YearMonth } from './dates.js';
 import type { CategoryId, MerchantKey, TxId } from './ids.js';
 import type { Cents } from './money.js';
 
@@ -68,7 +68,7 @@ export type Reason =
       date: string;
       amount: Cents;
     }
-  | { t: 'fixed_bill'; billId: string; expected: Cents }
+  | { t: 'fixed_bill'; billId: string; expected: Cents; coversMonth?: YearMonth; paidLate?: boolean }
   | { t: 'splitwise_link'; txId: TxId }
   | { t: 'none' };
 

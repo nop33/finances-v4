@@ -1,4 +1,5 @@
 import { bucketIdForExcludeReason, isSelfTransfer, SELF_TRANSFER_ID } from './buckets.js';
+import type { YearMonth } from './dates.js';
 import type { CategoryId } from './ids.js';
 import { firstMatchingExcludeRule, type ExcludeRule } from './exclude.js';
 import { merchantKeyFromRaw, type MerchantMemory } from './merchant.js';
@@ -15,7 +16,13 @@ export type SuggestTx = {
   merchantRaw: string;
   description?: string;
   fxStatus?: 'ok' | 'fx_missing';
-  fixed?: { billId: string; expected: Cents; changed?: boolean };
+  fixed?: {
+    billId: string;
+    expected: Cents;
+    changed?: boolean;
+    coversMonth?: YearMonth;
+    paidLate?: boolean;
+  };
 };
 
 export type SuggestContext = {
@@ -91,7 +98,10 @@ function attachFixed(suggestion: Suggestion, tx: SuggestTx): Suggestion {
   const fixedReason: Reason = {
     t: 'fixed_bill',
     billId: tx.fixed.billId,
-    expected: tx.fixed.expected
+    expected: tx.fixed.expected,
+    ...(tx.fixed.paidLate && tx.fixed.coversMonth
+      ? { coversMonth: tx.fixed.coversMonth, paidLate: true }
+      : {})
   };
   const reasons =
     suggestion.reasons.length === 1 && suggestion.reasons[0]?.t === 'none'
