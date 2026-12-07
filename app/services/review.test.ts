@@ -6,6 +6,7 @@ import {
   explain,
   isoDate,
   merchantKey,
+  needsAttention,
   PAID_FOR_SOMEONE_ID,
   suggest
 } from '../domain/index.js';
@@ -433,6 +434,57 @@ test('acking a missing or changed bill clears it from open; a second ack is a no
     assert.equal(after.decided, before.decided + 2);
     assert.equal(after.needs_attention, 1);
     assert.ok(after.needs_attention > 0);
+  } finally {
+    db.close();
+  }
+});
+
+test('acking fixed_changed drops it from a categorised covered charge; uncategorised still needs attention', () => {
+  const db = openStore();
+  try {
+    seedBase(db);
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-insurance',
+        bookedOn: '2024-10-04',
+        merchantRaw: 'Example Insurance Co',
+        merchantKey: 'example insurance co',
+        original: { amount: 31200, currency: 'CHF' },
+        chf: { amount: 31200, fx: null, status: 'ok' }
+      })
+    );
+    insertRawTransaction(db, sampleRaw({ id: 'tx-open', bookedOn: '2024-10-12' }));
+    upsertBill(db, {
+      billId: 'example-insurance',
+      effectiveFrom: '2024-01',
+      amount: 30000,
+      category: 'health-insurance',
+      label: 'Example Insurance',
+      merchantPatterns: ['example insurance']
+    });
+
+    decide(
+      db,
+      'tx-insurance',
+      { type: 'category', category: categoryId('health-insurance') },
+      { by: 'ui' }
+    );
+
+    const before = txCards(queue(db, '2024-10')).find((card) => card.tx.id === 'tx-insurance');
+    assert.deepEqual(before?.suggestion.flags, ['fixed_changed']);
+    assert.equal(needsAttention(before!), true);
+
+    ackBill(db, '2024-10', 'example-insurance', 'fixed_changed');
+
+    const after = txCards(queue(db, '2024-10')).find((card) => card.tx.id === 'tx-insurance');
+    assert.equal(after?.suggestion.flags.includes('fixed_changed'), false);
+    assert.equal(needsAttention(after!), false);
+
+    const open = queue(db, '2024-10', 'open');
+    assert.ok(!ids(open).includes('tx-insurance'));
+    assert.ok(ids(open).includes('tx-open'));
+    assert.equal(progress(db, '2024-10').needs_attention, 1);
   } finally {
     db.close();
   }

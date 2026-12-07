@@ -159,7 +159,9 @@ export function queue(db: Db, ym: string, mode: QueueMode = 'full', asOf: IsoDat
     const cover = matched.coverage.find((row) => row.txId === tx.id);
     const bill = cover ? bills.find((b) => b.billId === cover.billId) : undefined;
     const changed = Boolean(
-      cover && matched.flags.some((flag) => flag.billId === cover.billId && flag.kind === 'fixed_changed')
+      cover &&
+        matched.flags.some((flag) => flag.billId === cover.billId && flag.kind === 'fixed_changed') &&
+        !ackByKey.has(`${cover.billId}:fixed_changed`)
     );
     let suggestion = applySelfTransferMatch(
       suggest(
