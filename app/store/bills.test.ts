@@ -13,8 +13,9 @@ import {
   upsertBill,
   type BillInput
 } from './repos/bill.js';
+import { insertMonth } from './repos/month.js';
 import { insertImportBatch, insertRawTransaction, listRawTransactions } from './repos/raw.js';
-import type { ImportBatch, RawTransaction } from './types.js';
+import { MonthClosedError, type ImportBatch, type RawTransaction } from './types.js';
 
 function seedCategory(db: Db, id: string, leaf: string): void {
   db.prepare(
@@ -188,6 +189,79 @@ test('editing a bill leaves an earlier month matchBills hash unchanged', async (
 
     const june = matchBills(yearMonth('2024-06'), toFixedBills(listBillVersions(db)), txs, []);
     assert.equal(june.lines[0]?.amount, 90000);
+  } finally {
+    db.close();
+  }
+});
+
+test('upsertBill refuses an effectiveFrom that would recalculate a closed month', () => {
+  const db = openStore();
+  try {
+    seedCategory(db, 'living-rent', 'Rent');
+    upsertBill(db, rentInput({ effectiveFrom: '2024-01', amount: 80000 }));
+    insertMonth(db, {
+      ym: '2024-03',
+      kind: 'transactional',
+      state: 'closed',
+      currentVersion: 1
+    });
+    const before = matchBills(
+      yearMonth('2024-03'),
+      toFixedBills(listBillsAsOf(db, '2024-03')),
+      [],
+      []
+    );
+    assert.throws(
+      () => upsertBill(db, rentInput({ effectiveFrom: '2024-03', amount: 90000 })),
+      (err: unknown) => err instanceof MonthClosedError && err.ym === '2024-03'
+    );
+    assert.throws(
+      () => upsertBill(db, rentInput({ effectiveFrom: '2024-02', amount: 90000 })),
+      (err: unknown) => err instanceof MonthClosedError
+    );
+    const after = matchBills(
+      yearMonth('2024-03'),
+      toFixedBills(listBillsAsOf(db, '2024-03')),
+      [],
+      []
+    );
+    assert.deepEqual(after, before);
+    const later = upsertBill(db, rentInput({ effectiveFrom: '2024-04', amount: 90000 }));
+    assert.equal(later.version, 2);
+    assert.equal(listBillsAsOf(db, '2024-03')[0]?.amount, 80000);
+  } finally {
+    db.close();
+  }
+});
+
+test('share fraction stores owner share and matches the full charge', () => {
+  const db = openStore();
+  try {
+    seedCategory(db, 'living-rent', 'Rent');
+    seedCategory(db, 'tech-phone', 'Phone');
+    const stored = upsertBill(db, {
+      billId: 'example-family-music',
+      effectiveFrom: '2024-10',
+      amount: 400,
+      category: 'tech-phone',
+      label: 'Example Family Music',
+      merchantPatterns: ['example music family'],
+      shareOf: { numerator: 1, denominator: 5 },
+      group: 'apps'
+    });
+    assert.equal(stored.shareNumerator, 1);
+    assert.equal(stored.shareDenominator, 5);
+    assert.equal(stored.group, 'apps');
+    const bills = toFixedBills(listCurrentBills(db)).filter((row) => row.billId === 'example-family-music');
+    const got = matchBills(
+      yearMonth('2024-10'),
+      bills,
+      [{ id: txId('bank1'), merchant: 'Example Music Family Plan', amount: cents(2000) }],
+      []
+    );
+    assert.equal(got.lines[0]?.amount, 400);
+    assert.deepEqual(got.coverage, [{ txId: txId('bank1'), billId: 'example-family-music' }]);
+    assert.deepEqual(got.flags, []);
   } finally {
     db.close();
   }

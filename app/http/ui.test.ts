@@ -187,6 +187,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(apiJs.text, /\/ui\/v1\/decisions/);
     assert.match(apiJs.text, /\/ui\/v1\/manual-entries/);
     assert.match(apiJs.text, /\/ui\/v1\/categories/);
+    assert.match(apiJs.text, /\/ui\/v1\/bills/);
     assert.match(apiJs.text, /mode=/);
 
     const css = await call(origin, '/ui/styles.css');
@@ -221,12 +222,17 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.row-cat\.none/);
     assert.match(css.text, /\.row-end\s*\{/);
     assert.match(css.text, /\.row-parts\s*\{/);
+    assert.match(css.text, /\.bills-hero/);
+    assert.match(css.text, /grid-template-columns:\s*repeat\(4, 1fr\)/);
     assert.doesNotMatch(css.text, /\.row-tools\s*\{/);
     assert.doesNotMatch(css.text, /need attention|all good/);
     assert.doesNotMatch(css.text, /\.progress-label|\.progress-fill|#mark-all/);
     assert.match(page.text, /tab-bar/);
     assert.match(page.text, /data-view="list"/);
     assert.match(page.text, /data-view="summary"/);
+    assert.match(page.text, /data-view="bills"/);
+    assert.match(page.text, /id="add-bill"/);
+    assert.match(page.text, /id="bills-view"/);
     assert.match(page.text, /<dialog id="detail" class="dialog-sheet"/);
     assert.match(page.text, /sheet-grabber/);
     assert.doesNotMatch(page.text, /modal-close|detail-close|picker-close|split-close|note-close|confirm-all-close|&times;/);
@@ -241,6 +247,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(page.text, /id="review-view"|id="card-container"|data-view="review"/);
     assert.doesNotMatch(appJs.text, /bindSwipe|flyOff|swipe-stamp/);
     assert.match(appJs.text, /changeCategoryBody|openDetail/);
+    assert.match(appJs.text, /Update bill from this month/);
+    assert.match(appJs.text, /renderBills|openBillSheet/);
     assert.doesNotMatch(appJs.text, /markAllShown|toggleRowReviewed|playCheckPop|paintProgress/);
     assert.match(appJs.text, /sub-tag/);
     assert.match(appJs.text, /fillSubline|createSubTag/);
@@ -298,6 +306,12 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(swipeJs.text, /intent !== ['"]detail['"]/);
     assert.doesNotMatch(swipeJs.text, /bindSwipe|flyOff|swipe-stamp/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/swipe\.js/);
+    assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/bills\.js/);
+
+    const billsJs = await call(origin, '/ui/bills.js');
+    assert.equal(billsJs.status, 200);
+    assert.match(billsJs.text, /Shared — your share/);
+    assert.match(billsJs.text, /Charge .* your share/);
 
     const decideJs = await call(origin, '/ui/decide.js');
     assert.equal(decideJs.status, 200);
@@ -821,6 +835,7 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(sw.text, /\/ui\/sheet\.js/);
     assert.match(sw.text, /\/ui\/decide\.js/);
     assert.match(sw.text, /\/ui\/buckets\.js/);
+    assert.match(sw.text, /\/ui\/bills\.js/);
     assert.doesNotMatch(sw.text, /\/ui\/motion\.js/);
 
     const png = await call(origin, '/ui/icons/icon-192.png');

@@ -596,7 +596,7 @@ test('status reports schema version, month state, and counts without invented sn
     };
     assert.equal(openBody.app_version, APP_VERSION);
     assert.equal(openBody.schema_version, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 12);
+    assert.equal(SCHEMA_VERSION, 13);
     assert.equal(openBody.state, 'open');
     assert.equal(openBody.counts.cards, 1);
     assert.equal(openBody.counts.undecided, 1);

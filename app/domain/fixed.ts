@@ -1,8 +1,31 @@
-import type { YearMonth } from './dates.js';
+import type { IsoDate, YearMonth } from './dates.js';
+import {
+  addDays,
+  addMonthsToDate,
+  formatDayMonth,
+  isoDate,
+  monthIndex,
+  parseNextRenewal,
+  yearMonthOf
+} from './dates.js';
 import type { CategoryId, TxId } from './ids.js';
 import { cents, type Cents } from './money.js';
 
 export type FixedFlagKind = 'missing' | 'fixed_changed';
+
+export type BillGroup = 'bills' | 'apps' | 'commitments';
+
+export const BILL_GROUPS: readonly BillGroup[] = ['bills', 'apps', 'commitments'];
+
+export type BillShare = { numerator: number; denominator: number };
+
+export type BillStatusKind = 'active' | 'cancelled' | 'ended';
+
+export type BillStatus = {
+  kind: BillStatusKind;
+  label: string;
+  chip: string;
+};
 
 export type FixedBill = {
   billId: string;
@@ -13,9 +36,13 @@ export type FixedBill = {
   label: string;
   periodMonths?: number;
   renewalMonth?: number;
+  nextRenewal?: string;
+  group?: BillGroup;
   merchantPatterns?: string[];
   coverAnyAmount?: boolean;
-  shareOf?: boolean;
+  shareOf?: boolean | BillShare;
+  cancelledOn?: IsoDate;
+  endsOn?: IsoDate;
   ended?: boolean;
 };
 
@@ -57,6 +84,13 @@ export type MatchBillsResult = {
   flags: FixedFlag[];
 };
 
+export type GroupTotals = {
+  bills: Cents;
+  apps: Cents;
+  commitments: Cents;
+  total: Cents;
+};
+
 export function fixedLineId(billId: string, month: YearMonth): string {
   return `fixed:${billId}:${month}`;
 }
@@ -70,12 +104,44 @@ export function billPeriodMonths(bill: FixedBill): number {
   return bill.renewalMonth ? 12 : 1;
 }
 
+export function billGroupOf(bill: FixedBill): BillGroup {
+  return bill.group ?? 'bills';
+}
+
+export function billShareOf(bill: FixedBill): BillShare {
+  if (bill.shareOf && typeof bill.shareOf === 'object') return bill.shareOf;
+  return { numerator: 1, denominator: 1 };
+}
+
+export function isSharedBill(bill: FixedBill): boolean {
+  if (bill.shareOf === true) return true;
+  if (bill.shareOf && typeof bill.shareOf === 'object') return true;
+  return false;
+}
+
 export function expectedChargeCents(bill: FixedBill): Cents {
-  return cents(bill.amount * billPeriodMonths(bill));
+  const period = billPeriodMonths(bill);
+  const share = billShareOf(bill);
+  return cents(Math.round((bill.amount * period * share.denominator) / share.numerator));
+}
+
+export function countedFromCharge(charge: Cents, bill: FixedBill): Cents {
+  const period = billPeriodMonths(bill);
+  const share = billShareOf(bill);
+  return cents(Math.round((charge * share.numerator) / share.denominator / period));
+}
+
+export function frequencyLabel(period: number): string {
+  if (period === 1) return 'Monthly';
+  if (period === 12) return 'Yearly';
+  return `Every ${period} months`;
 }
 
 export function isBillActive(bill: FixedBill, month: YearMonth): boolean {
   if (bill.effectiveFrom > month) return false;
+  if (bill.endsOn) {
+    return month <= yearMonthOf(bill.endsOn);
+  }
   if (bill.ended) return false;
   return true;
 }
@@ -83,6 +149,11 @@ export function isBillActive(bill: FixedBill, month: YearMonth): boolean {
 export function isBillDue(bill: FixedBill, month: YearMonth): boolean {
   const period = billPeriodMonths(bill);
   if (period === 1) return true;
+  if (bill.nextRenewal) {
+    const anchor = monthIndex(parseNextRenewal(bill.nextRenewal).ym);
+    const cur = monthIndex(month);
+    return (((cur - anchor) % period) + period) % period === 0;
+  }
   const monthNum = Number(month.slice(5, 7));
   const anchor = bill.renewalMonth;
   if (!anchor) return true;
@@ -117,15 +188,33 @@ export function assertFixedBill(bill: FixedBill): void {
     throw new Error(`bill ${bill.billId} has invalid amount`);
   }
   const period = billPeriodMonths(bill);
-  if (!Number.isInteger(period) || period < 1 || period > 12) {
+  if (!Number.isInteger(period) || period < 1 || period > 60) {
     throw new Error(`bill ${bill.billId} has invalid periodMonths`);
   }
-  if (period > 1 && bill.renewalMonth === undefined) {
+  if (period > 1 && bill.renewalMonth === undefined && !bill.nextRenewal) {
     throw new Error(`bill ${bill.billId} needs renewalMonth when periodMonths is ${period}`);
   }
   if (bill.renewalMonth !== undefined) {
     if (!Number.isInteger(bill.renewalMonth) || bill.renewalMonth < 1 || bill.renewalMonth > 12) {
       throw new Error(`bill ${bill.billId} has invalid renewalMonth`);
+    }
+  }
+  if (bill.nextRenewal) parseNextRenewal(bill.nextRenewal);
+  if (bill.group && !BILL_GROUPS.includes(bill.group)) {
+    throw new Error(`bill ${bill.billId} has invalid group`);
+  }
+  if (bill.cancelledOn) isoDate(bill.cancelledOn);
+  if (bill.endsOn) isoDate(bill.endsOn);
+  if (bill.shareOf && typeof bill.shareOf === 'object') {
+    const { numerator, denominator } = bill.shareOf;
+    if (
+      !Number.isInteger(numerator) ||
+      !Number.isInteger(denominator) ||
+      numerator < 1 ||
+      denominator < 1 ||
+      numerator > denominator
+    ) {
+      throw new Error(`bill ${bill.billId} has invalid shareOf`);
     }
   }
   if (bill.version !== undefined && (!Number.isInteger(bill.version) || bill.version < 1)) {
@@ -145,7 +234,7 @@ export function effectiveBills(month: YearMonth, bills: readonly FixedBill[]): F
   for (const versions of grouped.values()) {
     versions.sort(compareBillVersions);
     const chosen = versions[0];
-    if (!chosen || chosen.ended) continue;
+    if (!chosen || !isBillActive(chosen, month)) continue;
     selected.push(chosen);
   }
   selected.sort((a, b) => a.billId.localeCompare(b.billId));
@@ -190,6 +279,97 @@ export function matchBills(
   coverage.sort((a, b) => a.txId.localeCompare(b.txId) || a.billId.localeCompare(b.billId));
   flags.sort((a, b) => a.billId.localeCompare(b.billId) || a.kind.localeCompare(b.kind));
   return { lines, coverage, flags };
+}
+
+export function billStatus(bill: FixedBill, today: IsoDate): BillStatus {
+  const end = bill.endsOn ? isoDate(bill.endsOn) : undefined;
+  if (bill.ended && !end) {
+    return { kind: 'ended', label: 'Ended', chip: 'Ended' };
+  }
+  if (end && end < today) {
+    return { kind: 'ended', label: 'Ended', chip: 'Ended' };
+  }
+  if (bill.cancelledOn) {
+    const when = end ? formatDayMonth(end) : undefined;
+    return {
+      kind: 'cancelled',
+      label: when ? `Cancelled — ends ${when}` : 'Cancelled',
+      chip: when ? `Cancelled · ends ${when}` : 'Cancelled'
+    };
+  }
+  const next = nextRenewalOnOrAfter(bill, today);
+  if (next) {
+    const text = formatDayMonth(next);
+    return { kind: 'active', label: `Renews ${text}`, chip: `Renews ${text}` };
+  }
+  return { kind: 'active', label: 'Active', chip: 'Active' };
+}
+
+export function isEndedStatus(status: BillStatus): boolean {
+  return status.kind === 'ended';
+}
+
+export function nextRenewalOnOrAfter(bill: FixedBill, today: IsoDate): IsoDate | undefined {
+  const period = billPeriodMonths(bill);
+  if (bill.nextRenewal) {
+    let date = parseNextRenewal(bill.nextRenewal).date;
+    let guard = 0;
+    while (date < today && guard < 240) {
+      date = addMonthsToDate(date, period);
+      guard += 1;
+    }
+    return date < today ? undefined : date;
+  }
+  if (period === 1) return undefined;
+  if (bill.renewalMonth) {
+    const year = Number(today.slice(0, 4));
+    const candidate = isoDate(
+      `${year}-${String(bill.renewalMonth).padStart(2, '0')}-01`
+    );
+    if (candidate >= today) return candidate;
+    return isoDate(`${year + 1}-${String(bill.renewalMonth).padStart(2, '0')}-01`);
+  }
+  return undefined;
+}
+
+export function upcomingRenewals(
+  bills: readonly FixedBill[],
+  today: IsoDate,
+  withinDays = 30
+): Array<{ bill: FixedBill; date: IsoDate }> {
+  const end = addDays(today, withinDays);
+  const out: Array<{ bill: FixedBill; date: IsoDate }> = [];
+  for (const bill of bills) {
+    if (billStatus(bill, today).kind === 'ended') continue;
+    const date = nextRenewalOnOrAfter(bill, today);
+    if (!date || date > end) continue;
+    out.push({ bill, date });
+  }
+  out.sort((a, b) => a.date.localeCompare(b.date) || a.bill.label.localeCompare(b.bill.label));
+  return out;
+}
+
+export function groupTotals(bills: readonly FixedBill[], today: IsoDate): GroupTotals {
+  let billsSum = 0;
+  let appsSum = 0;
+  let commitmentsSum = 0;
+  for (const bill of bills) {
+    if (billStatus(bill, today).kind === 'ended') continue;
+    const group = billGroupOf(bill);
+    if (group === 'apps') appsSum += bill.amount;
+    else if (group === 'commitments') commitmentsSum += bill.amount;
+    else billsSum += bill.amount;
+  }
+  return {
+    bills: cents(billsSum),
+    apps: cents(appsSum),
+    commitments: cents(commitmentsSum),
+    total: cents(billsSum + commitmentsSum)
+  };
+}
+
+export function yearlyFromMonthly(monthly: Cents): Cents {
+  return cents(monthly * 12);
 }
 
 function compareBillVersions(a: FixedBill, b: FixedBill): number {
@@ -250,14 +430,14 @@ function pickCoverage(
   }
 
   const offBand = patternMatches.filter(
-    (tx) => bill.coverAnyAmount || (bill.shareOf && tx.amount >= expected)
+    (tx) => bill.coverAnyAmount || (isSharedBill(bill) && tx.amount >= expected)
   );
   if (offBand.length > 0) {
     const cover = closestCharge(offBand, expected);
     return {
       cover,
       missing: false,
-      changed: !bill.shareOf
+      changed: !isSharedBill(bill)
     };
   }
 

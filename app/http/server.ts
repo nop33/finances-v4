@@ -5,9 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import {
+  billShareOf,
   buildLedger,
   categoryId,
   cents,
+  expectedChargeCents,
+  groupTotals,
+  isSharedBill,
   ledgerHash,
   needsAttention,
   yearMonth,
@@ -22,6 +26,17 @@ import { ingestFiles, type FxPort, type IngestFileResult } from '../ingest/index
 import { combinedReport, listAggregates, putAggregate } from '../services/aggregate.js';
 import { close, preflight, reopen } from '../services/close.js';
 import { expencesRowForMonth, resolveStoredMonth } from '../services/resolve.js';
+import {
+  cancelBill,
+  createBill,
+  endBill,
+  listBillsForUi,
+  newBillVersion,
+  undoCancelBill,
+  updateBillAmountFromMonth,
+  utcToday as billsToday,
+  type BillListRow
+} from '../services/bills.js';
 import {
   ackBill,
   addManual,
@@ -50,15 +65,22 @@ import {
   putMirrorAck,
   putSnapshotAck,
   runInTransaction,
+  toFixedBills,
   type Db,
   type RawTransaction,
-  type StoredCategory
+  type StoredCategory,
+  type StoredFixedBill
 } from '../store/index.js';
 import { HttpError, sendError } from './errors.js';
 import { tryServeUi } from './static.js';
 import {
   parseAckBody,
   parseAggregateBody,
+  parseBillVersionBody,
+  parseCancelBillBody,
+  parseCreateBillBody,
+  parseEndBillBody,
+  parseUpdateBillFromMonthBody,
   parseCloseBody,
   parseCreateCategoryBody,
   parseDecisionBatch,
@@ -72,6 +94,7 @@ import {
   parseUiDecision,
   parseUndoBody,
   parseUnlinkBody,
+  type ParsedBillWrite,
   type ParsedDecision,
   type ParsedVerdict
 } from './schemas.js';
@@ -270,6 +293,8 @@ function cardJson(card: Card): unknown {
       bill_id: card.billId,
       flag_kind: card.flagKind,
       category: card.category ?? null,
+      label: card.label ?? null,
+      matched_amount_cents: card.matchedAmountCents ?? null,
       needs_attention: needsAttention(card),
       ack: card.ack
         ? {
@@ -317,6 +342,84 @@ function cardJson(card: Card): unknown {
           }
         }
       : null
+  };
+}
+
+function shareJson(row: StoredFixedBill): { numerator: number; denominator: number } | null {
+  if (row.shareNumerator !== 1 || row.shareDenominator !== 1) {
+    return { numerator: row.shareNumerator, denominator: row.shareDenominator };
+  }
+  return row.shareOf ? { numerator: 1, denominator: 1 } : null;
+}
+
+function billJson(
+  row: StoredFixedBill,
+  extra?: { status?: BillListRow['status']; versions?: StoredFixedBill[] }
+): Record<string, unknown> {
+  const domain = toFixedBills([row])[0]!;
+  const share = shareJson(row);
+  return {
+    bill_id: row.billId,
+    version: row.version,
+    effective_from: row.effectiveFrom,
+    amount_cents: row.amount,
+    charge_cents: expectedChargeCents(domain),
+    category: row.category,
+    label: row.label,
+    period_months: row.periodMonths,
+    renewal_month: row.renewalMonth ?? null,
+    next_renewal: row.nextRenewal ?? null,
+    group: row.group,
+    merchant_patterns: row.merchantPatterns,
+    cover_any_amount: row.coverAnyAmount,
+    share_of: share,
+    shared: isSharedBill(domain),
+    share_numerator: billShareOf(domain).numerator,
+    share_denominator: billShareOf(domain).denominator,
+    cancelled_on: row.cancelledOn ?? null,
+    ends_on: row.endsOn ?? null,
+    ended: row.ended,
+    ...(extra?.status ? { status: extra.status } : {}),
+    ...(extra?.versions ? { versions: extra.versions.map((ver) => billJson(ver)) } : {})
+  };
+}
+
+function writeFromParsed(parsed: ParsedBillWrite): Partial<Parameters<typeof createBill>[1]> {
+  const write: Partial<Parameters<typeof createBill>[1]> = {};
+  if (parsed.billId) write.billId = parsed.billId;
+  if (parsed.effectiveFrom) write.effectiveFrom = parsed.effectiveFrom;
+  if (parsed.amount !== undefined) write.amount = parsed.amount;
+  if (parsed.category) write.category = parsed.category;
+  if (parsed.label) write.label = parsed.label;
+  if (parsed.periodMonths !== undefined) write.periodMonths = parsed.periodMonths;
+  if (parsed.renewalMonth !== undefined) write.renewalMonth = parsed.renewalMonth;
+  if (parsed.nextRenewal !== undefined) write.nextRenewal = parsed.nextRenewal;
+  if (parsed.group) write.group = parsed.group;
+  if (parsed.merchantPatterns) write.merchantPatterns = parsed.merchantPatterns;
+  if (parsed.coverAnyAmount !== undefined) write.coverAnyAmount = parsed.coverAnyAmount;
+  if (parsed.shareOf !== undefined) write.shareOf = parsed.shareOf;
+  if (parsed.cancelledOn !== undefined) write.cancelledOn = parsed.cancelledOn;
+  if (parsed.endsOn !== undefined) write.endsOn = parsed.endsOn;
+  if (parsed.ended !== undefined) write.ended = parsed.ended;
+  return write;
+}
+
+function billsPayload(db: Db) {
+  const today = billsToday();
+  const rows = listBillsForUi(db, today);
+  const totals = groupTotals(
+    toFixedBills(rows.map((row) => row.current)),
+    today
+  );
+  return {
+    as_of: today,
+    totals: {
+      bills_cents: totals.bills,
+      apps_cents: totals.apps,
+      commitments_cents: totals.commitments,
+      total_cents: totals.total
+    },
+    bills: rows.map((row) => billJson(row.current, { status: row.status, versions: row.versions }))
   };
 }
 
@@ -928,6 +1031,163 @@ const ROUTES: Route[] = [
           decided_at: ack.decidedAt ?? null
         }
       });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/agent\/v1\/bills$/,
+    async handle({ res, opts }) {
+      sendJson(res, 200, billsPayload(opts.db));
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/agent\/v1\/bills$/,
+    async handle({ req, res, opts }) {
+      const body = parseCreateBillBody(await readJson(req));
+      const stored = createBill(opts.db, {
+        effectiveFrom: body.effectiveFrom!,
+        amount: body.amount!,
+        category: body.category!,
+        label: body.label!,
+        ...writeFromParsed(body)
+      });
+      sendJson(res, 200, { bill: billJson(stored) });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^/agent/v1/bills/${TX}$`),
+    async handle({ res, params, opts }) {
+      const today = billsToday();
+      const row = listBillsForUi(opts.db, today).find((item) => item.current.billId === decodeURIComponent(params[0]!));
+      if (!row) throw new HttpError(404, 'not_found', `bill not found: ${params[0]}`);
+      sendJson(res, 200, { bill: billJson(row.current, { status: row.status, versions: row.versions }) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/agent/v1/bills/${TX}/versions$`),
+    async handle({ req, res, params, opts }) {
+      const body = parseBillVersionBody(await readJson(req));
+      const stored = newBillVersion(opts.db, decodeURIComponent(params[0]!), writeFromParsed(body));
+      sendJson(res, 200, { bill: billJson(stored) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/agent/v1/bills/${TX}/cancel$`),
+    async handle({ req, res, params, opts }) {
+      const body = parseCancelBillBody(await readJson(req));
+      const stored = cancelBill(opts.db, decodeURIComponent(params[0]!), {
+        endsOn: body.endsOn,
+        cancelledOn: body.cancelledOn ?? billsToday()
+      });
+      sendJson(res, 200, { bill: billJson(stored) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/agent/v1/bills/${TX}/cancel/undo$`),
+    async handle({ res, params, opts }) {
+      const stored = undoCancelBill(opts.db, decodeURIComponent(params[0]!), yearMonth(billsToday().slice(0, 7)));
+      sendJson(res, 200, { bill: billJson(stored) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/agent/v1/bills/${TX}/end$`),
+    async handle({ req, res, params, opts }) {
+      const body = parseEndBillBody(await readJson(req));
+      const stored = endBill(opts.db, decodeURIComponent(params[0]!), body);
+      sendJson(res, 200, { bill: billJson(stored) });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/ui\/v1\/bills$/,
+    async handle({ res, opts }) {
+      sendJson(res, 200, billsPayload(opts.db));
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/ui\/v1\/bills$/,
+    async handle({ req, res, opts }) {
+      const body = parseCreateBillBody(await readJson(req));
+      const stored = createBill(opts.db, {
+        effectiveFrom: body.effectiveFrom!,
+        amount: body.amount!,
+        category: body.category!,
+        label: body.label!,
+        ...writeFromParsed(body)
+      });
+      sendJson(res, 200, { bill: billJson(stored) });
+    }
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^/ui/v1/bills/${TX}$`),
+    async handle({ res, params, opts }) {
+      const today = billsToday();
+      const row = listBillsForUi(opts.db, today).find((item) => item.current.billId === decodeURIComponent(params[0]!));
+      if (!row) throw new HttpError(404, 'not_found', `bill not found: ${params[0]}`);
+      sendJson(res, 200, { bill: billJson(row.current, { status: row.status, versions: row.versions }) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/ui/v1/bills/${TX}/versions$`),
+    async handle({ req, res, params, opts }) {
+      const body = parseBillVersionBody(await readJson(req));
+      const stored = newBillVersion(opts.db, decodeURIComponent(params[0]!), writeFromParsed(body));
+      sendJson(res, 200, { bill: billJson(stored) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/ui/v1/bills/${TX}/cancel$`),
+    async handle({ req, res, params, opts }) {
+      const body = parseCancelBillBody(await readJson(req));
+      const stored = cancelBill(opts.db, decodeURIComponent(params[0]!), {
+        endsOn: body.endsOn,
+        cancelledOn: body.cancelledOn ?? billsToday()
+      });
+      sendJson(res, 200, { bill: billJson(stored) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/ui/v1/bills/${TX}/cancel/undo$`),
+    async handle({ res, params, opts }) {
+      const stored = undoCancelBill(opts.db, decodeURIComponent(params[0]!), yearMonth(billsToday().slice(0, 7)));
+      sendJson(res, 200, { bill: billJson(stored) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/ui/v1/bills/${TX}/end$`),
+    async handle({ req, res, params, opts }) {
+      const body = parseEndBillBody(await readJson(req));
+      const stored = endBill(opts.db, decodeURIComponent(params[0]!), body);
+      sendJson(res, 200, { bill: billJson(stored) });
+    }
+  },
+  {
+    method: 'POST',
+    pattern: new RegExp(`^/ui/v1/bills/${TX}/update-from-month$`),
+    async handle({ req, res, params, opts }) {
+      const body = parseUpdateBillFromMonthBody(await readJson(req));
+      const billId = decodeURIComponent(params[0]!);
+      if (body.chargeCents === undefined) {
+        throw new HttpError(400, 'invalid_request', 'charge_cents is required');
+      }
+      const stored = runInTransaction(opts.db, () => {
+        const next = updateBillAmountFromMonth(opts.db, billId, body.month, body.chargeCents!);
+        ackBill(opts.db, body.month, billId, 'fixed_changed');
+        return next;
+      });
+      sendJson(res, 200, { bill: billJson(stored) });
     }
   }
 ];

@@ -100,6 +100,7 @@ export {
   type StoredCategory
 } from './repos/category.js';
 export {
+  assertBillWriteOpen,
   listAcks,
   listBillsAsOf,
   listBillVersions,

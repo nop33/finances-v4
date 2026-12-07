@@ -2,7 +2,20 @@ export type { Brand } from './brand.js';
 export type { Cents } from './money.js';
 export { add, cents, compare, fromMajor, negate, splitCents, subtract } from './money.js';
 export type { IsoDate, YearMonth } from './dates.js';
-export { addDays, daysBetween, isoDate, monthsInRange, nextYearMonth, yearMonth } from './dates.js';
+export {
+  addDays,
+  addMonths,
+  addMonthsToDate,
+  daysBetween,
+  formatDayMonth,
+  isoDate,
+  monthIndex,
+  monthsInRange,
+  nextYearMonth,
+  parseNextRenewal,
+  yearMonth,
+  yearMonthOf
+} from './dates.js';
 export type { CategoryId, MerchantKey, TxId } from './ids.js';
 export { categoryId, merchantKey, txId } from './ids.js';
 export { ledgerHash } from './hash.js';
@@ -62,26 +75,43 @@ export { applySelfTransferMatch, categorisationRuleMatches, memoryConfidence, su
 export type { CategorisationRule, SuggestContext, SuggestTx } from './suggest.js';
 export { explain } from './explain.js';
 export {
+  BILL_GROUPS,
   amountsMatchBill,
   assertFixedBill,
+  billGroupOf,
   billPeriodMonths,
+  billShareOf,
+  billStatus,
+  countedFromCharge,
   effectiveBills,
   expectedChargeCents,
   fixedLineId,
+  frequencyLabel,
+  groupTotals,
   hasMerchantPattern,
   isBillActive,
   isBillDue,
+  isEndedStatus,
+  isSharedBill,
   matchBills,
-  matchesBillPattern
+  matchesBillPattern,
+  nextRenewalOnOrAfter,
+  upcomingRenewals,
+  yearlyFromMonthly
 } from './fixed.js';
 export type {
   BillCharge,
+  BillGroup,
+  BillShare,
+  BillStatus,
+  BillStatusKind,
   FixedAck,
   FixedBill,
   FixedCoverage,
   FixedFlag,
   FixedFlagKind,
   FixedLine,
+  GroupTotals,
   MatchBillsResult
 } from './fixed.js';
 export {

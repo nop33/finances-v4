@@ -167,7 +167,7 @@ function withTempDir(fn: (dir: string) => Promise<void> | void): Promise<void> {
 }
 
 test('SCHEMA_VERSION includes user leaves and non-spend', () => {
-  assert.equal(SCHEMA_VERSION, 12);
+  assert.equal(SCHEMA_VERSION, 13);
 });
 
 test('dated snapshot name is finances-YYYYMMDD.sqlite in local time', () => {
