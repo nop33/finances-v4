@@ -317,6 +317,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.equal(billsJs.status, 200);
     assert.match(billsJs.text, /Shared — your share/);
     assert.match(billsJs.text, /Charge .* your share/);
+    assert.match(billsJs.text, /others pay back/);
+    assert.match(appJs.text, /Paid back by others/);
 
     const decideJs = await call(origin, '/ui/decide.js');
     assert.equal(decideJs.status, 200);

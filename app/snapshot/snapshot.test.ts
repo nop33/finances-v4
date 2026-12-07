@@ -166,8 +166,8 @@ function withTempDir(fn: (dir: string) => Promise<void> | void): Promise<void> {
     .finally(() => rmSync(dir, { recursive: true, force: true }));
 }
 
-test('SCHEMA_VERSION includes user leaves and non-spend', () => {
-  assert.equal(SCHEMA_VERSION, 13);
+test('SCHEMA_VERSION includes bill paid back', () => {
+  assert.equal(SCHEMA_VERSION, 14);
 });
 
 test('dated snapshot name is finances-YYYYMMDD.sqlite in local time', () => {

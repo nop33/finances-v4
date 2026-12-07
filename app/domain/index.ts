@@ -79,6 +79,8 @@ export {
   amountsMatchBill,
   assertFixedBill,
   billGroupOf,
+  billNetCents,
+  billPaidBackCents,
   billPeriodMonths,
   billShareOf,
   billStatus,

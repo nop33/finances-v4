@@ -31,6 +31,7 @@ export type StoredFixedBill = {
   shareOf: boolean;
   shareNumerator: number;
   shareDenominator: number;
+  paidBackCents: number;
   cancelledOn?: string;
   endsOn?: string;
   ended: boolean;
@@ -49,6 +50,7 @@ export type BillInput = {
   merchantPatterns?: string[];
   coverAnyAmount?: boolean;
   shareOf?: boolean | BillShare;
+  paidBackCents?: number;
   cancelledOn?: string | null;
   endsOn?: string | null;
   ended?: boolean;
@@ -77,6 +79,7 @@ type BillRow = {
   share_of: number;
   share_numerator: number;
   share_denominator: number;
+  paid_back_cents: number;
   cancelled_on: string | null;
   ends_on: string | null;
   ended: number;
@@ -91,7 +94,7 @@ type AckRow = {
 
 const BILL_SELECT = `SELECT bill_id, version, effective_from, amount_cents, category_id, label,
   period_months, renewal_month, next_renewal, bill_group, merchant_patterns, cover_any_amount,
-  share_of, share_numerator, share_denominator, cancelled_on, ends_on, ended
+  share_of, share_numerator, share_denominator, paid_back_cents, cancelled_on, ends_on, ended
   FROM fixed_bill`;
 
 function parsePatterns(raw: string): string[] {
@@ -125,6 +128,7 @@ function mapBill(row: BillRow): StoredFixedBill {
     shareOf: row.share_of === 1,
     shareNumerator: row.share_numerator,
     shareDenominator: row.share_denominator,
+    paidBackCents: row.paid_back_cents,
     ended: row.ended === 1
   };
   if (row.renewal_month != null) bill.renewalMonth = row.renewal_month;
@@ -162,6 +166,7 @@ export function toFixedBills(rows: readonly StoredFixedBill[]): FixedBill[] {
     if (row.renewalMonth != null) bill.renewalMonth = row.renewalMonth;
     if (row.nextRenewal) bill.nextRenewal = row.nextRenewal;
     if (share !== undefined) bill.shareOf = share;
+    if (row.paidBackCents) bill.paidBackCents = cents(row.paidBackCents);
     if (row.cancelledOn) bill.cancelledOn = isoDate(row.cancelledOn);
     if (row.endsOn) bill.endsOn = isoDate(row.endsOn);
     return bill;
@@ -190,6 +195,7 @@ function contentKey(row: {
   shareOf: boolean;
   shareNumerator: number;
   shareDenominator: number;
+  paidBackCents: number;
   cancelledOn?: string | null;
   endsOn?: string | null;
   ended: boolean;
@@ -207,6 +213,7 @@ function contentKey(row: {
     shareOf: row.shareOf,
     shareNumerator: row.shareNumerator,
     shareDenominator: row.shareDenominator,
+    paidBackCents: row.paidBackCents,
     cancelledOn: row.cancelledOn ?? null,
     endsOn: row.endsOn ?? null,
     ended: row.ended
@@ -243,6 +250,7 @@ function normalizeInput(input: BillInput): StoredFixedBill {
       share.numerator !== 1 || share.denominator !== 1
         ? { numerator: share.numerator, denominator: share.denominator }
         : share.shared,
+    paidBackCents: input.paidBackCents ? cents(input.paidBackCents) : undefined,
     ended: !!input.ended
   };
   if (input.cancelledOn) draft.cancelledOn = isoDate(input.cancelledOn);
@@ -263,6 +271,7 @@ function normalizeInput(input: BillInput): StoredFixedBill {
     shareOf: share.shared,
     shareNumerator: share.numerator,
     shareDenominator: share.denominator,
+    paidBackCents: input.paidBackCents ?? 0,
     ended: !!input.ended
   };
   if (input.renewalMonth != null) stored.renewalMonth = input.renewalMonth;
@@ -328,9 +337,9 @@ export function upsertBill(db: Db, input: BillInput): StoredFixedBill {
     `INSERT INTO fixed_bill (
       bill_id, version, effective_from, amount_cents, category_id, label,
       period_months, renewal_month, next_renewal, bill_group, merchant_patterns,
-      cover_any_amount, share_of, share_numerator, share_denominator,
+      cover_any_amount, share_of, share_numerator, share_denominator, paid_back_cents,
       cancelled_on, ends_on, ended
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     next.billId,
     version,
@@ -347,6 +356,7 @@ export function upsertBill(db: Db, input: BillInput): StoredFixedBill {
     next.shareOf ? 1 : 0,
     next.shareNumerator,
     next.shareDenominator,
+    next.paidBackCents,
     next.cancelledOn ?? null,
     next.endsOn ?? null,
     next.ended ? 1 : 0

@@ -41,6 +41,7 @@ export type FixedBill = {
   merchantPatterns?: string[];
   coverAnyAmount?: boolean;
   shareOf?: boolean | BillShare;
+  paidBackCents?: Cents;
   cancelledOn?: IsoDate;
   endsOn?: IsoDate;
   ended?: boolean;
@@ -117,6 +118,15 @@ export function isSharedBill(bill: FixedBill): boolean {
   if (bill.shareOf === true) return true;
   if (bill.shareOf && typeof bill.shareOf === 'object') return true;
   return false;
+}
+
+export function billPaidBackCents(bill: FixedBill): Cents {
+  return cents(bill.paidBackCents ?? 0);
+}
+
+/** Owner monthly net for Bills summaries only. Ledger lines still use `amount`. */
+export function billNetCents(bill: FixedBill): Cents {
+  return cents(bill.amount - billPaidBackCents(bill));
 }
 
 export function expectedChargeCents(bill: FixedBill): Cents {
@@ -215,6 +225,11 @@ export function assertFixedBill(bill: FixedBill): void {
       numerator > denominator
     ) {
       throw new Error(`bill ${bill.billId} has invalid shareOf`);
+    }
+  }
+  if (bill.paidBackCents !== undefined) {
+    if (!Number.isSafeInteger(bill.paidBackCents) || bill.paidBackCents < 0) {
+      throw new Error(`bill ${bill.billId} has invalid paidBackCents`);
     }
   }
   if (bill.version !== undefined && (!Number.isInteger(bill.version) || bill.version < 1)) {
@@ -356,9 +371,10 @@ export function groupTotals(bills: readonly FixedBill[], today: IsoDate): GroupT
   for (const bill of bills) {
     if (billStatus(bill, today).kind === 'ended') continue;
     const group = billGroupOf(bill);
-    if (group === 'apps') appsSum += bill.amount;
-    else if (group === 'commitments') commitmentsSum += bill.amount;
-    else billsSum += bill.amount;
+    const net = billNetCents(bill);
+    if (group === 'apps') appsSum += net;
+    else if (group === 'commitments') commitmentsSum += net;
+    else billsSum += net;
   }
   return {
     bills: cents(billsSum),

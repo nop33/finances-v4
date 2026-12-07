@@ -234,6 +234,34 @@ test('upsertBill refuses an effectiveFrom that would recalculate a closed month'
   }
 });
 
+test('paidBackCents versions like amount and does not change matchBills lines', () => {
+  const db = openStore();
+  try {
+    seedCategory(db, 'living-rent', 'Rent');
+    const first = upsertBill(db, rentInput({ amount: 300000 }));
+    assert.equal(first.paidBackCents, 0);
+    assert.equal(first.version, 1);
+    const second = upsertBill(db, rentInput({ effectiveFrom: '2024-06', amount: 300000, paidBackCents: 180000 }));
+    assert.equal(second.version, 2);
+    assert.equal(second.paidBackCents, 180000);
+    assert.equal(listBillsAsOf(db, '2024-03')[0]?.paidBackCents, 0);
+    assert.equal(listBillsAsOf(db, '2024-06')[0]?.paidBackCents, 180000);
+    const asOf = listBillsAsOf(db, '2024-06')[0]!;
+    const bills = toFixedBills([asOf]);
+    const got = matchBills(
+      yearMonth('2024-06'),
+      bills,
+      [{ id: txId('bank1'), merchant: 'Example Landlord Inc', amount: cents(300000) }],
+      []
+    );
+    assert.equal(got.lines[0]?.amount, 300000);
+    assert.deepEqual(got.flags, []);
+    assert.deepEqual(upsertBill(db, rentInput({ effectiveFrom: '2024-07', amount: 300000, paidBackCents: 180000 })), second);
+  } finally {
+    db.close();
+  }
+});
+
 test('share fraction stores owner share and matches the full charge', () => {
   const db = openStore();
   try {
