@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import type { BillJson } from './api.js';
 import {
   billNetCents,
+  billShareRowText,
+  billShareSheetText,
   frequencyLabel,
   groupMonthlyTotal,
   monthlyFromCharge,
@@ -92,6 +94,12 @@ test('share captions use the fraction and charge', () => {
   });
   assert.equal(shareCaption(music), 'Shared — your share 1/5');
   assert.equal(shareRowHint(music), 'Charge 20.00/mo · your share 4.00');
+});
+
+test('review share copy uses the counted share under the full charge', () => {
+  const share = { share_cents: 449, charge_cents: 2695, bill_label: 'Example Family Stream' };
+  assert.equal(billShareRowText(share), 'your share CHF 4.49');
+  assert.equal(billShareSheetText(share), 'your share CHF 4.49 of 26.95 (bill: Example Family Stream)');
 });
 
 test('paidBack is distinct from shareOf and nets the owner share', () => {

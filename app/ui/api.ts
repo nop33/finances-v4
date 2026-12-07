@@ -96,6 +96,12 @@ export type SelfTransferJson = {
   };
 };
 
+export type BillShareHintJson = {
+  share_cents: number;
+  charge_cents: number;
+  bill_label: string;
+};
+
 export type TxCardJson = {
   kind: 'tx';
   tx: TxJson;
@@ -105,6 +111,7 @@ export type TxCardJson = {
   explanation: string;
   payback?: PaybackJson | null;
   self_transfer?: SelfTransferJson | null;
+  bill_share?: BillShareHintJson | null;
 };
 
 export type LedgerLineJson = {

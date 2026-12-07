@@ -124,6 +124,20 @@ export function isSharedBill(bill: FixedBill): boolean {
   return false;
 }
 
+export type CoveredBillShare = {
+  shareCents: Cents;
+  chargeCents: Cents;
+  billLabel: string;
+};
+
+/** Owner share counted on the ledger when a covered charge is a shared bill. */
+export function coveredBillShare(bill: FixedBill, chargeCents: Cents): CoveredBillShare | null {
+  if (!isSharedBill(bill)) return null;
+  const charge = cents(Math.abs(chargeCents));
+  if (bill.amount >= charge) return null;
+  return { shareCents: bill.amount, chargeCents: charge, billLabel: bill.label };
+}
+
 export function billPaidBackCents(bill: FixedBill): Cents {
   return cents(bill.paidBackCents ?? 0);
 }

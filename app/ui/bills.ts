@@ -1,4 +1,5 @@
-import type { BillGroup, BillJson, BillShareJson } from './api.js';
+import type { BillGroup, BillJson, BillShareHintJson, BillShareJson } from './api.js';
+import { formatAmountNumber, formatChf } from './money.js';
 
 export const BILL_GROUP_ORDER: readonly BillGroup[] = ['bills', 'apps', 'commitments'];
 
@@ -35,6 +36,14 @@ export function shareRowHint(bill: Pick<BillJson, 'shared' | 'share_of' | 'charg
   const period = bill.period_months || 1;
   const chargeMonthly = Math.round(bill.charge_cents / period);
   return `Charge ${(chargeMonthly / 100).toFixed(2)}/mo · your share ${(bill.amount_cents / 100).toFixed(2)}`;
+}
+
+export function billShareRowText(share: Pick<BillShareHintJson, 'share_cents'>): string {
+  return `your share ${formatChf(share.share_cents)}`;
+}
+
+export function billShareSheetText(share: BillShareHintJson): string {
+  return `your share ${formatChf(share.share_cents)} of ${formatAmountNumber(share.charge_cents)} (bill: ${share.bill_label})`;
 }
 
 export function billNetCents(bill: Pick<BillJson, 'amount_cents' | 'paid_back_cents'>): number {

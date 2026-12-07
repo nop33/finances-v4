@@ -392,7 +392,12 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(billsJs.text, /Shared — your share/);
     assert.match(billsJs.text, /Charge .* your share/);
     assert.match(billsJs.text, /others pay back/);
+    assert.match(billsJs.text, /your share \$\{formatChf/);
+    assert.match(billsJs.text, /bill: \$\{share\.bill_label\}/);
     assert.match(appJs.text, /Paid back by others/);
+    assert.match(appJs.text, /billShareRowText|appendTxShare/);
+    assert.match(css.text, /\.row-share/);
+    assert.match(css.text, /\.card-share/);
 
     const decideJs = await call(origin, '/ui/decide.js');
     assert.equal(decideJs.status, 200);
@@ -1045,6 +1050,74 @@ test('POST /ui/v1/categories creates a leaf and rejects a duplicate in the same 
       body: { group: 'Food', leaf: 'MATCHA' }
     });
     assert.equal(dup.status, 409);
+  });
+});
+
+test('queue bill_share is only set for a covered shared charge', async () => {
+  await withServer(async ({ origin, db }) => {
+    insertImportBatch(db, sampleBatch());
+    seedCategory(db, 'tech-phone', 'Phone', 'Tech');
+    seedCategory(db, 'living-rent', 'Rent', 'Living');
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-stream',
+        bookedOn: '2024-10-04',
+        merchantRaw: 'Example Stream Family Plan',
+        merchantKey: 'example stream family plan',
+        original: { amount: 2695, currency: 'CHF' },
+        chf: { amount: 2695, fx: null, status: 'ok' }
+      })
+    );
+    insertRawTransaction(
+      db,
+      sampleRaw({
+        id: 'tx-rent',
+        bookedOn: '2024-10-03',
+        merchantRaw: 'Example Landlord Inc',
+        merchantKey: 'example landlord inc',
+        original: { amount: 80000, currency: 'CHF' },
+        chf: { amount: 80000, fx: null, status: 'ok' }
+      })
+    );
+    upsertBill(db, {
+      billId: 'example-family-stream',
+      effectiveFrom: '2024-01',
+      amount: 449,
+      category: 'tech-phone',
+      label: 'Example Family Stream',
+      merchantPatterns: ['example stream family'],
+      shareOf: { numerator: 1, denominator: 6 },
+      group: 'apps'
+    });
+    upsertBill(db, {
+      billId: 'example-rent',
+      effectiveFrom: '2024-01',
+      amount: 80000,
+      category: 'living-rent',
+      label: 'Example Rent',
+      merchantPatterns: ['example landlord']
+    });
+
+    const queue = await call(origin, '/ui/v1/months/2024-10/queue?mode=full');
+    assert.equal(queue.status, 200);
+    const cards = (
+      queue.json as {
+        cards: Array<{
+          kind: string;
+          tx?: { id: string };
+          bill_share?: { share_cents: number; charge_cents: number; bill_label: string } | null;
+        }>;
+      }
+    ).cards;
+    const stream = cards.find((card) => card.tx?.id === 'tx-stream');
+    const rent = cards.find((card) => card.tx?.id === 'tx-rent');
+    assert.deepEqual(stream?.bill_share, {
+      share_cents: 449,
+      charge_cents: 2695,
+      bill_label: 'Example Family Stream'
+    });
+    assert.equal(rent?.bill_share, null);
   });
 });
 

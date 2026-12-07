@@ -1021,6 +1021,26 @@ button.reason-tag {
   line-height: 1.25;
 }
 
+.row-share {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.card-share {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+  margin: -2px 0 8px;
+  line-height: 1.35;
+}
+
 .row-amt.accept,
 .amount.accept {
   color: var(--color-accept);
