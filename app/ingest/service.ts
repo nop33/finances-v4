@@ -22,7 +22,7 @@ import type { FxRate, ImportBatch, RawTransaction } from '../store/types.js';
 import { applyRateWrites, convertOriginal, resolveRate, withChf, type FxPort } from './fx.js';
 import { isBeforeHistoryStart } from './history.js';
 import { MERCHANT_KEY_VERSION, assignIds, assignTxId, merchantKeyOf, repairRow } from './ids.js';
-import { reconcilePending } from './reconcile.js';
+import { applyPendingSupersede, findUniquePendingSupersede, reconcilePending } from './reconcile.js';
 
 export type { FxPort } from './fx.js';
 
@@ -272,10 +272,24 @@ export async function ingestFile(db: Db, file: IngestFile, fx: FxPort): Promise<
     insertImportBatchDates(db, batch.id, dates);
 
     const posted: RawTransaction[] = [];
+    const seenIds = new Set(presentIds);
+    const usedPending = new Set<string>();
     for (const item of prepared) {
       if (item.closed) {
         stats.rejected_closed_month++;
         continue;
+      }
+      if (!item.incoming.pending && !getRawTransaction(db, item.incoming.id)) {
+        const match = findUniquePendingSupersede(db, item.incoming, seenIds, usedPending);
+        if (match) {
+          usedPending.add(match.id);
+          seenIds.add(match.id);
+          const superseded = applyPendingSupersede(match, item.incoming);
+          updateRawTransaction(db, superseded);
+          stats.updated++;
+          posted.push(superseded);
+          continue;
+        }
       }
       const kind = upsertRow(db, item.incoming);
       stats[kind]++;
@@ -284,7 +298,7 @@ export async function ingestFile(db: Db, file: IngestFile, fx: FxPort): Promise<
     }
 
     reconcilePending(db, posted);
-    stats.disappeared = countDisappeared(db, assigned, presentIds);
+    stats.disappeared = countDisappeared(db, assigned, seenIds);
     db.prepare('UPDATE import_batch SET parse_report = ? WHERE id = ?').run(
       JSON.stringify(stats),
       digest
