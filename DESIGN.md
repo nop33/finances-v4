@@ -60,7 +60,7 @@ System rounded stack (`ui-rounded`, SF Pro Rounded, then system-ui). No hosted f
 
 ## Layout
 
-Mobile-first at 375px, centered column to 430–480px. Fixed top chrome (title, month select at content width, Needs attention toggle), scrolling main, bottom tab bar (Review, Month, Twint) with safe-area insets. Tap targets ≥ 44px. `/` is the month list; a row opens a native bottom sheet.
+Mobile-first at 375px, centered column to 430–480px. Fixed top chrome (title, month select at content width, Needs attention toggle), scrolling main, bottom tab bar (Review, Month, Trends, Bills, Twint, Settings) with safe-area insets. Tap targets ≥ 44px. `/` is the month list; a row opens a native bottom sheet.
 
 ## Elevation & Depth
 
@@ -74,6 +74,7 @@ Pills for buttons, chips, inputs, and tabs (`999px`). Cards and sheets use 28–
 
 - **List:** home view. Month select and Needs attention toggle, day groups. Each row shows merchant, CHF, source, category name, anomaly flags, optional amber confidence when auto-category is below 70%, and a faint italic note. Uncategorised rows are a lavender card with a dashed accent ring around a solid “?”. Category name opens the picker; row body opens the sheet. No per-row checkmarks.
 - **Month:** hero CHF total, category bars in that category’s colour, from the existing queue payload.
+- **Trends:** range pills (6M / 12M / All), hero with the selected month’s spend and delta chips vs previous month and vs average, a monthly column chart (selected month in accent, others neutral, dashed average line, dashed outline for months with no data; tapping a column selects that month), stat tiles, income vs spending rows, biggest changes, and category rows with a category-coloured sparkline. Delta chips use warn for more spending and accept for less.
 - **Sheets:** native `<dialog>` bottom sheets (slide-up, grabber, backdrop, pull-down dismiss). Detail holds split / change / exclude / note. Picker is searchable and colour-coded.
 
 ## Do's and Don'ts

@@ -11,6 +11,7 @@ import {
   endBill,
   getLedger,
   getQueue,
+  getReport,
   getVersion,
   isMonthClosedError,
   listBills,
@@ -34,6 +35,7 @@ import {
   type LedgerLineJson,
   type MonthRow,
   type PaybackCandidateJson,
+  type ReportJson,
   type TxCardJson,
   type VerdictJson
 } from './api.js';
@@ -113,8 +115,22 @@ import {
   type ListFilter
 } from './summary.js';
 import { bindRowReveal, closeOpenReveal } from './swipe.js';
+import {
+  TREND_SPANS,
+  biggestMovers,
+  buildTrends,
+  formatDeltaRatio,
+  formatMonthLong,
+  formatMonthShort,
+  trendRange,
+  type TrendBaseline,
+  type TrendMonth,
+  type TrendRow,
+  type TrendSpan,
+  type Trends
+} from './trends.js';
 
-type View = 'list' | 'summary' | 'bills' | 'manual' | 'settings';
+type View = 'list' | 'summary' | 'trends' | 'bills' | 'manual' | 'settings';
 type PickerTarget = 'change' | 'change-part' | 'split-a' | 'split-b' | 'split-part' | 'bill';
 
 const monthEl = $<HTMLSelectElement>('month');
@@ -149,6 +165,7 @@ const paybackList = $('payback-list');
 const views: Record<View, HTMLElement> = {
   list: $('list-view'),
   summary: $('summary-view'),
+  trends: $('trends-view'),
   bills: $('bills-view'),
   manual: $('manual-view'),
   settings: $('settings-view')
@@ -157,6 +174,7 @@ const views: Record<View, HTMLElement> = {
 const titles: Record<View, string> = {
   list: 'Review',
   summary: 'Month',
+  trends: 'Trends',
   bills: 'Bills',
   manual: 'Twint',
   settings: 'Settings'
@@ -168,6 +186,8 @@ const billEl = $<HTMLDialogElement>('bill');
 const billBody = $('bill-body');
 const billActions = $('bill-actions');
 const controlsEl = document.querySelector('.controls') as HTMLElement | null;
+const chipsEl = document.querySelector('.controls .chips') as HTMLElement | null;
+const trendsEl = $('trends');
 
 let months: MonthRow[] = [];
 let categories: Category[] = [];
@@ -193,6 +213,11 @@ let evenCats: { a: string; b: string } = { a: '', b: '' };
 let customParts: Array<{ category: string; amount_cents: number }> = [];
 let splitAmountFocus = 1;
 let busy = false;
+let trendSpan: TrendSpan = readTrendSpan();
+let trendBaseline: TrendBaseline = localStorage.getItem('trendBaseline') === 'average' ? 'average' : 'previous';
+let trendReport: { key: string; report: ReportJson } | null = null;
+let trendRequest = 0;
+let openTrendGroups = new Set<string>();
 
 type BillDraft = {
   billId?: string;
@@ -370,6 +395,7 @@ function setView(next: View): void {
     else btn.removeAttribute('aria-current');
   });
   if (controlsEl) controlsEl.hidden = next === 'bills' || next === 'settings';
+  if (chipsEl) chipsEl.hidden = next === 'trends';
   addBillEl.hidden = next !== 'bills';
   if (next === 'settings') void loadBuildStamp();
 }
@@ -984,6 +1010,388 @@ function renderSummary(): void {
   summaryEl.appendChild(incomeList);
 }
 
+function readTrendSpan(): TrendSpan {
+  const saved = localStorage.getItem('trendSpan');
+  if (saved === 'all') return 'all';
+  return saved === '12' ? 12 : 6;
+}
+
+function trendSpanLabel(span: TrendSpan): string {
+  return span === 'all' ? 'All' : `${span}M`;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function segmented<T extends string | number>(
+  label: string,
+  options: ReadonlyArray<{ value: T; text: string }>,
+  current: T,
+  onPick: (value: T) => void
+): HTMLElement {
+  const group = el('div', 'segmented');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  for (const option of options) {
+    const btn = el('button', 'segmented-btn press', option.text);
+    btn.type = 'button';
+    btn.setAttribute('aria-pressed', option.value === current ? 'true' : 'false');
+    btn.addEventListener('click', () => {
+      if (option.value !== current) onPick(option.value);
+    });
+    group.appendChild(btn);
+  }
+  return group;
+}
+
+/** Spending up reads as a warning, spending down as good news; income is the reverse. */
+function deltaChip(deltaCents: number | null, ratio: number | null, opts: { compact?: boolean } = {}): HTMLElement | null {
+  if (deltaCents == null) return null;
+  const pct = formatDeltaRatio(ratio);
+  const flat = deltaCents === 0 || pct === '0%';
+  const chip = el('span', `delta delta-${flat ? 'flat' : deltaCents > 0 ? 'up' : 'down'}`);
+  if (deltaCents === 0 || (flat && opts.compact)) {
+    chip.textContent = 'No change';
+    return chip;
+  }
+  const sign = deltaCents > 0 ? '+' : '\u2212';
+  const amount = `${sign}${formatChf(Math.abs(deltaCents))}`;
+  if (opts.compact) chip.textContent = pct || amount;
+  else chip.textContent = pct ? `${amount} · ${pct}` : amount;
+  return chip;
+}
+
+function baselineName(trends: Trends): string {
+  if (trends.baseline === 'previous') {
+    return trends.previous ? formatMonthLong(trends.previous.ym) : 'previous month';
+  }
+  return 'average';
+}
+
+function pickTrendMonth(ym: string): void {
+  if (!months.some((row) => row.ym === ym) || ym === selectedYm()) return;
+  monthEl.value = ym;
+  monthEl.dispatchEvent(new Event('change'));
+}
+
+function renderTrendHero(trends: Trends): HTMLElement {
+  const hero = el('section', 'summary-hero trend-hero');
+  const focusName = formatMonthLong(trends.focusYm);
+  hero.appendChild(el('div', 'summary-metric-label', `Spent in ${focusName}`));
+  const amount = el('div', 'amount');
+  amount.append(el('span', 'amount-ccy', 'CHF'), el('span', 'amount-num', formatAmountNumber(trends.focus?.spendCents ?? 0)));
+  hero.appendChild(amount);
+  const compare = el('div', 'trend-compare');
+  const line = (label: string, baseline: number | null): void => {
+    if (baseline == null || !trends.focus) return;
+    const row = el('div', 'trend-compare-row');
+    row.append(el('span', '', label));
+    const delta = trends.focus.spendCents - baseline;
+    const chip = deltaChip(delta, baseline > 0 ? delta / baseline : null);
+    if (chip) row.append(chip);
+    compare.appendChild(row);
+  };
+  if (trends.previous) line(`vs ${formatMonthLong(trends.previous.ym)}`, trends.previous.spendCents);
+  line('vs average', trends.averageSpendCents);
+  if (compare.childElementCount > 0) hero.appendChild(compare);
+  if (!trends.focus) {
+    hero.appendChild(el('p', 'trend-note', 'No data for this month yet.'));
+  } else if (currentMonth()?.state !== 'closed') {
+    hero.appendChild(el('p', 'trend-note', 'Month still open: totals count saved categories only.'));
+  }
+  return hero;
+}
+
+function renderTrendChart(trends: Trends): HTMLElement {
+  const card = el('section', 'trend-card');
+  const head = el('div', 'trend-card-head');
+  head.append(el('h2', 'trend-card-title', 'Spending by month'));
+  if (trends.averageSpendCents != null) {
+    head.append(el('span', 'trend-card-aside', `Avg ${formatChf(trends.averageSpendCents)}`));
+  }
+  card.appendChild(head);
+  const max = Math.max(...trends.months.map((m) => m.spendCents), trends.averageSpendCents ?? 0, 1);
+  const scroller = el('div', 'trend-chart-scroll');
+  const chart = el('div', 'trend-chart');
+  chart.style.setProperty('--cols', String(trends.months.length));
+  if (trends.averageSpendCents != null) {
+    const avg = el('div', 'trend-avg-line');
+    avg.style.setProperty('--avg', String(Math.max(trends.averageSpendCents, 0) / max));
+    avg.setAttribute('aria-hidden', 'true');
+    chart.appendChild(avg);
+  }
+  trends.months.forEach((month, index) => {
+    const known = months.some((row) => row.ym === month.ym);
+    const col = el('button', `trend-col press${month.ym === trends.focusYm ? ' is-focus' : ''}${month.gap ? ' is-gap' : ''}`);
+    col.type = 'button';
+    col.disabled = !known;
+    const name = formatMonthLong(month.ym);
+    col.setAttribute('aria-label', month.gap ? `${name}: no data` : `${name}: ${formatChf(month.spendCents)}`);
+    if (month.ym === trends.focusYm) col.setAttribute('aria-current', 'true');
+    const track = el('span', 'trend-col-track');
+    const fill = el('span', 'trend-col-fill');
+    fill.style.height = month.gap ? '0' : `${(Math.max(month.spendCents, 0) / max) * 100}%`;
+    track.appendChild(fill);
+    const showYear = index === 0 || month.ym.endsWith('-01');
+    const label = el('span', 'trend-col-label', formatMonthShort(month.ym));
+    if (showYear) label.appendChild(el('small', '', `’${month.ym.slice(2, 4)}`));
+    col.append(track, label);
+    col.addEventListener('click', () => pickTrendMonth(month.ym));
+    chart.appendChild(col);
+  });
+  scroller.appendChild(chart);
+  card.appendChild(scroller);
+  requestAnimationFrame(() => {
+    scroller.scrollLeft = scroller.scrollWidth;
+  });
+  return card;
+}
+
+function renderTrendStats(trends: Trends): HTMLElement {
+  const grid = el('section', 'trend-stats');
+  const stat = (label: string, value: string, sub = ''): void => {
+    const box = el('div', 'trend-stat');
+    box.append(el('div', 'summary-metric-label', label), el('div', 'summary-metric-value', value));
+    if (sub) box.append(el('div', 'trend-stat-sub', sub));
+    grid.appendChild(box);
+  };
+  stat('Average', trends.averageSpendCents == null ? '—' : formatChf(trends.averageSpendCents), 'per month');
+  if (trends.highest) stat('Highest', formatChf(trends.highest.spendCents), formatMonthLong(trends.highest.ym));
+  if (trends.lowest) stat('Lowest', formatChf(trends.lowest.spendCents), formatMonthLong(trends.lowest.ym));
+  return grid;
+}
+
+function renderCashFlow(trends: Trends): HTMLElement | null {
+  if (!trends.hasIncome) return null;
+  const card = el('section', 'trend-card');
+  const head = el('div', 'trend-card-head');
+  head.append(el('h2', 'trend-card-title', 'Income vs spending'));
+  card.appendChild(head);
+  const present = trends.months.filter((m) => !m.gap);
+  const max = Math.max(...present.map((m) => Math.max(m.incomeCents, m.spendCents)), 1);
+  const list = el('div', 'cashflow');
+  for (const month of [...present].reverse()) {
+    const row = el('div', `cashflow-row${month.ym === trends.focusYm ? ' is-focus' : ''}`);
+    const top = el('div', 'cashflow-top');
+    top.append(el('span', 'cashflow-month', formatMonthLong(month.ym)));
+    const net = el('span', `cashflow-net${month.netCents >= 0 ? ' accept' : ' warn'}`);
+    net.textContent =
+      month.incomeCents > 0
+        ? `${month.netCents >= 0 ? 'Saved' : 'Overspent'} ${formatChf(Math.abs(month.netCents))}` +
+          (month.savingsRate != null ? ` · ${Math.round(month.savingsRate * 100)}%` : '')
+        : 'No income recorded';
+    top.append(net);
+    const bars = el('div', 'cashflow-bars');
+    const bar = (cls: string, cents: number, label: string): void => {
+      const line = el('div', `cashflow-bar ${cls}`);
+      const fill = el('span');
+      fill.style.width = `${(Math.max(cents, 0) / max) * 100}%`;
+      line.append(el('span', 'cashflow-bar-label', label), el('span', 'cashflow-bar-track'), el('span', 'cashflow-bar-amt', formatChf(cents)));
+      line.querySelector('.cashflow-bar-track')!.appendChild(fill);
+      bars.appendChild(line);
+    };
+    bar('in', month.incomeCents, 'In');
+    bar('out', month.spendCents, 'Out');
+    row.append(top, bars);
+    list.appendChild(row);
+  }
+  card.appendChild(list);
+  return card;
+}
+
+function renderMovers(trends: Trends): HTMLElement | null {
+  const { up, down } = biggestMovers(trends);
+  if (up.length === 0 && down.length === 0) return null;
+  const card = el('section', 'trend-card');
+  const head = el('div', 'trend-card-head');
+  head.append(el('h2', 'trend-card-title', 'Biggest changes'), el('span', 'trend-card-aside', `vs ${baselineName(trends)}`));
+  card.appendChild(head);
+  const list = el('div', 'movers');
+  for (const row of [...up, ...down]) {
+    const item = el('div', 'mover');
+    const avatar = categoryAvatar(row.paintId);
+    const text = el('div', 'mover-text');
+    text.append(el('div', 'mover-name', row.label));
+    text.append(
+      el('div', 'mover-sub', `${formatAmountNumber(row.baselineCents ?? 0)} → ${formatAmountNumber(row.focusCents)}`)
+    );
+    item.append(avatar, text);
+    const chip = deltaChip(row.deltaCents, row.deltaRatio);
+    if (chip) item.append(chip);
+    list.appendChild(item);
+  }
+  card.appendChild(list);
+  return card;
+}
+
+function sparkline(row: TrendRow, focusYm: string): HTMLElement {
+  const spark = el('div', 'spark');
+  spark.setAttribute('aria-hidden', 'true');
+  const max = Math.max(...row.byMonth.map((m) => m.cents ?? 0), 1);
+  for (const point of row.byMonth) {
+    const bar = el('span', `spark-bar${point.ym === focusYm ? ' is-focus' : ''}${point.cents == null ? ' is-gap' : ''}`);
+    bar.style.height = `${Math.max(((point.cents ?? 0) / max) * 100, point.cents ? 6 : 0)}%`;
+    spark.appendChild(bar);
+  }
+  applyCategoryPaint(spark, paintForCategory(row.paintId));
+  return spark;
+}
+
+function trendRowButton(row: TrendRow, trends: Trends, opts: { avatar: boolean; expanded?: boolean; onToggle?: () => void }): HTMLElement {
+  const node = el(opts.onToggle ? 'button' : 'div', `trend-row${opts.onToggle ? ' press' : ''}${opts.avatar ? '' : ' is-leaf'}`);
+  if (node instanceof HTMLButtonElement) {
+    node.type = 'button';
+    node.setAttribute('aria-expanded', opts.expanded ? 'true' : 'false');
+    node.addEventListener('click', opts.onToggle!);
+  }
+  if (opts.avatar) node.append(categoryAvatar(row.paintId));
+  const body = el('div', 'trend-row-body');
+  const top = el('div', 'trend-row-top');
+  top.append(el('span', 'trend-row-name', row.label), el('span', 'trend-row-amt', formatChf(row.focusCents)));
+  const bottom = el('div', 'trend-row-bottom');
+  const chip = deltaChip(row.deltaCents, row.deltaRatio, { compact: true });
+  bottom.append(
+    el('span', 'trend-row-base', row.baselineCents == null ? 'No earlier data' : `${trends.baseline === 'previous' ? 'Prev' : 'Avg'} ${formatChf(row.baselineCents)}`)
+  );
+  if (chip) bottom.append(chip);
+  body.append(top, bottom);
+  node.append(body, sparkline(row, trends.focusYm));
+  return node;
+}
+
+function renderTrendGroup(row: TrendRow, trends: Trends): HTMLElement {
+  const item = el('div', 'trend-item');
+  const expanded = openTrendGroups.has(row.id);
+  item.appendChild(
+    trendRowButton(row, trends, {
+      avatar: true,
+      expanded,
+      onToggle: () => {
+        openTrendGroups = toggleAccordion(openTrendGroups, row.id);
+        item.replaceWith(renderTrendGroup(row, trends));
+      }
+    })
+  );
+  if (expanded) {
+    const children = el('div', 'trend-children');
+    for (const leaf of row.leaves) children.appendChild(trendRowButton(leaf, trends, { avatar: false }));
+    item.appendChild(children);
+  }
+  return item;
+}
+
+function renderTrendCategories(trends: Trends): HTMLElement {
+  const card = el('section', 'trend-card');
+  const head = el('div', 'trend-card-head');
+  head.append(el('h2', 'trend-card-title', 'Categories'));
+  card.appendChild(head);
+  card.appendChild(
+    segmented<TrendBaseline>(
+      'Compare with',
+      [
+        { value: 'previous', text: 'vs previous month' },
+        { value: 'average', text: 'vs average' }
+      ],
+      trendBaseline,
+      (value) => {
+        trendBaseline = value;
+        localStorage.setItem('trendBaseline', value);
+        renderTrends();
+      }
+    )
+  );
+  if (trends.groups.length === 0) {
+    card.appendChild(el('div', 'empty', 'No categorised spending in this range.'));
+    return card;
+  }
+  const list = el('div', 'trend-list');
+  for (const row of trends.groups) list.appendChild(renderTrendGroup(row, trends));
+  card.appendChild(list);
+  return card;
+}
+
+function trendKey(range: { from: string; to: string }): string {
+  return `${range.from}|${range.to}`;
+}
+
+function currentTrendRange(): { from: string; to: string } | null {
+  const ym = selectedYm();
+  if (!ym) return null;
+  return trendRange(
+    months.map((row) => row.ym),
+    ym,
+    trendSpan
+  );
+}
+
+async function loadTrends(): Promise<void> {
+  const range = currentTrendRange();
+  if (!range) return;
+  const key = trendKey(range);
+  const request = ++trendRequest;
+  try {
+    const report = await getReport(range.from, range.to);
+    if (request !== trendRequest) return;
+    trendReport = { key, report };
+    if (view === 'trends') renderTrends();
+  } catch (err) {
+    if (request !== trendRequest) return;
+    trendsEl.replaceChildren(el('div', 'empty', err instanceof Error ? err.message : 'Could not load trends.'));
+  }
+}
+
+/** Keep the current chart on screen while a fresh report loads after a write or month change. */
+function refreshTrends(): void {
+  const range = currentTrendRange();
+  const cached = range != null && trendReport?.key === trendKey(range);
+  renderTrends();
+  if (cached) void loadTrends();
+}
+
+function renderTrends(): void {
+  const range = currentTrendRange();
+  trendsEl.replaceChildren();
+  const toolbar = el('div', 'trend-toolbar');
+  toolbar.appendChild(
+    segmented<TrendSpan>(
+      'Range',
+      TREND_SPANS.map((span) => ({ value: span, text: trendSpanLabel(span) })),
+      trendSpan,
+      (value) => {
+        trendSpan = value;
+        localStorage.setItem('trendSpan', String(value));
+        renderTrends();
+      }
+    )
+  );
+  trendsEl.appendChild(toolbar);
+  if (!range) {
+    trendsEl.appendChild(el('div', 'empty', 'No months yet.'));
+    return;
+  }
+  if (!trendReport || trendReport.key !== trendKey(range)) {
+    trendsEl.appendChild(el('div', 'empty trend-loading', 'Loading trends…'));
+    void loadTrends();
+    return;
+  }
+  const trends = buildTrends(trendReport.report, categories, selectedYm(), trendBaseline);
+  const present = trends.months.filter((m: TrendMonth) => !m.gap);
+  if (present.length === 0) {
+    trendsEl.appendChild(el('div', 'empty', 'No spending recorded in this range.'));
+    return;
+  }
+  trendsEl.append(renderTrendHero(trends), renderTrendChart(trends), renderTrendStats(trends));
+  const cash = renderCashFlow(trends);
+  if (cash) trendsEl.appendChild(cash);
+  const movers = renderMovers(trends);
+  if (movers) trendsEl.appendChild(movers);
+  trendsEl.appendChild(renderTrendCategories(trends));
+}
+
 function openDetail(card: CardJson): void {
   closeOpenReveal();
   sheetCard = findCard(card) ?? card;
@@ -1200,6 +1608,8 @@ async function reload(): Promise<void> {
   undoEl.hidden = lastUndo === null;
   renderList();
   renderSummary();
+  if (view === 'trends') refreshTrends();
+  else trendReport = null;
   if (view === 'bills') renderBills();
   refreshOpenSheets();
   applyDisabled();
@@ -2520,10 +2930,18 @@ async function onBillAction(id: string): Promise<void> {
 document.querySelectorAll<HTMLButtonElement>('.tab-bar .tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     const next = btn.dataset.view;
-    if (next === 'list' || next === 'summary' || next === 'manual' || next === 'bills' || next === 'settings') {
+    if (
+      next === 'list' ||
+      next === 'summary' ||
+      next === 'trends' ||
+      next === 'manual' ||
+      next === 'bills' ||
+      next === 'settings'
+    ) {
       setView(next);
       if (next === 'list') renderList();
       if (next === 'summary') renderSummary();
+      if (next === 'trends') renderTrends();
       if (next === 'bills') {
         renderBills();
         void reloadBills();

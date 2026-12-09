@@ -295,13 +295,15 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(css.text, /translate 480ms/);
     assert.match(css.text, /\.summary-metrics/);
     assert.match(css.text, /\.summary-heading/);
-    assert.match(css.text, /grid-template-columns:\s*repeat\(5, 1fr\)/);
+    assert.match(css.text, /grid-template-columns:\s*repeat\(6, 1fr\)/);
     assert.doesNotMatch(css.text, /\.row-tools\s*\{/);
     assert.doesNotMatch(css.text, /need attention|all good/);
     assert.doesNotMatch(css.text, /\.progress-label|\.progress-fill|#mark-all/);
     assert.match(page.text, /tab-bar/);
     assert.match(page.text, /data-view="list"/);
     assert.match(page.text, /data-view="summary"/);
+    assert.match(page.text, /data-view="trends"/);
+    assert.match(page.text, /id="trends-view"/);
     assert.match(page.text, /data-view="bills"/);
     assert.match(page.text, /data-view="settings"/);
     assert.match(page.text, /id="settings-view"/);
@@ -396,6 +398,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/swipe\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/bills\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/accordion\.js/);
+    assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/trends\.js/);
 
     const billsJs = await call(origin, '/ui/bills.js');
     assert.equal(billsJs.status, 200);
@@ -1158,6 +1161,35 @@ test('GET /ui/v1/months/:ym/ledger breakdown totals match the month summary', as
     const allTotal = body.lines.reduce((sum, line) => sum + line.amount_cents, 0);
     assert.equal(rentTotal, 60000);
     assert.equal(allTotal, 63000);
+  });
+});
+
+test('GET /ui/v1/report returns month totals across a range without the agent token', async () => {
+  await withServer(async ({ origin, db }) => {
+    seedBreakdownFixture(db);
+    const res = await call(origin, '/ui/v1/report?from=2024-09&to=2024-10');
+    assert.equal(res.status, 200);
+    const body = res.json as {
+      from: string;
+      to: string;
+      months: Array<{ ym: string; origin: string; total_cents?: number; categories?: Record<string, number> }>;
+    };
+    assert.equal(body.from, '2024-09');
+    assert.equal(body.to, '2024-10');
+    assert.deepEqual(
+      body.months.map((row) => [row.ym, row.origin]),
+      [
+        ['2024-09', 'gap'],
+        ['2024-10', 'transactions']
+      ]
+    );
+    const oct = body.months[1]!;
+    assert.equal(oct.total_cents, 63000);
+    assert.equal(oct.categories?.['Home/Rent'], 60000);
+    assert.equal(oct.categories?.['Food/Groceries'], 3000);
+
+    const missing = await call(origin, '/ui/v1/report?from=2024-09');
+    assert.equal(missing.status, 400);
   });
 });
 

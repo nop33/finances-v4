@@ -203,6 +203,23 @@ export type BillWriteBody = {
 
 export type CardJson = TxCardJson | FlagCardJson;
 
+export type ReportMonthJson =
+  | {
+      ym: string;
+      origin: 'aggregate' | 'transactions';
+      total_cents: number;
+      categories: { [categoryId: string]: number };
+      income_cents: number;
+      income: { [categoryId: string]: number };
+    }
+  | { ym: string; origin: 'gap' };
+
+export type ReportJson = {
+  from: string;
+  to: string;
+  months: ReportMonthJson[];
+};
+
 export type DecisionBody = {
   tx_id: string;
   expected_rev: number;
@@ -270,6 +287,10 @@ export function getQueue(ym: string, mode: QueueMode): Promise<{ cards: CardJson
 
 export function getLedger(ym: string): Promise<{ lines: LedgerLineJson[] }> {
   return request(`/ui/v1/months/${encodeURIComponent(ym)}/ledger`);
+}
+
+export function getReport(from: string, to: string): Promise<ReportJson> {
+  return request(`/ui/v1/report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
 }
 
 export function listCategories(): Promise<{ categories: Category[] }> {

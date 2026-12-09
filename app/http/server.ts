@@ -950,6 +950,16 @@ const ROUTES: Route[] = [
   },
   {
     method: 'GET',
+    pattern: /^\/ui\/v1\/report$/,
+    async handle({ res, url, opts }) {
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      if (!from || !to) throw new HttpError(400, 'invalid_request', 'from and to are required');
+      sendJson(res, 200, combinedReport(opts.db, from, to));
+    }
+  },
+  {
+    method: 'GET',
     pattern: /^\/ui\/v1\/categories$/,
     async handle({ res, opts }) {
       sendJson(res, 200, { categories: listCategories(opts.db).map(categoryJson) });
