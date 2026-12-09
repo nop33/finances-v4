@@ -405,7 +405,7 @@ test('closed-month rows are reported and not written', async () => {
   }
 });
 
-test('pending posted match moves the decision and removes the pending row', async () => {
+test('pending posted match updates the existing row in place and keeps the decision', async () => {
   const db = openStore();
   try {
     seedCategory(db);
@@ -432,9 +432,8 @@ test('pending posted match moves the decision and removes the pending row', asyn
     assert.equal(rows.length, 1);
     assert.equal(rows[0]?.pending, false);
     assert.equal(rows[0]?.bookedOn, '2024-10-04');
-    assert.notEqual(rows[0]?.id, pendingTx.id);
-    assert.equal(getDecision(db, pendingTx.id), undefined);
-    assert.deepEqual(getDecision(db, rows[0]!.id)?.verdict, { type: 'category', category: 'coffee' });
+    assert.equal(rows[0]?.id, pendingTx.id);
+    assert.deepEqual(getDecision(db, pendingTx.id)?.verdict, { type: 'category', category: 'coffee' });
   } finally {
     db.close();
   }
@@ -467,6 +466,134 @@ test('pending rows too far apart are not reconciled', async () => {
     assert.equal(rows.length, 2);
     assert.ok(rows.some((tx) => tx.pending && tx.bookedOn === '2024-10-01'));
     assert.ok(rows.some((tx) => !tx.pending && tx.bookedOn === '2024-10-12'));
+  } finally {
+    db.close();
+  }
+});
+
+test('posted row with renamed merchant supersedes the unique pending charge', async () => {
+  const db = openStore();
+  try {
+    seedCategory(db);
+    const pending = file(
+      'swisscard-pending.csv',
+      swisscard([{ date: '01.10.2024', merchant: 'Shop AG', amount: '59.00', status: 'Pending' }])
+    );
+    await ingestFiles(db, [pending], FAILING_FX);
+    const pendingTx = listRawTransactions(db)[0];
+    assert.ok(pendingTx?.pending);
+    saveDecision(db, {
+      txId: pendingTx.id,
+      verdict: { type: 'category', category: 'coffee' },
+      rememberMerchant: true,
+      decidedAt: '2024-10-02T08:00:00.000Z',
+      decidedBy: 'ui'
+    });
+    const posted = await ingestFiles(
+      db,
+      [
+        file(
+          'swisscard-posted.csv',
+          swisscard([{ date: '01.10.2024', merchant: 'Shop.ch', amount: '59.00', status: 'Posted' }])
+        )
+      ],
+      FAILING_FX
+    );
+    assert.equal(posted[0]?.status, 'accepted');
+    if (posted[0]?.status !== 'accepted') throw new Error('expected accepted');
+    assert.equal(posted[0].new, 0);
+    assert.equal(posted[0].updated, 1);
+    assert.equal(posted[0].disappeared, 0);
+    const rows = listRawTransactions(db);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.id, pendingTx.id);
+    assert.equal(rows[0]?.pending, false);
+    assert.equal(rows[0]?.merchantRaw, 'Shop.ch');
+    assert.equal(rows[0]?.bookedOn, '2024-10-01');
+    assert.deepEqual(getDecision(db, pendingTx.id)?.verdict, { type: 'category', category: 'coffee' });
+  } finally {
+    db.close();
+  }
+});
+
+test('two identical pending charges plus one posted are not auto-merged', async () => {
+  const db = openStore();
+  try {
+    await ingestFiles(
+      db,
+      [
+        file(
+          'swisscard-pending.csv',
+          swisscard([
+            { date: '01.10.2024', merchant: 'Shop AG', amount: '59.00', status: 'Pending' },
+            { date: '01.10.2024', merchant: 'Shop AG', amount: '59.00', status: 'Pending' }
+          ])
+        )
+      ],
+      FAILING_FX
+    );
+    const pendingRows = listRawTransactions(db);
+    assert.equal(pendingRows.length, 2);
+    assert.ok(pendingRows.every((tx) => tx.pending));
+    assert.notEqual(pendingRows[0]?.id, pendingRows[1]?.id);
+    const posted = await ingestFiles(
+      db,
+      [
+        file(
+          'swisscard-posted.csv',
+          swisscard([{ date: '01.10.2024', merchant: 'Shop.ch', amount: '59.00', status: 'Posted' }])
+        )
+      ],
+      FAILING_FX
+    );
+    assert.equal(posted[0]?.status, 'accepted');
+    if (posted[0]?.status !== 'accepted') throw new Error('expected accepted');
+    const rows = listRawTransactions(db);
+    assert.equal(rows.length, 3);
+    assert.equal(rows.filter((tx) => tx.pending).length, 2);
+    assert.equal(rows.filter((tx) => !tx.pending).length, 1);
+    assert.ok(rows.some((tx) => !tx.pending && tx.merchantRaw === 'Shop.ch'));
+    assert.ok(pendingRows.every((tx) => rows.some((row) => row.id === tx.id && row.pending)));
+  } finally {
+    db.close();
+  }
+});
+
+test('posted row with the same amount on a different account is not merged', async () => {
+  const db = openStore();
+  try {
+    await ingestFiles(
+      db,
+      [
+        file(
+          'swisscard-pending.csv',
+          swisscard([{ date: '01.10.2024', merchant: 'Shop AG', amount: '59.00', card: '5555', status: 'Pending' }])
+        )
+      ],
+      FAILING_FX
+    );
+    const pendingTx = listRawTransactions(db)[0];
+    assert.ok(pendingTx?.pending);
+    await ingestFiles(
+      db,
+      [
+        file(
+          'swisscard-posted.csv',
+          swisscard([{ date: '01.10.2024', merchant: 'Shop.ch', amount: '59.00', card: '4444', status: 'Posted' }])
+        )
+      ],
+      FAILING_FX
+    );
+    const rows = listRawTransactions(db);
+    assert.equal(rows.length, 2);
+    const original = rows.find((tx) => tx.id === pendingTx.id);
+    assert.equal(original?.pending, true);
+    assert.equal(original?.merchantRaw, 'Shop AG');
+    assert.equal(original?.account, '5555');
+    const other = rows.find((tx) => tx.id !== pendingTx.id);
+    assert.equal(other?.pending, false);
+    assert.equal(other?.merchantRaw, 'Shop.ch');
+    assert.equal(other?.account, '4444');
   } finally {
     db.close();
   }

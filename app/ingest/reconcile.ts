@@ -9,6 +9,7 @@ import {
 import type { RawTransaction } from '../store/types.js';
 
 export const PENDING_MATCH_DAYS = 4;
+export const PENDING_SUPERSEDE_DAYS = 3;
 
 function isoDaysApart(a: string, b: string): number {
   return Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000;
@@ -18,17 +19,57 @@ function merchantNorm(value: string): string {
   return value.trim().toLowerCase();
 }
 
-export function isPendingMatch(posted: RawTransaction, pending: RawTransaction): boolean {
+function samePendingFacts(posted: RawTransaction, pending: RawTransaction): boolean {
   return (
     pending.pending &&
     !posted.pending &&
     posted.source === pending.source &&
     posted.account === pending.account &&
     posted.original.amount === pending.original.amount &&
-    posted.original.currency === pending.original.currency &&
+    posted.original.currency === pending.original.currency
+  );
+}
+
+export function isPendingMatch(posted: RawTransaction, pending: RawTransaction): boolean {
+  return (
+    samePendingFacts(posted, pending) &&
     merchantNorm(posted.merchantRaw) === merchantNorm(pending.merchantRaw) &&
     isoDaysApart(posted.bookedOn, pending.bookedOn) <= PENDING_MATCH_DAYS
   );
+}
+
+function isPendingSupersedeCandidate(posted: RawTransaction, pending: RawTransaction): boolean {
+  return (
+    samePendingFacts(posted, pending) &&
+    isoDaysApart(posted.bookedOn, pending.bookedOn) <= PENDING_SUPERSEDE_DAYS
+  );
+}
+
+export function findUniquePendingSupersede(
+  db: Db,
+  posted: RawTransaction,
+  presentIds: ReadonlySet<string>,
+  used: ReadonlySet<string>
+): RawTransaction | undefined {
+  const candidates = listRawBySourceAccount(db, posted.source, posted.account).filter(
+    (other) =>
+      other.id !== posted.id &&
+      !used.has(other.id) &&
+      !presentIds.has(other.id) &&
+      isPendingSupersedeCandidate(posted, other)
+  );
+  if (candidates.length !== 1) return undefined;
+  return candidates[0];
+}
+
+export function applyPendingSupersede(existing: RawTransaction, incoming: RawTransaction): RawTransaction {
+  return {
+    ...incoming,
+    id: existing.id,
+    batchId: existing.batchId,
+    enteredBy: existing.enteredBy,
+    chf: existing.chf.status === 'ok' ? existing.chf : incoming.chf
+  };
 }
 
 function splitSum(tx: RawTransaction, verdict: { type: string; parts?: Array<{ amount: number }> }): boolean {
