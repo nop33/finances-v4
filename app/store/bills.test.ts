@@ -15,7 +15,7 @@ import {
 } from './repos/bill.js';
 import { insertMonth } from './repos/month.js';
 import { insertImportBatch, insertRawTransaction, listRawTransactions } from './repos/raw.js';
-import { MonthClosedError, type ImportBatch, type RawTransaction } from './types.js';
+import { type ImportBatch, type RawTransaction } from './types.js';
 
 function seedCategory(db: Db, id: string, leaf: string): void {
   db.prepare(
@@ -194,7 +194,7 @@ test('editing a bill leaves an earlier month matchBills hash unchanged', async (
   }
 });
 
-test('upsertBill refuses an effectiveFrom that would recalculate a closed month', () => {
+test('upsertBill can take effect on a closed month', () => {
   const db = openStore();
   try {
     seedCategory(db, 'living-rent', 'Rent');
@@ -205,30 +205,16 @@ test('upsertBill refuses an effectiveFrom that would recalculate a closed month'
       state: 'closed',
       currentVersion: 1
     });
-    const before = matchBills(
-      yearMonth('2024-03'),
-      toFixedBills(listBillsAsOf(db, '2024-03')),
-      [],
-      []
-    );
-    assert.throws(
-      () => upsertBill(db, rentInput({ effectiveFrom: '2024-03', amount: 90000 })),
-      (err: unknown) => err instanceof MonthClosedError && err.ym === '2024-03'
-    );
-    assert.throws(
-      () => upsertBill(db, rentInput({ effectiveFrom: '2024-02', amount: 90000 })),
-      (err: unknown) => err instanceof MonthClosedError
-    );
-    const after = matchBills(
-      yearMonth('2024-03'),
-      toFixedBills(listBillsAsOf(db, '2024-03')),
-      [],
-      []
-    );
-    assert.deepEqual(after, before);
-    const later = upsertBill(db, rentInput({ effectiveFrom: '2024-04', amount: 90000 }));
-    assert.equal(later.version, 2);
-    assert.equal(listBillsAsOf(db, '2024-03')[0]?.amount, 80000);
+    const updated = upsertBill(db, rentInput({ effectiveFrom: '2024-03', amount: 90000 }));
+    assert.equal(updated.version, 2);
+    assert.equal(listBillsAsOf(db, '2024-03')[0]?.amount, 90000);
+    const earlier = upsertBill(db, rentInput({ effectiveFrom: '2024-02', amount: 85000 }));
+    assert.equal(earlier.version, 3);
+    assert.equal(listBillsAsOf(db, '2024-03')[0]?.amount, 90000);
+    const later = upsertBill(db, rentInput({ effectiveFrom: '2024-04', amount: 95000 }));
+    assert.equal(later.version, 4);
+    assert.equal(listBillsAsOf(db, '2024-03')[0]?.amount, 90000);
+    assert.equal(listBillsAsOf(db, '2024-04')[0]?.amount, 95000);
   } finally {
     db.close();
   }

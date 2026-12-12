@@ -225,12 +225,18 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(page.text, /\/ui\/app\.js/);
     assert.match(page.text, /manifest\.webmanifest/);
     assert.doesNotMatch(page.text, /REVIEW_TOKEN|login|cookie/i);
+    assert.doesNotMatch(page.text, /This month is closed\. Writes are disabled/);
+    assert.doesNotMatch(page.text, /id="closed"/);
 
     const appJs = await call(origin, '/ui/app.js');
     assert.equal(appJs.status, 200);
     assert.match(appJs.headers.get('content-type') ?? '', /javascript/);
     assert.match(appJs.text, /from '\.\/api\.js'/);
     assert.match(appJs.text, /remember/);
+    assert.doesNotMatch(appJs.text, /This month is closed/);
+    assert.doesNotMatch(appJs.text, /function monthClosed/);
+    assert.doesNotMatch(appJs.text, /Pick a date in an open month/);
+    assert.doesNotMatch(appJs.text, /isMonthClosedError/);
 
     const apiJs = await call(origin, '/ui/api.js');
     assert.equal(apiJs.status, 200);
@@ -672,12 +678,10 @@ test('smoke: the client /ui/v1 calls on a synthetic month move months', async ()
         verdict: { type: 'category', category: 'coffee' }
       }
     });
-    assert.equal(closedWrite.status, 409);
-    assert.equal(
-      (closedWrite.json as { error: { code: string } }).error.code,
-      'month_closed'
-    );
-    assert.equal(getDecision(db, 'tx-closed'), undefined);
+    assert.equal(closedWrite.status, 200);
+    const closedDecision = getDecision(db, 'tx-closed');
+    assert.equal(closedDecision?.verdict.type, 'category');
+    assert.equal(closedDecision?.verdict.type === 'category' && closedDecision.verdict.category, 'coffee');
   });
 });
 
@@ -1225,8 +1229,12 @@ test('UI manual entries accept cash item-only and twint extras; date month is in
         source: 'cash'
       }
     });
-    assert.equal(closedDate.status, 409);
-    assert.equal((closedDate.json as { error: { code: string } }).error.code, 'month_closed');
+    assert.equal(closedDate.status, 200);
+    const closedTx = (closedDate.json as { transaction: { id: string; booked_on: string; merchant_raw: string } })
+      .transaction;
+    assert.equal(closedTx.booked_on, '2024-09-12');
+    assert.equal(closedTx.merchant_raw, 'Closed kiosk');
+    assert.ok(getRawTransaction(db, closedTx.id));
   });
 });
 

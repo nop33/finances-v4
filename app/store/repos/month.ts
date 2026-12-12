@@ -2,7 +2,6 @@ import { yearMonth } from '../../domain/index.js';
 import type { Db } from '../connection.js';
 import {
   ConflictError,
-  MonthClosedError,
   MonthIsAggregateError,
   type Month,
   type MonthClose,
@@ -90,11 +89,6 @@ export function insertMonth(db: Db, month: Month): Month {
 
 export function isMonthClosed(db: Db, ym: string): boolean {
   return getMonth(db, yearMonth(ym))?.state === 'closed';
-}
-
-export function assertMonthOpen(db: Db, ym: string): void {
-  const month = yearMonth(ym);
-  if (isMonthClosed(db, month)) throw new MonthClosedError(month);
 }
 
 export function isMonthAggregate(db: Db, ym: string): boolean {

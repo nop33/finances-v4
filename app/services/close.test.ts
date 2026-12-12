@@ -21,7 +21,6 @@ import {
   close,
   EmptyReopenReasonError,
   ExpectVersionError,
-  MonthClosedError,
   preflight,
   reopen
 } from './close.js';
@@ -536,44 +535,14 @@ test('preflight still flags month transactions from a blank batch that does not 
   }
 });
 
-test('decide and ingest into a closed month are month_closed; after reopen the same writes succeed', async () => {
+test('decide and ingest into a closed month succeed; close snapshot stays recorded', async () => {
   const db = openStore();
   try {
     seedCloseableCafe(db);
-    await close(db, '2024-10');
+    const closed = await close(db, '2024-10');
+    assert.equal(getMonth(db, '2024-10')?.state, 'closed');
+    assert.equal(getLatestMonthClose(db, '2024-10')?.ledgerHash, closed.ledgerHash);
 
-    assert.throws(
-      () => decide(db, 'tx-cafe', { type: 'category', category: categoryId('snacks') }, { by: 'ui' }),
-      (err: unknown) => err instanceof MonthClosedError && err.code === 'month_closed' && err.ym === '2024-10'
-    );
-    assert.throws(
-      () => undo(db, 'tx-cafe', 0),
-      (err: unknown) => err instanceof MonthClosedError
-    );
-    assert.throws(
-      () => ackBill(db, '2024-10', 'example-rent', 'missing'),
-      (err: unknown) => err instanceof MonthClosedError
-    );
-    await assert.rejects(
-      () =>
-        addManual(
-          db,
-          { bookedOn: '2024-10-20', merchantRaw: 'Shop Example', amount: 400 },
-          FAILING_FX
-        ),
-      (err: unknown) => err instanceof MonthClosedError
-    );
-    await assert.rejects(
-      () =>
-        addManualEntry(
-          db,
-          { bookedOn: '2024-10-21', merchantRaw: 'Book Example', amount: 300 },
-          FAILING_FX
-        ),
-      (err: unknown) => err instanceof MonthClosedError
-    );
-
-    reopen(db, '2024-10', 'fix cafe category');
     const updated = decide(
       db,
       'tx-cafe',
@@ -581,6 +550,12 @@ test('decide and ingest into a closed month are month_closed; after reopen the s
       { by: 'ui', expectedRev: 0 }
     );
     assert.equal(updated.verdict.type, 'category');
+    if (updated.verdict.type === 'category') {
+      assert.equal(updated.verdict.category, categoryId('snacks'));
+    }
+    undo(db, 'tx-cafe', updated.rev);
+    const ack = ackBill(db, '2024-10', 'example-rent', 'missing');
+    assert.equal(ack.billId, 'example-rent');
     const manual = await addManual(
       db,
       { bookedOn: '2024-10-20', merchantRaw: 'Shop Example', amount: 400 },
@@ -589,6 +564,14 @@ test('decide and ingest into a closed month are month_closed; after reopen the s
     assert.equal(manual.chf.amount, 400);
     assert.ok(Number.isInteger(manual.chf.amount));
     decide(db, manual.id, { type: 'category', category: categoryId('snacks') }, { by: 'ui' });
+    const ingestManual = await addManualEntry(
+      db,
+      { bookedOn: '2024-10-21', merchantRaw: 'Book Example', amount: 300 },
+      FAILING_FX
+    );
+    assert.equal(ingestManual.chf.amount, 300);
+    assert.equal(getMonth(db, '2024-10')?.state, 'closed');
+    assert.equal(getLatestMonthClose(db, '2024-10')?.ledgerHash, closed.ledgerHash);
   } finally {
     db.close();
   }

@@ -39,14 +39,12 @@ import {
 } from '../domain/index.js';
 import { addManualEntry, type FxPort, type ManualEntry } from '../ingest/index.js';
 import {
-  assertMonthOpen,
   deleteDecision,
   deletePaybackLink,
   getActiveLinkForTx,
   getDecision,
   getPaybackLink,
   getRawTransaction,
-  isMonthClosed,
   listAcks,
   listBillVersions,
   listCategories,
@@ -57,7 +55,6 @@ import {
   listPaybackLinks,
   listRawTransactions,
   listSuppressedPairKeys,
-  MonthClosedError,
   paybackLinkId,
   pruneOutflowPaybacks,
   remainingOutflowPart,
@@ -81,7 +78,7 @@ import {
   type Verdict as StoredVerdict
 } from '../store/index.js';
 
-export { MonthClosedError, StaleRevisionError };
+export { StaleRevisionError };
 export type { Decision, Verdict, Suggestion, FixedAck, RawTransaction, ManualEntry, FxPort };
 
 export type QueueMode = 'full' | 'open';
@@ -240,15 +237,10 @@ export function progress(db: Db, ym: string): Progress {
   return { decided, total: full.length, needs_attention: needs };
 }
 
-function monthOfTx(tx: RawTransaction): string {
-  return yearMonth(tx.bookedOn.slice(0, 7));
-}
-
 export function decide(db: Db, txIdValue: string, verdict: Verdict, opts: DecideOpts): Decision {
   const id = txId(txIdValue);
   const tx = getRawTransaction(db, id);
   if (!tx) throw new Error(`raw_transaction not found: ${id}`);
-  assertMonthOpen(db, monthOfTx(tx));
 
   const resolved = normalizeVerdict(verdict);
   if (resolved.type === 'split') {
@@ -288,8 +280,6 @@ export function decide(db: Db, txIdValue: string, verdict: Verdict, opts: Decide
 
 export function undo(db: Db, txIdValue: string, expectedRev: number): void {
   const id = txId(txIdValue);
-  const tx = getRawTransaction(db, id);
-  if (tx) assertMonthOpen(db, monthOfTx(tx));
   const existing = getDecision(db, id);
   if (!existing || existing.rev !== expectedRev) {
     throw new StaleRevisionError(id, expectedRev);
@@ -301,14 +291,11 @@ export function undo(db: Db, txIdValue: string, expectedRev: number): void {
 
 export function unlinkSelfTransfer(db: Db, txIdValue: string): void {
   const id = txId(txIdValue);
-  const tx = getRawTransaction(db, id);
-  if (tx) assertMonthOpen(db, monthOfTx(tx));
   suppressLinkForTx(db, id);
 }
 
 export function ackBill(db: Db, ym: string, billId: string, kind: FixedFlagKind): FixedAck {
   yearMonth(ym);
-  assertMonthOpen(db, ym);
   if (kind !== 'missing' && kind !== 'fixed_changed') {
     throw new Error(`invalid ack kind: ${kind}`);
   }
@@ -348,8 +335,6 @@ export function linkPayback(db: Db, input: LinkPaybackInput): StoredPaybackLink 
   const outflow = getRawTransaction(db, input.outflowTxId);
   if (!repayment) throw new Error(`raw_transaction not found: ${input.repaymentTxId}`);
   if (!outflow) throw new Error(`raw_transaction not found: ${input.outflowTxId}`);
-  assertMonthOpen(db, monthOfTx(repayment));
-  assertMonthOpen(db, monthOfTx(outflow));
   if (!isIncoming(repayment.chf.amount)) throw new Error('invalid payback: repayment must be incoming');
   const outflowDecision = toDomainDecision(getDecision(db, outflow.id));
   const parts = paidForSomeoneParts(outflow, outflowDecision);
@@ -378,10 +363,6 @@ export function linkPayback(db: Db, input: LinkPaybackInput): StoredPaybackLink 
 export function unlinkPayback(db: Db, id: string): void {
   const existing = getPaybackLink(db, id);
   if (!existing) throw new Error(`payback_link not found: ${id}`);
-  const repayment = getRawTransaction(db, existing.repaymentTxId);
-  const outflow = getRawTransaction(db, existing.outflowTxId);
-  if (repayment) assertMonthOpen(db, monthOfTx(repayment));
-  if (outflow) assertMonthOpen(db, monthOfTx(outflow));
   deletePaybackLink(db, id);
 }
 
@@ -509,7 +490,7 @@ function applySelfTransferPairs(db: Db): Map<string, TransferMatch> {
       const existing = getDecision(db, id);
       if (existing) continue;
       const tx = txs.find((row) => row.id === id);
-      if (!tx || isMonthClosed(db, monthOfTx(tx))) continue;
+      if (!tx) continue;
       saveDecision(db, {
         txId: id,
         verdict: selfTransferVerdict(),

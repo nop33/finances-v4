@@ -1,5 +1,3 @@
-export const MONTH_CLOSED = 'month_closed';
-
 export type QueueMode = 'full' | 'open';
 
 export type Money = { amount_cents: number; currency: string };
@@ -242,10 +240,6 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
   }
-}
-
-export function isMonthClosedError(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 409 && err.code === MONTH_CLOSED;
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {

@@ -7,14 +7,11 @@ import {
   type YearMonth
 } from '../domain/index.js';
 import {
-  assertMonthOpen,
   getLatestMonthClose,
   getMonth,
   insertMonth,
   insertMonthClose,
-  isMonthClosed,
   listFeedsMissingMonthCoverage,
-  MonthClosedError,
   reopenLatestMonthClose,
   runInImmediateAsync,
   runInTransaction,
@@ -22,8 +19,6 @@ import {
   type Db
 } from '../store/index.js';
 import { resolveStoredMonth } from './resolve.js';
-
-export { assertMonthOpen, isMonthClosed, MonthClosedError };
 
 export type FeedCoverageBlocker = { kind: 'no_coverage'; source: string; account: string };
 export type CloseBlocker = Blocker | FeedCoverageBlocker;
