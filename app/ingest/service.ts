@@ -54,12 +54,28 @@ export type ManualEntry = {
   source?: string;
   account?: string;
   bookedOn: string;
-  merchantRaw: string;
+  merchantRaw?: string;
+  item?: string;
   description?: string;
   amount: number;
   currency?: string;
   kindHint?: string;
+  category?: string;
+  note?: string;
 };
+
+function resolveManualLabels(input: ManualEntry): { merchantRaw: string; description?: string } {
+  const item = collapseMerchantWhitespace(input.item ?? '');
+  const merchant = collapseMerchantWhitespace(input.merchantRaw ?? '');
+  const merchantRaw = merchant || item;
+  if (!merchantRaw) throw new Error('empty merchant');
+  const explicit = input.description ? collapseMerchantWhitespace(input.description) : '';
+  const note = input.note ? collapseMerchantWhitespace(input.note) : '';
+  let description = explicit;
+  if (!description && merchant && item && item !== merchantRaw) description = item;
+  if (!description && note && !input.category) description = note;
+  return description ? { merchantRaw, description } : { merchantRaw };
+}
 
 function sha256Hex(bytes: Uint8Array | Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
@@ -346,12 +362,13 @@ export async function fillMissingFx(
 
 export async function addManualEntry(db: Db, input: ManualEntry, fx: FxPort): Promise<RawTransaction> {
   const bookedOn = isoDate(input.bookedOn);
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new Error('invalid amount');
   const amount = cents(input.amount);
-  const merchantRaw = collapseMerchantWhitespace(input.merchantRaw);
+  const labels = resolveManualLabels(input);
+  const merchantRaw = labels.merchantRaw;
   const currency = (input.currency ?? 'CHF').toUpperCase();
   const source = input.source ?? 'manual';
   const account = input.account ?? '';
-  if (!merchantRaw) throw new Error('empty merchant');
   assertMonthNotAggregate(db, monthOf(bookedOn));
   assertMonthOpen(db, monthOf(bookedOn));
   const ordinal =
@@ -380,7 +397,7 @@ export async function addManualEntry(db: Db, input: ManualEntry, fx: FxPort): Pr
     batchId: null,
     enteredBy: 'manual'
   };
-  if (input.description) tx.description = input.description;
+  if (labels.description) tx.description = labels.description;
   if (input.kindHint) tx.kindHint = input.kindHint;
   runInTransaction(db, () => {
     applyRateWrites(db, pendingRates);

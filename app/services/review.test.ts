@@ -15,6 +15,7 @@ import {
   getDecision,
   getRawTransaction,
   insertImportBatch,
+  insertMonth,
   insertRawTransaction,
   listAcks,
   listMerchantMemory,
@@ -23,6 +24,7 @@ import {
   type ImportBatch,
   type RawTransaction
 } from '../store/index.js';
+import { resolveStoredMonth } from './resolve.js';
 import {
   ackBill,
   addManual,
@@ -33,6 +35,7 @@ import {
   listPaybackCandidates,
   progress,
   queue,
+  MonthClosedError,
   StaleRevisionError,
   undo,
   unlinkPayback,
@@ -738,6 +741,87 @@ test('late health payment in November covers missing October and names it in why
     assert.equal(late?.explanation, 'covers example-health for 2024-10 (paid late)');
     const onTime = txCards(nov).find((card) => card.tx.id === 'tx-health-nov');
     assert.equal(onTime?.explanation, 'fixed bill: example-health');
+  } finally {
+    db.close();
+  }
+});
+
+test('cash item-only entry lands in review; twint with extras keeps merchant, category, and note', async () => {
+  const db = openStore();
+  try {
+    seedBase(db);
+    insertRawTransaction(db, sampleRaw());
+    const cash = await addManual(
+      db,
+      { bookedOn: '2024-10-22', item: 'Bakery', amount: 380, source: 'cash' },
+      FAILING_FX
+    );
+    assert.equal(cash.source, 'cash');
+    assert.equal(cash.merchantRaw, 'Bakery');
+    assert.equal(cash.description, undefined);
+    assert.equal(getDecision(db, cash.id), undefined);
+    assert.ok(txCards(queue(db, '2024-10')).some((card) => card.tx.id === cash.id));
+    assert.equal(
+      resolveStoredMonth(db, '2024-10').lines.some((line) => line.txId === cash.id),
+      false
+    );
+
+    const twint = await addManual(
+      db,
+      {
+        bookedOn: '2024-10-22',
+        item: 'Coffee',
+        merchantRaw: 'Cafe Example',
+        amount: 650,
+        source: 'twint',
+        category: 'coffee',
+        note: 'synthetic note'
+      },
+      FAILING_FX
+    );
+    assert.equal(twint.merchantRaw, 'Cafe Example');
+    assert.equal(twint.description, 'Coffee');
+    const decision = getDecision(db, twint.id);
+    assert.equal(decision?.verdict.type, 'category');
+    assert.equal(decision?.verdict.type === 'category' && decision.verdict.category, 'coffee');
+    assert.equal(decision?.note, 'synthetic note');
+    assert.equal(decision?.rememberMerchant, false);
+    assert.equal(listMerchantMemory(db).length, 0);
+    const line = resolveStoredMonth(db, '2024-10').lines.find((row) => row.txId === twint.id);
+    assert.equal(line?.merchant, 'Cafe Example');
+    assert.equal(line?.source, 'twint');
+    assert.equal(line?.category, categoryId('coffee'));
+  } finally {
+    db.close();
+  }
+});
+
+test('manual entry uses the date month: open date succeeds while another month is closed; closed date is rejected', async () => {
+  const db = openStore();
+  try {
+    seedBase(db);
+    insertRawTransaction(db, sampleRaw());
+    insertMonth(db, { ym: '2024-09', kind: 'transactional', state: 'closed', currentVersion: 1 });
+    const cash = await addManual(
+      db,
+      { bookedOn: '2024-10-05', item: 'Kiosk snack', amount: 250, source: 'cash' },
+      FAILING_FX
+    );
+    assert.equal(cash.bookedOn, '2024-10-05');
+    assert.ok(txCards(queue(db, '2024-10')).some((card) => card.tx.id === cash.id));
+    await assert.rejects(
+      () =>
+        addManual(
+          db,
+          { bookedOn: '2024-09-12', item: 'Closed kiosk', amount: 200, source: 'cash' },
+          FAILING_FX
+        ),
+      (err: unknown) => err instanceof MonthClosedError
+    );
+    assert.equal(
+      listRawTransactions(db).some((tx) => tx.merchantRaw === 'Closed kiosk'),
+      false
+    );
   } finally {
     db.close();
   }

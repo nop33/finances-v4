@@ -319,6 +319,22 @@ test('ingest sha256 mismatch is 400; bad json and unknown fields are 400 with de
     });
     assert.equal(notInt.status, 400);
     assert.equal(envelopeOf(notInt.json).code, 'invalid_body');
+
+    const zero = await call(origin, '/agent/v1/manual-entries', {
+      method: 'POST',
+      token,
+      body: { booked_on: '2024-10-20', item: 'Coffee', amount_cents: 0 }
+    });
+    assert.equal(zero.status, 400);
+    assert.equal(envelopeOf(zero.json).code, 'invalid_body');
+
+    const missingLabel = await call(origin, '/agent/v1/manual-entries', {
+      method: 'POST',
+      token,
+      body: { booked_on: '2024-10-20', amount_cents: 400 }
+    });
+    assert.equal(missingLabel.status, 400);
+    assert.equal(envelopeOf(missingLabel.json).code, 'invalid_body');
   });
 });
 

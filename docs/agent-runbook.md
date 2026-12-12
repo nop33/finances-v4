@@ -67,13 +67,15 @@ Same file twice is `duplicate_batch` and changes nothing. `accepted` reports `ne
 
 ## 3. Twint / manual entries
 
-Read the queue first. If the Twint row is already there, skip.
+Read the queue first. If the Twint or cash row is already there, skip.
 
 Otherwise `POST /agent/v1/manual-entries`:
 
 ```
-{ "booked_on": "YYYY-MM-DD", "merchant_raw": "<label>", "amount_cents": 0, "currency": "CHF", "source": "twint" }
+{ "booked_on": "YYYY-MM-DD", "item": "<what>", "amount_cents": 350, "currency": "CHF", "source": "twint" }
 ```
+
+`source` is `twint` or `cash`. `merchant_raw` is optional; if omitted, `item` is the display title. Optional `category` applies that category without writing merchant memory. Optional `note` is stored on the decision when `category` is set.
 
 **Fail:** 409 `month_closed` stop. 400 invalid body: fix fields. Never POST the same body again just because the loop restarted.
 

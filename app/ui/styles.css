@@ -66,6 +66,8 @@
   --sheet-duration-open: 200ms;
   --sheet-duration-close: 150ms;
   --tab-h: calc(64px + env(safe-area-inset-bottom, 0px));
+  --fab-size: 56px;
+  --fab-gap: 16px;
   --row-action-w: 88px;
   color-scheme: light;
 }
@@ -109,6 +111,7 @@ body {
 }
 
 .app {
+  position: relative;
   width: min(100%, 430px);
   height: 100%;
   margin: 0 auto;
@@ -628,6 +631,7 @@ h1 {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-bottom: calc(var(--fab-size) + var(--fab-gap));
 }
 
 .day-group {
@@ -1745,6 +1749,20 @@ button.trend-row:focus:not(:focus-visible) {
   gap: 12px;
 }
 
+.form .segmented {
+  display: flex;
+  width: 100%;
+}
+
+.form .segmented-btn {
+  flex: 1;
+  min-height: var(--tap);
+}
+
+#manual-category {
+  width: 100%;
+}
+
 .form label {
   font-size: var(--fs-sm);
   font-weight: 700;
@@ -1760,7 +1778,7 @@ button.trend-row:focus:not(:focus-visible) {
   bottom: 0;
   z-index: 50;
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 2px;
   width: min(100%, 430px);
   margin: 0 auto;
@@ -2500,8 +2518,35 @@ dialog.sheet-closing::backdrop {
   font-weight: 750;
 }
 
+.fab {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: calc(var(--tab-h) + var(--fab-gap));
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--fab-size);
+  height: var(--fab-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--color-accent);
+  color: #fff;
+  box-shadow: var(--shadow-card);
+}
+
+.fab svg {
+  width: 24px;
+  height: 24px;
+}
+
+.fab:disabled {
+  opacity: 0.45;
+}
+
 @media (min-width: 720px) {
   .app,
   .tab-bar { width: min(100%, 480px); }
-  .main { padding: 12px 20px 20px; }
+  .main { padding: 12px 20px calc(20px + var(--tab-h)); }
 }

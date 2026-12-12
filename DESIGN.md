@@ -60,7 +60,7 @@ System rounded stack (`ui-rounded`, SF Pro Rounded, then system-ui). No hosted f
 
 ## Layout
 
-Mobile-first at 375px, centered column to 430–480px. Fixed top chrome (title, month select at content width, Needs attention toggle), scrolling main, bottom tab bar (Review, Month, Trends, Bills, Twint, Settings) with safe-area insets. Tap targets ≥ 44px. `/` is the month list; a row opens a native bottom sheet.
+Mobile-first at 375px, centered column to 430–480px. Fixed top chrome (title, month select at content width, Needs attention toggle), scrolling main, bottom tab bar (Review, Month, Trends, Bills, Settings) with safe-area insets. Review has a + FAB above the tab bar for cash/Twint entries. Tap targets ≥ 44px. `/` is the month list; a row opens a native bottom sheet.
 
 ## Elevation & Depth
 

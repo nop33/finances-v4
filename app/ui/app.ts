@@ -85,6 +85,7 @@ import {
   formatDayHeading,
   formatRate,
   isWarnFlag,
+  localIsoDate,
   merchantInitials,
   sourceLabel
 } from './format.js';
@@ -130,8 +131,9 @@ import {
   type Trends
 } from './trends.js';
 
-type View = 'list' | 'summary' | 'trends' | 'bills' | 'manual' | 'settings';
-type PickerTarget = 'change' | 'change-part' | 'split-a' | 'split-b' | 'split-part' | 'bill';
+type View = 'list' | 'summary' | 'trends' | 'bills' | 'settings';
+type PickerTarget = 'change' | 'change-part' | 'split-a' | 'split-b' | 'split-part' | 'bill' | 'manual';
+type ManualSource = 'cash' | 'twint';
 
 const monthEl = $<HTMLSelectElement>('month');
 const closedEl = $('closed');
@@ -167,7 +169,6 @@ const views: Record<View, HTMLElement> = {
   summary: $('summary-view'),
   trends: $('trends-view'),
   bills: $('bills-view'),
-  manual: $('manual-view'),
   settings: $('settings-view')
 };
 
@@ -176,10 +177,13 @@ const titles: Record<View, string> = {
   summary: 'Month',
   trends: 'Trends',
   bills: 'Bills',
-  manual: 'Twint',
   settings: 'Settings'
 };
 
+const addEntryEl = $<HTMLButtonElement>('add-entry');
+const manualEl = $<HTMLDialogElement>('manual');
+const manualErrorEl = $('manual-error');
+const manualSubmitEl = $<HTMLButtonElement>('manual-submit');
 const billsEl = $('bills');
 const addBillEl = $<HTMLButtonElement>('add-bill');
 const billEl = $<HTMLDialogElement>('bill');
@@ -218,6 +222,8 @@ let trendBaseline: TrendBaseline = localStorage.getItem('trendBaseline') === 'av
 let trendReport: { key: string; report: ReportJson } | null = null;
 let trendRequest = 0;
 let openTrendGroups = new Set<string>();
+let manualSource: ManualSource = 'cash';
+let manualCategory = '';
 
 type BillDraft = {
   billId?: string;
@@ -339,8 +345,8 @@ function showBillError(text: string): void {
 function applyDisabled(): void {
   const writes = monthClosed() || busy;
   undoEl.disabled = writes || lastUndo === null;
-  const submit = document.querySelector<HTMLButtonElement>('#manual-form button[type="submit"]');
-  if (submit) submit.disabled = writes;
+  addEntryEl.disabled = busy;
+  manualSubmitEl.disabled = busy;
   for (const id of ['just-one', 'sheet-just-one']) {
     const justOne = document.getElementById(id);
     if (justOne instanceof HTMLInputElement) justOne.disabled = writes;
@@ -397,6 +403,7 @@ function setView(next: View): void {
   if (controlsEl) controlsEl.hidden = next === 'bills' || next === 'settings';
   if (chipsEl) chipsEl.hidden = next === 'trends';
   addBillEl.hidden = next !== 'bills';
+  addEntryEl.hidden = next !== 'list';
   if (next === 'settings') void loadBuildStamp();
 }
 
@@ -1654,7 +1661,10 @@ function openPicker(target: PickerTarget, card?: TxCardJson, partIndex?: number)
   pickerSearch.value = '';
   pickerAddGroup = null;
   pickerAddError = '';
-  $('picker-title').textContent = target === 'change' || target === 'change-part' ? 'Choose category' : 'Split category';
+  $('picker-title').textContent =
+    target === 'change' || target === 'change-part' || target === 'manual' || target === 'bill'
+      ? 'Choose category'
+      : 'Split category';
   const justOne = $<HTMLInputElement>('just-one');
   justOne.checked = false;
   justOne.parentElement?.toggleAttribute('hidden', target !== 'change' && target !== 'change-part');
@@ -1688,7 +1698,7 @@ async function submitPickerAdd(group: string, leaf: string): Promise<void> {
     renderPicker(pickerSearch.value);
     return;
   }
-  if (monthClosed()) {
+  if (monthClosed() && pickerTarget !== 'manual') {
     pickerAddError = 'This month is closed.';
     renderPicker(pickerSearch.value);
     return;
@@ -1754,6 +1764,14 @@ function renderPickerAddForm(group: string): HTMLElement {
 function renderPicker(search: string): void {
   pickerList.replaceChildren();
   const q = search.toLowerCase();
+  if (pickerTarget === 'manual' && !q) {
+    const none = document.createElement('button');
+    none.type = 'button';
+    none.className = 'category-item press';
+    none.textContent = 'Uncategorised';
+    none.addEventListener('click', () => void selectCategory(''));
+    pickerList.appendChild(none);
+  }
   const groups = new Map<string, Category[]>();
   for (const cat of categories) {
     if (q && !`${cat.group} ${cat.leaf} ${cat.id}`.toLowerCase().includes(q)) continue;
@@ -1822,6 +1840,11 @@ async function selectCategory(id: string): Promise<void> {
       billDraft.category = id;
       renderBillSheet();
     }
+    return;
+  }
+  if (pickerTarget === 'manual') {
+    manualCategory = id;
+    paintManualCategory();
     return;
   }
   if (pickerTarget === 'split-a') evenCats.a = id;
@@ -2350,39 +2373,102 @@ async function undoLast(): Promise<void> {
   }
 }
 
+function paintManualSource(): void {
+  document.querySelectorAll<HTMLButtonElement>('#manual-form [data-source]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', btn.dataset.source === manualSource ? 'true' : 'false');
+  });
+}
+
+function paintManualCategory(): void {
+  $<HTMLButtonElement>('manual-category').textContent = manualCategory
+    ? categoryLabel(manualCategory)
+    : 'Uncategorised';
+}
+
+function showManualError(text: string): void {
+  manualErrorEl.hidden = !text;
+  manualErrorEl.textContent = text;
+}
+
+function closedMonthForDate(iso: string): string | undefined {
+  const ym = iso.slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(ym)) return undefined;
+  return months.find((row) => row.ym === ym)?.state === 'closed' ? ym : undefined;
+}
+
+function dateClosedMessage(iso: string): string {
+  const ym = closedMonthForDate(iso);
+  return ym ? `${ym} is closed. Pick a date in an open month.` : '';
+}
+
+function resetManualForm(): void {
+  manualSource = 'cash';
+  manualCategory = '';
+  $<HTMLInputElement>('manual-date').value = localIsoDate();
+  $<HTMLInputElement>('manual-amount').value = '';
+  $<HTMLInputElement>('manual-item').value = '';
+  $<HTMLInputElement>('manual-merchant').value = '';
+  $<HTMLInputElement>('manual-note').value = '';
+  paintManualSource();
+  paintManualCategory();
+  showManualError(dateClosedMessage($<HTMLInputElement>('manual-date').value));
+}
+
+function openManualSheet(): void {
+  resetManualForm();
+  openSheet(manualEl);
+}
+
 async function submitManual(e: Event): Promise<void> {
   e.preventDefault();
-  if (monthClosed()) {
-    showMessage('This month is closed.', 'error');
+  const bookedOn = $<HTMLInputElement>('manual-date').value;
+  const closed = dateClosedMessage(bookedOn);
+  if (closed) {
+    showManualError(closed);
+    return;
+  }
+  const item = $<HTMLInputElement>('manual-item').value.trim();
+  if (!item) {
+    showManualError('Item is required.');
     return;
   }
   let amount_cents: number;
   try {
     amount_cents = parseChfToCents($<HTMLInputElement>('manual-amount').value);
   } catch (err) {
-    showMessage(err instanceof Error ? err.message : 'Invalid amount', 'error');
+    showManualError(err instanceof Error ? err.message : 'Invalid amount');
     return;
   }
+  if (amount_cents <= 0) {
+    showManualError('Amount must be a positive CHF amount.');
+    return;
+  }
+  const merchant = $<HTMLInputElement>('manual-merchant').value.trim();
+  const note = $<HTMLInputElement>('manual-note').value.trim();
   setBusy(true);
+  showManualError('');
   try {
-    const note = $<HTMLInputElement>('manual-note').value.trim();
     await addManualEntry({
-      booked_on: $<HTMLInputElement>('manual-date').value,
-      merchant_raw: $<HTMLInputElement>('manual-merchant').value,
+      booked_on: bookedOn,
+      item,
       amount_cents,
-      source: 'twint',
-      ...(note ? { description: note } : {})
+      source: manualSource,
+      ...(merchant ? { merchant_raw: merchant } : {}),
+      ...(manualCategory ? { category: manualCategory } : {}),
+      ...(note ? { note } : {})
     });
+    dismissSheet(manualEl);
     showMessage('Saved.', 'ok');
-    $<HTMLInputElement>('manual-merchant').value = '';
-    $<HTMLInputElement>('manual-amount').value = '';
-    $<HTMLInputElement>('manual-note').value = '';
     const monthBody = await listMonths();
     months = monthBody.months;
     fillMonths();
-    await reload();
+    if (bookedOn.slice(0, 7) === selectedYm()) await reload();
   } catch (err) {
-    handleWriteError(err);
+    if (isMonthClosedError(err)) {
+      showManualError(dateClosedMessage(bookedOn) || 'That date falls in a closed month.');
+      return;
+    }
+    showManualError(err instanceof Error ? err.message : 'Request failed');
   } finally {
     setBusy(false);
   }
@@ -2934,7 +3020,6 @@ document.querySelectorAll<HTMLButtonElement>('.tab-bar .tab').forEach((btn) => {
       next === 'list' ||
       next === 'summary' ||
       next === 'trends' ||
-      next === 'manual' ||
       next === 'bills' ||
       next === 'settings'
     ) {
@@ -2980,7 +3065,21 @@ splitAdd.addEventListener('click', () => {
 splitSave.addEventListener('click', () => void saveSplit());
 $('note-save').addEventListener('click', () => void saveNote());
 $('manual-form').addEventListener('submit', (e) => void submitManual(e));
-$<HTMLInputElement>('manual-date').value = new Date().toISOString().slice(0, 10);
+$('manual-date').addEventListener('input', () => {
+  showManualError(dateClosedMessage($<HTMLInputElement>('manual-date').value));
+});
+$('manual-category').addEventListener('click', () => openPicker('manual'));
+document.querySelectorAll<HTMLButtonElement>('#manual-form [data-source]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const next = btn.dataset.source;
+    if (next === 'cash' || next === 'twint') {
+      manualSource = next;
+      paintManualSource();
+    }
+  });
+});
+addEntryEl.append(createLucideIcon('plus'));
+addEntryEl.addEventListener('click', () => openManualSheet());
 addBillEl.addEventListener('click', () => openBillSheet());
 billActions.addEventListener('click', (e) => {
   const target = (e.target as HTMLElement).closest('button');
@@ -2988,7 +3087,7 @@ billActions.addEventListener('click', (e) => {
   void onBillAction(target.id);
 });
 
-for (const id of ['detail', 'picker', 'split', 'note', 'payback', 'bill']) {
+for (const id of ['detail', 'picker', 'split', 'note', 'payback', 'bill', 'manual']) {
   pullDownToClose($<HTMLDialogElement>(id));
 }
 followKeyboard();

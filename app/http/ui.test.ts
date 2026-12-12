@@ -8,9 +8,11 @@ import { categoryId } from '../domain/index.js';
 import { openStore, type Db } from '../store/connection.js';
 import {
   getDecision,
+  getRawTransaction,
   insertImportBatch,
   insertMonth,
   insertRawTransaction,
+  listMerchantMemory,
   saveCategorisationRule,
   saveDecision,
   upsertBill,
@@ -295,7 +297,11 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(css.text, /translate 480ms/);
     assert.match(css.text, /\.summary-metrics/);
     assert.match(css.text, /\.summary-heading/);
-    assert.match(css.text, /grid-template-columns:\s*repeat\(6, 1fr\)/);
+    assert.match(css.text, /grid-template-columns:\s*repeat\(5, 1fr\)/);
+    assert.doesNotMatch(css.text, /grid-template-columns:\s*repeat\(6, 1fr\)/);
+    assert.match(css.text, /\.fab\s*\{/);
+    assert.match(css.text, /--fab-size:\s*56px/);
+    assert.match(css.text, /\.list\s*\{[^}]*padding-bottom:\s*calc\(var\(--fab-size\)/);
     assert.doesNotMatch(css.text, /\.row-tools\s*\{/);
     assert.doesNotMatch(css.text, /need attention|all good/);
     assert.doesNotMatch(css.text, /\.progress-label|\.progress-fill|#mark-all/);
@@ -307,6 +313,13 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(page.text, /data-view="bills"/);
     assert.match(page.text, /data-view="settings"/);
     assert.match(page.text, /id="settings-view"/);
+    assert.doesNotMatch(page.text, /data-view="manual"/);
+    assert.doesNotMatch(page.text, /id="manual-view"/);
+    assert.match(page.text, /id="add-entry"/);
+    assert.match(page.text, /<dialog id="manual" class="dialog-sheet"/);
+    assert.match(page.text, /id="manual-item"/);
+    assert.match(page.text, /Coffee, bakery, haircut/);
+    assert.match(page.text, />Add entry</);
     assert.match(page.text, /id="build-stamp"/);
     assert.match(css.text, /\.build-stamp/);
     assert.match(page.text, /id="add-bill"/);
@@ -326,6 +339,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(page.text, /id="review-view"|id="card-container"|data-view="review"/);
     assert.doesNotMatch(appJs.text, /bindSwipe|flyOff|swipe-stamp/);
     assert.match(appJs.text, /changeCategoryBody|openDetail/);
+    assert.match(appJs.text, /openManualSheet|submitManual/);
+    assert.match(appJs.text, /localIsoDate/);
     assert.match(appJs.text, /toggleAccordion|aria-expanded/);
     assert.doesNotMatch(appJs.text, /openGroupBreakdown|openLeafBreakdown|breakdownEl|breakdownView/);
     assert.match(appJs.text, /Update bill from this month/);
@@ -1131,6 +1146,79 @@ test('queue bill_share is only set for a covered shared charge', async () => {
       bill_label: 'Example Family Stream'
     });
     assert.equal(rent?.bill_share, null);
+  });
+});
+
+test('UI manual entries accept cash item-only and twint extras; date month is independent of review month', async () => {
+  await withServer(async ({ origin, db }) => {
+    seedUiFixture(db);
+    insertMonth(db, { ym: '2024-09', kind: 'transactional', state: 'closed', currentVersion: 1 });
+
+    const cash = await call(origin, '/ui/v1/manual-entries', {
+      method: 'POST',
+      body: {
+        booked_on: '2024-10-22',
+        item: 'Bakery',
+        amount_cents: 380,
+        source: 'cash'
+      }
+    });
+    assert.equal(cash.status, 200);
+    const cashTx = (cash.json as { transaction: { id: string; source: string; merchant_raw: string; description: string | null } })
+      .transaction;
+    assert.equal(cashTx.source, 'cash');
+    assert.equal(cashTx.merchant_raw, 'Bakery');
+    assert.equal(cashTx.description, null);
+    assert.equal(getDecision(db, cashTx.id), undefined);
+    const cashRow = getRawTransaction(db, cashTx.id);
+    assert.equal(cashRow?.enteredBy, 'manual');
+
+    const queue = await call(origin, '/ui/v1/months/2024-10/queue');
+    const cards = (queue.json as { cards: Array<{ kind: string; tx?: { id: string } }> }).cards;
+    assert.ok(cards.some((card) => card.kind === 'tx' && card.tx?.id === cashTx.id));
+
+    const twint = await call(origin, '/ui/v1/manual-entries', {
+      method: 'POST',
+      body: {
+        booked_on: '2024-10-22',
+        item: 'Coffee',
+        merchant_raw: 'Cafe Counter',
+        amount_cents: 650,
+        source: 'twint',
+        category: 'coffee',
+        note: 'synthetic note'
+      }
+    });
+    assert.equal(twint.status, 200);
+    const twintTx = (
+      twint.json as { transaction: { id: string; merchant_raw: string; description: string | null; source: string } }
+    ).transaction;
+    assert.equal(twintTx.source, 'twint');
+    assert.equal(twintTx.merchant_raw, 'Cafe Counter');
+    assert.equal(twintTx.description, 'Coffee');
+    const decision = getDecision(db, twintTx.id);
+    assert.equal(decision?.verdict.type, 'category');
+    assert.equal(decision?.verdict.type === 'category' && decision.verdict.category, 'coffee');
+    assert.equal(decision?.note, 'synthetic note');
+    assert.equal(decision?.rememberMerchant, false);
+    assert.equal(listMerchantMemory(db).length, 0);
+
+    const ledger = await call(origin, '/ui/v1/months/2024-10/ledger');
+    const lines = (ledger.json as { lines: Array<{ tx_id: string | null; merchant: string; source: string; category: string }> }).lines;
+    assert.ok(lines.some((line) => line.tx_id === twintTx.id && line.merchant === 'Cafe Counter' && line.source === 'twint'));
+    assert.equal(lines.some((line) => line.tx_id === cashTx.id), false);
+
+    const closedDate = await call(origin, '/ui/v1/manual-entries', {
+      method: 'POST',
+      body: {
+        booked_on: '2024-09-12',
+        item: 'Closed kiosk',
+        amount_cents: 200,
+        source: 'cash'
+      }
+    });
+    assert.equal(closedDate.status, 409);
+    assert.equal((closedDate.json as { error: { code: string } }).error.code, 'month_closed');
   });
 });
 

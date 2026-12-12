@@ -319,8 +319,21 @@ export function ackBill(db: Db, ym: string, billId: string, kind: FixedFlagKind)
   return { month: yearMonth(ym), billId, kind, decidedAt };
 }
 
-export async function addManual(db: Db, input: ManualEntry, fx: FxPort): Promise<RawTransaction> {
-  return addManualEntry(db, input, fx);
+export async function addManual(
+  db: Db,
+  input: ManualEntry,
+  fx: FxPort,
+  by: 'ui' | 'agent' = 'ui'
+): Promise<RawTransaction> {
+  const tx = await addManualEntry(db, input, fx);
+  if (input.category) {
+    decide(db, tx.id, { type: 'category', category: categoryId(input.category) }, {
+      by,
+      remember: false,
+      ...(input.note ? { note: input.note } : {})
+    });
+  }
+  return tx;
 }
 
 export type LinkPaybackInput = {

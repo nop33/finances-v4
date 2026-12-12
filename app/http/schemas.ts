@@ -205,24 +205,46 @@ export function parseManualEntryBody(value: unknown): ManualEntry {
   const obj = asObject(value, 'body');
   rejectUnknown(
     obj,
-    ['source', 'account', 'booked_on', 'merchant_raw', 'description', 'amount_cents', 'currency', 'kind_hint'],
+    [
+      'source',
+      'account',
+      'booked_on',
+      'merchant_raw',
+      'item',
+      'description',
+      'amount_cents',
+      'currency',
+      'kind_hint',
+      'category',
+      'note'
+    ],
     'body'
   );
+  const amount = requiredInt(obj, 'amount_cents', 'body');
+  if (amount <= 0) fail('body.amount_cents must be a positive integer');
+  const merchantRaw = optionalString(obj, 'merchant_raw', 'body');
+  const item = optionalString(obj, 'item', 'body');
+  if (!merchantRaw?.trim() && !item?.trim()) fail('body needs item or merchant_raw');
   const entry: ManualEntry = {
     bookedOn: requiredString(obj, 'booked_on', 'body'),
-    merchantRaw: requiredString(obj, 'merchant_raw', 'body'),
-    amount: requiredInt(obj, 'amount_cents', 'body')
+    amount
   };
   const source = optionalString(obj, 'source', 'body');
   const account = optionalString(obj, 'account', 'body');
   const description = optionalString(obj, 'description', 'body');
   const currency = optionalString(obj, 'currency', 'body');
   const kindHint = optionalString(obj, 'kind_hint', 'body');
+  const category = optionalString(obj, 'category', 'body');
+  const note = optionalString(obj, 'note', 'body');
   if (source !== undefined) entry.source = source;
   if (account !== undefined) entry.account = account;
+  if (merchantRaw !== undefined) entry.merchantRaw = merchantRaw;
+  if (item !== undefined) entry.item = item;
   if (description !== undefined) entry.description = description;
   if (currency !== undefined) entry.currency = currency;
   if (kindHint !== undefined) entry.kindHint = kindHint;
+  if (category?.trim()) entry.category = category.trim();
+  if (note?.trim()) entry.note = note.trim();
   return entry;
 }
 

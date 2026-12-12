@@ -321,13 +321,16 @@ export function unlinkSelfTransfer(txId: string): Promise<{ ok: true }> {
 
 export function addManualEntry(body: {
   booked_on: string;
-  merchant_raw: string;
   amount_cents: number;
+  merchant_raw?: string;
+  item?: string;
   source?: string;
   account?: string;
   description?: string;
   currency?: string;
   kind_hint?: string;
+  category?: string;
+  note?: string;
 }): Promise<{ transaction: TxJson }> {
   return request('/ui/v1/manual-entries', { method: 'POST', body: JSON.stringify(body) });
 }
