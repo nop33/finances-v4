@@ -100,6 +100,7 @@ import {
 } from './money.js';
 import { toggleAccordion } from './accordion.js';
 import { refreshToNewestBuild } from './refresh.js';
+import { bindAllSegmented, bindSegmented, syncSegmented } from './segmented.js';
 import { dismissSheet, followKeyboard, openSheet, pullDownToClose } from './sheet.js';
 import {
   ATTENTION_CONFIDENCE,
@@ -1045,6 +1046,7 @@ function segmented<T extends string | number>(
     });
     group.appendChild(btn);
   }
+  bindSegmented(group);
   return group;
 }
 
@@ -2343,6 +2345,8 @@ function paintManualSource(): void {
   document.querySelectorAll<HTMLButtonElement>('#manual-form [data-source]').forEach((btn) => {
     btn.setAttribute('aria-pressed', btn.dataset.source === manualSource ? 'true' : 'false');
   });
+  const group = document.querySelector<HTMLElement>('#manual-form .segmented');
+  if (group) syncSegmented(group);
 }
 
 function paintManualCategory(): void {
@@ -2372,6 +2376,8 @@ function resetManualForm(): void {
 function openManualSheet(): void {
   resetManualForm();
   openSheet(manualEl);
+  const group = manualEl.querySelector<HTMLElement>('.segmented');
+  if (group) syncSegmented(group, { snap: true });
 }
 
 async function submitManual(e: Event): Promise<void> {
@@ -3027,6 +3033,7 @@ for (const id of ['detail', 'picker', 'split', 'note', 'payback', 'bill', 'manua
   pullDownToClose($<HTMLDialogElement>(id));
 }
 followKeyboard();
+bindAllSegmented();
 
 detailEl.addEventListener('close', () => {
   if (!pickerEl.open && !splitEl.open && !noteEl.open) sheetCard = null;
