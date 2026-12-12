@@ -58,16 +58,6 @@
         <div id="bills" class="bills"></div>
       </section>
 
-      <section id="manual-view" class="view" hidden aria-label="Twint">
-        <form id="manual-form" class="card form">
-          <label>Date <input type="date" id="manual-date" required></label>
-          <label>Merchant <input type="text" id="manual-merchant" required placeholder="Cafe Example"></label>
-          <label>Amount (CHF) <input type="text" id="manual-amount" inputmode="decimal" required placeholder="12.50"></label>
-          <label>Note <input type="text" id="manual-note" placeholder="optional"></label>
-          <button type="submit" class="btn btn-primary press">Add Twint entry</button>
-        </form>
-      </section>
-
       <section id="settings-view" class="view" hidden aria-label="Settings">
         <div class="settings">
           <p id="build-stamp" class="build-stamp"></p>
@@ -92,15 +82,12 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-2-1-2 1-2-1-2 1-2-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8h6M9 12h6M9 16h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         Bills
       </button>
-      <button type="button" class="tab press" data-view="manual">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v8M8 12h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        Twint
-      </button>
       <button type="button" class="tab press" data-view="settings">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5v2.1M12 18.4v2.1M3.5 12h2.1M18.4 12h2.1M6.2 6.2l1.5 1.5M16.3 16.3l1.5 1.5M6.2 17.8l1.5-1.5M16.3 7.7l1.5-1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         Settings
       </button>
     </nav>
+    <button type="button" id="add-entry" class="fab press" aria-label="Add entry"></button>
   </div>
 
   <dialog id="detail" class="dialog-sheet" aria-labelledby="detail-title">
@@ -177,6 +164,29 @@
     </div>
     <div class="dialog-sheet-body">
       <div id="payback-list"></div>
+    </div>
+  </dialog>
+
+  <dialog id="manual" class="dialog-sheet" aria-labelledby="manual-title">
+    <button type="button" class="sheet-grabber" aria-label="Close"></button>
+    <div class="dialog-sheet-header">
+      <h2 id="manual-title">Add entry</h2>
+    </div>
+    <form id="manual-form" class="dialog-sheet-body form">
+      <div class="segmented" role="group" aria-label="Source">
+        <button type="button" class="segmented-btn press" data-source="cash" aria-pressed="true">Cash</button>
+        <button type="button" class="segmented-btn press" data-source="twint" aria-pressed="false">Twint</button>
+      </div>
+      <label>Date <input type="date" id="manual-date" required></label>
+      <label>Amount (CHF) <input type="text" id="manual-amount" inputmode="decimal" required placeholder="12.50" autocomplete="off"></label>
+      <label>Item <input type="text" id="manual-item" required placeholder="Coffee, bakery, haircut..." autocomplete="off"></label>
+      <label>Merchant <input type="text" id="manual-merchant" placeholder="optional" autocomplete="off"></label>
+      <label>Category <button type="button" id="manual-category" class="btn btn-secondary press">Uncategorised</button></label>
+      <label>Note <input type="text" id="manual-note" placeholder="optional" autocomplete="off"></label>
+    </form>
+    <div class="dialog-sheet-footer">
+      <div id="manual-error" class="banner error span-2" hidden></div>
+      <button type="submit" form="manual-form" id="manual-submit" class="btn btn-primary press">Add entry</button>
     </div>
   </dialog>
 

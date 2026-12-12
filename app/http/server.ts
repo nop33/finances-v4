@@ -682,7 +682,7 @@ const ROUTES: Route[] = [
     pattern: /^\/agent\/v1\/manual-entries$/,
     async handle({ req, res, opts }) {
       const input = parseManualEntryBody(await readJson(req));
-      const tx = await addManual(opts.db, input, opts.fx);
+      const tx = await addManual(opts.db, input, opts.fx, 'agent');
       sendJson(res, 200, { transaction: txJson(tx) });
     }
   },
@@ -1006,7 +1006,7 @@ const ROUTES: Route[] = [
     pattern: /^\/ui\/v1\/manual-entries$/,
     async handle({ req, res, opts }) {
       const input = parseManualEntryBody(await readJson(req));
-      const tx = await addManual(opts.db, input, opts.fx);
+      const tx = await addManual(opts.db, input, opts.fx, 'ui');
       sendJson(res, 200, { transaction: txJson(tx) });
     }
   },

@@ -689,6 +689,50 @@ test('addManualEntry writes a CHF fact with enteredBy manual and a stable id', a
   }
 });
 
+test('addManualEntry uses item as merchant when merchant is omitted', async () => {
+  const db = openStore();
+  try {
+    const tx = await addManualEntry(
+      db,
+      {
+        source: 'cash',
+        bookedOn: '2024-10-18',
+        item: 'Coffee',
+        amount: 450
+      },
+      FAILING_FX
+    );
+    assert.equal(tx.source, 'cash');
+    assert.equal(tx.merchantRaw, 'Coffee');
+    assert.equal(tx.description, undefined);
+    assert.equal(tx.enteredBy, 'manual');
+    assert.equal(tx.original.amount, 450);
+  } finally {
+    db.close();
+  }
+});
+
+test('addManualEntry keeps merchant as title and item as description', async () => {
+  const db = openStore();
+  try {
+    const tx = await addManualEntry(
+      db,
+      {
+        source: 'twint',
+        bookedOn: '2024-10-18',
+        item: 'Haircut',
+        merchantRaw: 'Salon Example',
+        amount: 3500
+      },
+      FAILING_FX
+    );
+    assert.equal(tx.merchantRaw, 'Salon Example');
+    assert.equal(tx.description, 'Haircut');
+  } finally {
+    db.close();
+  }
+});
+
 test('mojibake is repaired before id assignment', async () => {
   const db = openStore();
   try {

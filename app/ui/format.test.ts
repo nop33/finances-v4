@@ -10,6 +10,7 @@ import {
   formatDayHeading,
   formatRate,
   isWarnFlag,
+  localIsoDate,
   merchantInitials,
   shortGitSha,
   sourceLabel
@@ -20,6 +21,11 @@ test('merchantInitials uses the first two letters or words', () => {
   assert.equal(merchantInitials('Cafe Example'), 'CE');
   assert.equal(merchantInitials('Migros'), 'MI');
   assert.equal(merchantInitials('  '), '?');
+});
+
+test('localIsoDate is the calendar date in local time', () => {
+  assert.equal(localIsoDate(new Date(2024, 9, 12, 23, 30, 0)), '2024-10-12');
+  assert.equal(localIsoDate(new Date(2024, 0, 5, 0, 0, 0)), '2024-01-05');
 });
 
 test('formatBookedOn is a short weekday date', () => {
@@ -47,6 +53,8 @@ test('formatConfidence and rate stay compact', () => {
   assert.equal(sourceLabel('neon'), 'Neon');
   assert.equal(sourceLabel('splitwise'), 'Splitwise');
   assert.equal(sourceLabel('fixed'), 'Bill');
+  assert.equal(sourceLabel('cash'), 'Cash');
+  assert.equal(sourceLabel('twint'), 'Twint');
   assert.equal(avatarTone('cafe example'), avatarTone('cafe example'));
   assert.notEqual(avatarTone('cafe example'), avatarTone('shop example'));
 });
