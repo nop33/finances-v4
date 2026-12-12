@@ -416,6 +416,19 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /prefers-reduced-motion: reduce[\s\S]*?\.segmented-thumb/);
     assert.match(page.text, /class="segmented-thumb"/);
 
+    const trendsJs = await call(origin, '/ui/trends.js');
+    assert.equal(trendsJs.status, 200);
+    assert.match(trendsJs.text, /buildTrends/);
+    assert.match(trendsJs.text, /granularity === ['"]year['"]/);
+    assert.doesNotMatch(trendsJs.text, /TrendBaseline|['"]previous['"]/);
+    assert.doesNotMatch(appJs.text, /trendBaseline|vs previous month|vs last month/);
+    assert.match(appJs.text, /vs avg/);
+    assert.match(appJs.text, /trendGranularity/);
+    assert.match(css.text, /--tier-need:\s*#1d4ed8/);
+    assert.match(css.text, /\.trend-col-stack/);
+    assert.match(css.text, /\.trend-group-chart/);
+    assert.doesNotMatch(css.text, /linear-gradient|radial-gradient/);
+
     const sheetJs = await call(origin, '/ui/sheet.js');
     assert.equal(sheetJs.status, 200);
     assert.match(sheetJs.text, /pullDownToClose/);
