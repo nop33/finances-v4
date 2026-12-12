@@ -118,15 +118,27 @@ import {
 } from './summary.js';
 import { bindRowReveal, closeOpenReveal } from './swipe.js';
 import {
+  SPEND_TIER_LABEL,
+  TREND_GRANULARITIES,
   TREND_SPANS,
+  averageAmount,
   biggestMovers,
   buildTrends,
+  chartExtrema,
+  formatChartValue,
   formatDeltaRatio,
-  formatMonthLong,
-  formatMonthShort,
+  formatPeriodCompact,
+  formatPeriodLong,
+  formatPeriodShort,
+  periodAmount,
+  periodTiers,
   trendRange,
-  type TrendBaseline,
-  type TrendMonth,
+  trendsHasOther,
+  ymForPeriod,
+  type SpendTier,
+  type TrendChartMode,
+  type TrendGranularity,
+  type TrendPeriod,
   type TrendRow,
   type TrendSpan,
   type Trends
@@ -216,7 +228,8 @@ let customParts: Array<{ category: string; amount_cents: number }> = [];
 let splitAmountFocus = 1;
 let busy = false;
 let trendSpan: TrendSpan = readTrendSpan();
-let trendBaseline: TrendBaseline = localStorage.getItem('trendBaseline') === 'average' ? 'average' : 'previous';
+let trendGranularity: TrendGranularity = localStorage.getItem('trendGranularity') === 'year' ? 'year' : 'month';
+let trendChartMode: TrendChartMode = localStorage.getItem('trendChartMode') === 'essentials' ? 'essentials' : 'total';
 let trendReport: { key: string; report: ReportJson } | null = null;
 let trendRequest = 0;
 let openTrendGroups = new Set<string>();
@@ -1067,11 +1080,8 @@ function deltaChip(deltaCents: number | null, ratio: number | null, opts: { comp
   return chip;
 }
 
-function baselineName(trends: Trends): string {
-  if (trends.baseline === 'previous') {
-    return trends.previous ? formatMonthLong(trends.previous.ym) : 'previous month';
-  }
-  return 'average';
+function knownTrendYms(): string[] {
+  return months.map((row) => row.ym);
 }
 
 function pickTrendMonth(ym: string): void {
@@ -1080,29 +1090,109 @@ function pickTrendMonth(ym: string): void {
   monthEl.dispatchEvent(new Event('change'));
 }
 
+function pickTrendPeriod(periodId: string): void {
+  const ym = ymForPeriod(periodId, knownTrendYms(), selectedYm());
+  if (ym) pickTrendMonth(ym);
+}
+
+function periodColumnLabel(id: string, index: number, granularity: TrendGranularity): HTMLElement {
+  const label = el('span', 'trend-col-label', formatPeriodShort(id));
+  if (granularity === 'month' && (index === 0 || id.endsWith('-01'))) {
+    label.appendChild(el('small', '', `\u2019${id.slice(2, 4)}`));
+  }
+  return label;
+}
+
+function appendAvgLine(chart: HTMLElement, averageCents: number, max: number): void {
+  const avg = el('div', 'trend-avg-line');
+  avg.style.setProperty('--avg', String(Math.max(averageCents, 0) / max));
+  avg.setAttribute('aria-hidden', 'true');
+  chart.appendChild(avg);
+}
+
+function scrollChartToFocus(scroller: HTMLElement): void {
+  requestAnimationFrame(() => {
+    const focus = scroller.querySelector<HTMLElement>('.trend-col.is-focus');
+    if (!focus) {
+      scroller.scrollLeft = scroller.scrollWidth;
+      return;
+    }
+    const left = focus.offsetLeft - (scroller.clientWidth - focus.offsetWidth) / 2;
+    scroller.scrollLeft = Math.max(0, Math.min(left, scroller.scrollWidth - scroller.clientWidth));
+  });
+}
+
+function stackAriaLabel(period: TrendPeriod): string {
+  const name = formatPeriodLong(period.id);
+  if (period.gap) return `${name}: no data`;
+  const bits = [`${name}: ${formatChf(period.spendCents)}`];
+  for (const { key, cents } of periodTiers(period)) {
+    if (cents > 0) bits.push(`${SPEND_TIER_LABEL[key]} ${formatChf(cents)}`);
+  }
+  return bits.join(', ');
+}
+
+function fillStackTrack(track: HTMLElement, period: TrendPeriod, max: number): void {
+  if (period.gap || period.spendCents <= 0) {
+    const fill = el('span', 'trend-col-fill');
+    fill.style.height = period.gap ? '0' : '3px';
+    track.appendChild(fill);
+    return;
+  }
+  const stack = el('span', 'trend-col-stack');
+  stack.style.height = `${(period.spendCents / max) * 100}%`;
+  for (const { key, cents } of periodTiers(period)) {
+    if (cents <= 0) continue;
+    const seg = el('span', `trend-stack-seg is-${key}`);
+    seg.style.height = `${(cents / period.spendCents) * 100}%`;
+    stack.appendChild(seg);
+  }
+  track.appendChild(stack);
+}
+
+function fillSingleTrack(track: HTMLElement, cents: number, max: number, paintClass = ''): void {
+  const fill = el('span', `trend-col-fill${paintClass ? ` ${paintClass}` : ''}`);
+  fill.style.height = cents <= 0 ? '3px' : `${(Math.max(cents, 0) / max) * 100}%`;
+  track.appendChild(fill);
+}
+
+function renderTierLegend(includeOther: boolean): HTMLElement {
+  const legend = el('div', 'trend-legend');
+  legend.setAttribute('role', 'list');
+  const keys: SpendTier[] = includeOther ? ['need', 'want', 'gifting', 'other'] : ['need', 'want', 'gifting'];
+  for (const key of keys) {
+    const item = el('span', 'trend-legend-item');
+    item.setAttribute('role', 'listitem');
+    item.append(el('i', `trend-legend-swatch is-${key}`), document.createTextNode(SPEND_TIER_LABEL[key]));
+    legend.appendChild(item);
+  }
+  return legend;
+}
+
 function renderTrendHero(trends: Trends): HTMLElement {
   const hero = el('section', 'summary-hero trend-hero');
-  const focusName = formatMonthLong(trends.focusYm);
-  hero.appendChild(el('div', 'summary-metric-label', `Spent in ${focusName}`));
+  const essentials = trendChartMode === 'essentials';
+  const focusName = formatPeriodLong(trends.focusId);
+  hero.appendChild(el('div', 'summary-metric-label', `${essentials ? 'Essentials' : 'Spent'} in ${focusName}`));
   const amount = el('div', 'amount');
-  amount.append(el('span', 'amount-ccy', 'CHF'), el('span', 'amount-num', formatAmountNumber(trends.focus?.spendCents ?? 0)));
+  const focusCents = trends.focus ? periodAmount(trends.focus, trendChartMode) : 0;
+  amount.append(el('span', 'amount-ccy', 'CHF'), el('span', 'amount-num', formatAmountNumber(focusCents)));
   hero.appendChild(amount);
-  const compare = el('div', 'trend-compare');
-  const line = (label: string, baseline: number | null): void => {
-    if (baseline == null || !trends.focus) return;
+  const baseline = averageAmount(trends, trendChartMode);
+  if (baseline != null && trends.focus) {
+    const compare = el('div', 'trend-compare');
     const row = el('div', 'trend-compare-row');
-    row.append(el('span', '', label));
-    const delta = trends.focus.spendCents - baseline;
+    row.append(el('span', '', 'vs avg'));
+    const delta = focusCents - baseline;
     const chip = deltaChip(delta, baseline > 0 ? delta / baseline : null);
     if (chip) row.append(chip);
     compare.appendChild(row);
-  };
-  if (trends.previous) line(`vs ${formatMonthLong(trends.previous.ym)}`, trends.previous.spendCents);
-  line('vs average', trends.averageSpendCents);
-  if (compare.childElementCount > 0) hero.appendChild(compare);
+    hero.appendChild(compare);
+  }
   if (!trends.focus) {
-    hero.appendChild(el('p', 'trend-note', 'No data for this month yet.'));
-  } else if (currentMonth()?.state !== 'closed') {
+    const unit = trends.granularity === 'year' ? 'year' : 'month';
+    hero.appendChild(el('p', 'trend-note', `No data for this ${unit} yet.`));
+  } else if (trends.granularity === 'month' && currentMonth()?.state !== 'closed') {
     hero.appendChild(el('p', 'trend-note', 'Month still open: totals count saved categories only.'));
   }
   return hero;
@@ -1111,45 +1201,58 @@ function renderTrendHero(trends: Trends): HTMLElement {
 function renderTrendChart(trends: Trends): HTMLElement {
   const card = el('section', 'trend-card');
   const head = el('div', 'trend-card-head');
-  head.append(el('h2', 'trend-card-title', 'Spending by month'));
-  if (trends.averageSpendCents != null) {
-    head.append(el('span', 'trend-card-aside', `Avg ${formatChf(trends.averageSpendCents)}`));
-  }
+  const essentials = trendChartMode === 'essentials';
+  head.append(el('h2', 'trend-card-title', essentials ? 'Cost of living' : 'Total costs'));
+  head.appendChild(
+    segmented<TrendChartMode>(
+      'Chart',
+      [
+        { value: 'total', text: 'Total' },
+        { value: 'essentials', text: 'Essentials' }
+      ],
+      trendChartMode,
+      (value) => {
+        trendChartMode = value;
+        localStorage.setItem('trendChartMode', value);
+        renderTrends();
+      }
+    )
+  );
   card.appendChild(head);
-  const max = Math.max(...trends.months.map((m) => m.spendCents), trends.averageSpendCents ?? 0, 1);
+  const avg = averageAmount(trends, trendChartMode);
+  if (avg != null) card.appendChild(el('div', 'trend-card-avg', `Avg ${formatChf(avg)}`));
+  if (!essentials) card.appendChild(renderTierLegend(trendsHasOther(trends)));
+  const max = Math.max(...trends.periods.map((period) => periodAmount(period, trendChartMode)), avg ?? 0, 1);
   const scroller = el('div', 'trend-chart-scroll');
-  const chart = el('div', 'trend-chart');
-  chart.style.setProperty('--cols', String(trends.months.length));
-  if (trends.averageSpendCents != null) {
-    const avg = el('div', 'trend-avg-line');
-    avg.style.setProperty('--avg', String(Math.max(trends.averageSpendCents, 0) / max));
-    avg.setAttribute('aria-hidden', 'true');
-    chart.appendChild(avg);
-  }
-  trends.months.forEach((month, index) => {
-    const known = months.some((row) => row.ym === month.ym);
-    const col = el('button', `trend-col press${month.ym === trends.focusYm ? ' is-focus' : ''}${month.gap ? ' is-gap' : ''}`);
+  const chart = el('div', `trend-chart${essentials ? ' is-essentials' : ' is-stack'}`);
+  chart.style.setProperty('--cols', String(trends.periods.length));
+  if (avg != null) appendAvgLine(chart, avg, max);
+  const known = knownTrendYms();
+  trends.periods.forEach((period, index) => {
+    const selectable = ymForPeriod(period.id, known, selectedYm()) != null;
+    const col = el(
+      'button',
+      `trend-col press${period.id === trends.focusId ? ' is-focus' : ''}${period.gap ? ' is-gap' : ''}`
+    );
     col.type = 'button';
-    col.disabled = !known;
-    const name = formatMonthLong(month.ym);
-    col.setAttribute('aria-label', month.gap ? `${name}: no data` : `${name}: ${formatChf(month.spendCents)}`);
-    if (month.ym === trends.focusYm) col.setAttribute('aria-current', 'true');
+    col.disabled = !selectable;
+    const name = formatPeriodLong(period.id);
+    const cents = periodAmount(period, trendChartMode);
+    col.setAttribute(
+      'aria-label',
+      essentials ? (period.gap ? `${name}: no data` : `${name}: ${formatChf(cents)}`) : stackAriaLabel(period)
+    );
+    if (period.id === trends.focusId) col.setAttribute('aria-current', 'true');
     const track = el('span', 'trend-col-track');
-    const fill = el('span', 'trend-col-fill');
-    fill.style.height = month.gap ? '0' : `${(Math.max(month.spendCents, 0) / max) * 100}%`;
-    track.appendChild(fill);
-    const showYear = index === 0 || month.ym.endsWith('-01');
-    const label = el('span', 'trend-col-label', formatMonthShort(month.ym));
-    if (showYear) label.appendChild(el('small', '', `’${month.ym.slice(2, 4)}`));
-    col.append(track, label);
-    col.addEventListener('click', () => pickTrendMonth(month.ym));
+    if (essentials) fillSingleTrack(track, period.gap ? 0 : cents, max, 'is-need');
+    else fillStackTrack(track, period, max);
+    col.append(track, periodColumnLabel(period.id, index, trends.granularity));
+    col.addEventListener('click', () => pickTrendPeriod(period.id));
     chart.appendChild(col);
   });
   scroller.appendChild(chart);
   card.appendChild(scroller);
-  requestAnimationFrame(() => {
-    scroller.scrollLeft = scroller.scrollWidth;
-  });
+  scrollChartToFocus(scroller);
   return card;
 }
 
@@ -1161,9 +1264,12 @@ function renderTrendStats(trends: Trends): HTMLElement {
     if (sub) box.append(el('div', 'trend-stat-sub', sub));
     grid.appendChild(box);
   };
-  stat('Average', trends.averageSpendCents == null ? '—' : formatChf(trends.averageSpendCents), 'per month');
-  if (trends.highest) stat('Highest', formatChf(trends.highest.spendCents), formatMonthLong(trends.highest.ym));
-  if (trends.lowest) stat('Lowest', formatChf(trends.lowest.spendCents), formatMonthLong(trends.lowest.ym));
+  const avg = averageAmount(trends, trendChartMode);
+  const { highest, lowest } = chartExtrema(trends, trendChartMode);
+  const per = trends.granularity === 'year' ? 'per year' : 'per month';
+  stat('Average', avg == null ? '\u2014' : formatChf(avg), per);
+  if (highest) stat('Highest', formatChf(periodAmount(highest, trendChartMode)), formatPeriodCompact(highest.id));
+  if (lowest) stat('Lowest', formatChf(periodAmount(lowest, trendChartMode)), formatPeriodCompact(lowest.id));
   return grid;
 }
 
@@ -1173,18 +1279,18 @@ function renderCashFlow(trends: Trends): HTMLElement | null {
   const head = el('div', 'trend-card-head');
   head.append(el('h2', 'trend-card-title', 'Income vs spending'));
   card.appendChild(head);
-  const present = trends.months.filter((m) => !m.gap);
-  const max = Math.max(...present.map((m) => Math.max(m.incomeCents, m.spendCents)), 1);
+  const present = trends.periods.filter((period) => !period.gap);
+  const max = Math.max(...present.map((period) => Math.max(period.incomeCents, period.spendCents)), 1);
   const list = el('div', 'cashflow');
-  for (const month of [...present].reverse()) {
-    const row = el('div', `cashflow-row${month.ym === trends.focusYm ? ' is-focus' : ''}`);
+  for (const period of [...present].reverse()) {
+    const row = el('div', `cashflow-row${period.id === trends.focusId ? ' is-focus' : ''}`);
     const top = el('div', 'cashflow-top');
-    top.append(el('span', 'cashflow-month', formatMonthLong(month.ym)));
-    const net = el('span', `cashflow-net${month.netCents >= 0 ? ' accept' : ' warn'}`);
+    top.append(el('span', 'cashflow-month', formatPeriodLong(period.id)));
+    const net = el('span', `cashflow-net${period.netCents >= 0 ? ' accept' : ' warn'}`);
     net.textContent =
-      month.incomeCents > 0
-        ? `${month.netCents >= 0 ? 'Saved' : 'Overspent'} ${formatChf(Math.abs(month.netCents))}` +
-          (month.savingsRate != null ? ` · ${Math.round(month.savingsRate * 100)}%` : '')
+      period.incomeCents > 0
+        ? `${period.netCents >= 0 ? 'Saved' : 'Overspent'} ${formatChf(Math.abs(period.netCents))}` +
+          (period.savingsRate != null ? ` · ${Math.round(period.savingsRate * 100)}%` : '')
         : 'No income recorded';
     top.append(net);
     const bars = el('div', 'cashflow-bars');
@@ -1196,8 +1302,8 @@ function renderCashFlow(trends: Trends): HTMLElement | null {
       line.querySelector('.cashflow-bar-track')!.appendChild(fill);
       bars.appendChild(line);
     };
-    bar('in', month.incomeCents, 'In');
-    bar('out', month.spendCents, 'Out');
+    bar('in', period.incomeCents, 'In');
+    bar('out', period.spendCents, 'Out');
     row.append(top, bars);
     list.appendChild(row);
   }
@@ -1210,7 +1316,7 @@ function renderMovers(trends: Trends): HTMLElement | null {
   if (up.length === 0 && down.length === 0) return null;
   const card = el('section', 'trend-card');
   const head = el('div', 'trend-card-head');
-  head.append(el('h2', 'trend-card-title', 'Biggest changes'), el('span', 'trend-card-aside', `vs ${baselineName(trends)}`));
+  head.append(el('h2', 'trend-card-title', 'Biggest changes'), el('span', 'trend-card-aside', 'vs avg'));
   card.appendChild(head);
   const list = el('div', 'movers');
   for (const row of [...up, ...down]) {
@@ -1219,7 +1325,7 @@ function renderMovers(trends: Trends): HTMLElement | null {
     const text = el('div', 'mover-text');
     text.append(el('div', 'mover-name', row.label));
     text.append(
-      el('div', 'mover-sub', `${formatAmountNumber(row.baselineCents ?? 0)} → ${formatAmountNumber(row.focusCents)}`)
+      el('div', 'mover-sub', `${formatAmountNumber(row.baselineCents ?? 0)} \u2192 ${formatAmountNumber(row.focusCents)}`)
     );
     item.append(avatar, text);
     const chip = deltaChip(row.deltaCents, row.deltaRatio);
@@ -1230,17 +1336,52 @@ function renderMovers(trends: Trends): HTMLElement | null {
   return card;
 }
 
-function sparkline(row: TrendRow, focusYm: string): HTMLElement {
+function sparkline(row: TrendRow, focusId: string): HTMLElement {
   const spark = el('div', 'spark');
   spark.setAttribute('aria-hidden', 'true');
-  const max = Math.max(...row.byMonth.map((m) => m.cents ?? 0), 1);
-  for (const point of row.byMonth) {
-    const bar = el('span', `spark-bar${point.ym === focusYm ? ' is-focus' : ''}${point.cents == null ? ' is-gap' : ''}`);
+  const max = Math.max(...row.byPeriod.map((point) => point.cents ?? 0), 1);
+  for (const point of row.byPeriod) {
+    const bar = el('span', `spark-bar${point.id === focusId ? ' is-focus' : ''}${point.cents == null ? ' is-gap' : ''}`);
     bar.style.height = `${Math.max(((point.cents ?? 0) / max) * 100, point.cents ? 6 : 0)}%`;
     spark.appendChild(bar);
   }
   applyCategoryPaint(spark, paintForCategory(row.paintId));
   return spark;
+}
+
+function renderCategoryChart(row: TrendRow, trends: Trends): HTMLElement {
+  const wrap = el('div', 'trend-group-chart');
+  const avg = row.baselineCents;
+  if (avg != null) wrap.appendChild(el('div', 'trend-cat-avg', `Avg ${formatChf(avg)}`));
+  const max = Math.max(...row.byPeriod.map((point) => point.cents ?? 0), avg ?? 0, 1);
+  const scroller = el('div', 'trend-chart-scroll');
+  const chart = el('div', 'trend-chart is-cat');
+  chart.style.setProperty('--cols', String(row.byPeriod.length));
+  applyCategoryPaint(chart, paintForCategory(row.paintId));
+  if (avg != null) appendAvgLine(chart, avg, max);
+  const known = knownTrendYms();
+  const gapIds = new Set(trends.periods.filter((period) => period.gap).map((period) => period.id));
+  row.byPeriod.forEach((point, index) => {
+    const gap = point.cents == null || gapIds.has(point.id);
+    const selectable = ymForPeriod(point.id, known, selectedYm()) != null;
+    const col = el('button', `trend-col press${point.id === trends.focusId ? ' is-focus' : ''}${gap ? ' is-gap' : ''}`);
+    col.type = 'button';
+    col.disabled = !selectable;
+    const name = formatPeriodLong(point.id);
+    const cents = point.cents ?? 0;
+    col.setAttribute('aria-label', gap ? `${name}: no data` : `${name}: ${formatChf(cents)}`);
+    if (point.id === trends.focusId) col.setAttribute('aria-current', 'true');
+    const value = el('span', 'trend-col-value', gap ? '' : formatChartValue(cents));
+    const track = el('span', 'trend-col-track');
+    fillSingleTrack(track, gap ? 0 : cents, max, 'is-cat');
+    col.append(value, track, periodColumnLabel(point.id, index, trends.granularity));
+    col.addEventListener('click', () => pickTrendPeriod(point.id));
+    chart.appendChild(col);
+  });
+  scroller.appendChild(chart);
+  wrap.appendChild(scroller);
+  scrollChartToFocus(scroller);
+  return wrap;
 }
 
 function trendRowButton(row: TrendRow, trends: Trends, opts: { avatar: boolean; expanded?: boolean; onToggle?: () => void }): HTMLElement {
@@ -1257,11 +1398,11 @@ function trendRowButton(row: TrendRow, trends: Trends, opts: { avatar: boolean; 
   const bottom = el('div', 'trend-row-bottom');
   const chip = deltaChip(row.deltaCents, row.deltaRatio, { compact: true });
   bottom.append(
-    el('span', 'trend-row-base', row.baselineCents == null ? 'No earlier data' : `${trends.baseline === 'previous' ? 'Prev' : 'Avg'} ${formatChf(row.baselineCents)}`)
+    el('span', 'trend-row-base', row.baselineCents == null ? '\u2014' : `Avg ${formatChf(row.baselineCents)}`)
   );
   if (chip) bottom.append(chip);
   body.append(top, bottom);
-  node.append(body, sparkline(row, trends.focusYm));
+  node.append(body, sparkline(row, trends.focusId));
   return node;
 }
 
@@ -1279,9 +1420,12 @@ function renderTrendGroup(row: TrendRow, trends: Trends): HTMLElement {
     })
   );
   if (expanded) {
+    const detail = el('div', 'trend-group-detail');
+    detail.appendChild(renderCategoryChart(row, trends));
     const children = el('div', 'trend-children');
     for (const leaf of row.leaves) children.appendChild(trendRowButton(leaf, trends, { avatar: false }));
-    item.appendChild(children);
+    detail.appendChild(children);
+    item.appendChild(detail);
   }
   return item;
 }
@@ -1291,21 +1435,6 @@ function renderTrendCategories(trends: Trends): HTMLElement {
   const head = el('div', 'trend-card-head');
   head.append(el('h2', 'trend-card-title', 'Categories'));
   card.appendChild(head);
-  card.appendChild(
-    segmented<TrendBaseline>(
-      'Compare with',
-      [
-        { value: 'previous', text: 'vs previous month' },
-        { value: 'average', text: 'vs average' }
-      ],
-      trendBaseline,
-      (value) => {
-        trendBaseline = value;
-        localStorage.setItem('trendBaseline', value);
-        renderTrends();
-      }
-    )
-  );
   if (trends.groups.length === 0) {
     card.appendChild(el('div', 'empty', 'No categorised spending in this range.'));
     return card;
@@ -1323,11 +1452,7 @@ function trendKey(range: { from: string; to: string }): string {
 function currentTrendRange(): { from: string; to: string } | null {
   const ym = selectedYm();
   if (!ym) return null;
-  return trendRange(
-    months.map((row) => row.ym),
-    ym,
-    trendSpan
-  );
+  return trendRange(knownTrendYms(), ym, trendGranularity === 'year' ? 'all' : trendSpan);
 }
 
 async function loadTrends(): Promise<void> {
@@ -1359,17 +1484,31 @@ function renderTrends(): void {
   trendsEl.replaceChildren();
   const toolbar = el('div', 'trend-toolbar');
   toolbar.appendChild(
-    segmented<TrendSpan>(
-      'Range',
-      TREND_SPANS.map((span) => ({ value: span, text: trendSpanLabel(span) })),
-      trendSpan,
+    segmented<TrendGranularity>(
+      'Granularity',
+      TREND_GRANULARITIES.map((value) => ({ value, text: value === 'month' ? 'Month' : 'Year' })),
+      trendGranularity,
       (value) => {
-        trendSpan = value;
-        localStorage.setItem('trendSpan', String(value));
+        trendGranularity = value;
+        localStorage.setItem('trendGranularity', value);
         renderTrends();
       }
     )
   );
+  if (trendGranularity === 'month') {
+    toolbar.appendChild(
+      segmented<TrendSpan>(
+        'Range',
+        TREND_SPANS.map((span) => ({ value: span, text: trendSpanLabel(span) })),
+        trendSpan,
+        (value) => {
+          trendSpan = value;
+          localStorage.setItem('trendSpan', String(value));
+          renderTrends();
+        }
+      )
+    );
+  }
   trendsEl.appendChild(toolbar);
   if (!range) {
     trendsEl.appendChild(el('div', 'empty', 'No months yet.'));
@@ -1380,8 +1519,8 @@ function renderTrends(): void {
     void loadTrends();
     return;
   }
-  const trends = buildTrends(trendReport.report, categories, selectedYm(), trendBaseline);
-  const present = trends.months.filter((m: TrendMonth) => !m.gap);
+  const trends = buildTrends(trendReport.report, categories, selectedYm(), trendGranularity);
+  const present = trends.periods.filter((period) => !period.gap);
   if (present.length === 0) {
     trendsEl.appendChild(el('div', 'empty', 'No spending recorded in this range.'));
     return;

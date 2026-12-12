@@ -69,6 +69,10 @@
   --fab-size: 56px;
   --fab-gap: 16px;
   --row-action-w: 88px;
+  --tier-need: #1d4ed8;
+  --tier-want: #c2780a;
+  --tier-gifting: #6d28d9;
+  --tier-other: #64748b;
   color-scheme: light;
 }
 
@@ -1251,7 +1255,10 @@ button.breakdown-tx {
 
 .trend-toolbar {
   display: flex;
-  justify-content: flex-start;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
 }
 
 .segmented {
@@ -1265,8 +1272,14 @@ button.breakdown-tx {
   background: var(--color-surface-2);
 }
 
-.trend-card .segmented {
-  margin: 0 4px 8px;
+.trend-card-head .segmented {
+  flex: none;
+  margin: 0;
+}
+
+.trend-card-head .segmented-btn {
+  min-height: 32px;
+  padding: 0 12px;
 }
 
 .segmented-thumb {
@@ -1379,7 +1392,7 @@ button.breakdown-tx {
 .trend-card-head {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
   padding: 0 4px 12px;
 }
@@ -1390,11 +1403,63 @@ button.breakdown-tx {
   letter-spacing: -0.02em;
 }
 
-.trend-card-aside {
+.trend-card-aside,
+.trend-card-avg,
+.trend-cat-avg {
   font-size: var(--fs-xs);
   font-weight: 650;
   color: var(--color-ink-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.trend-card-avg,
+.trend-cat-avg {
+  padding: 0 4px 8px;
+}
+
+.trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 0 4px 10px;
+}
+
+.trend-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--color-ink-muted);
+}
+
+.trend-legend-swatch {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--color-ink-faint);
+}
+
+.trend-legend-swatch.is-need,
+.trend-stack-seg.is-need,
+.trend-col-fill.is-need {
+  background: var(--tier-need);
+}
+
+.trend-legend-swatch.is-want,
+.trend-stack-seg.is-want {
+  background: var(--tier-want);
+}
+
+.trend-legend-swatch.is-gifting,
+.trend-stack-seg.is-gifting {
+  background: var(--tier-gifting);
+}
+
+.trend-legend-swatch.is-other,
+.trend-stack-seg.is-other {
+  background: var(--tier-other);
 }
 
 .trend-chart-scroll {
@@ -1407,6 +1472,8 @@ button.breakdown-tx {
 }
 
 .trend-chart {
+  --chart-label: 28px;
+  --chart-value: 0px;
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--cols, 6), minmax(36px, 1fr));
@@ -1416,16 +1483,26 @@ button.breakdown-tx {
   height: 180px;
 }
 
+.trend-chart.is-cat {
+  --chart-value: 16px;
+  grid-template-columns: repeat(var(--cols, 6), minmax(40px, 1fr));
+  height: 196px;
+}
+
 .trend-avg-line {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(28px + (100% - 28px) * var(--avg, 0));
+  bottom: calc(var(--chart-label) + (100% - var(--chart-label) - var(--chart-value)) * var(--avg, 0));
   height: 0;
   border-top: 2px dashed var(--color-ink-faint);
-  opacity: 0.55;
+  opacity: 0.7;
   pointer-events: none;
   z-index: 1;
+}
+
+.trend-col-fill.is-cat {
+  background: var(--cat-bar, var(--color-accent));
 }
 
 .trend-col {
@@ -1447,39 +1524,89 @@ button.breakdown-tx {
   cursor: default;
 }
 
+.trend-col-value {
+  height: var(--chart-value);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-muted);
+  text-align: center;
+  line-height: 16px;
+  overflow: hidden;
+}
+
+.trend-col.is-focus .trend-col-value {
+  color: var(--color-accent);
+}
+
 .trend-col-track {
   flex: 1;
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  min-height: 0;
 }
 
-.trend-col-fill {
+.trend-col-fill,
+.trend-col-stack {
   display: block;
   width: min(100%, 28px);
   min-height: 3px;
   border-radius: 10px 10px 4px 4px;
   background: #d3d8e0;
-  transition: height 260ms var(--ease-out), background 160ms;
+  transition: height 260ms var(--ease-out), background 160ms, opacity 160ms;
 }
 
-.trend-col:hover:not(:disabled, .is-focus) .trend-col-fill {
+.trend-col-stack {
+  display: flex;
+  flex-direction: column-reverse;
+  overflow: hidden;
+  background: transparent;
+  opacity: 0.55;
+}
+
+.trend-stack-seg {
+  width: 100%;
+  min-height: 2px;
+}
+
+.trend-col:hover:not(:disabled, .is-focus) .trend-col-fill:not(.is-need, .is-cat) {
   background: #bfc6d1;
 }
 
-.trend-col.is-focus .trend-col-fill {
+.trend-col.is-focus .trend-col-fill:not(.is-need, .is-cat) {
   background: var(--color-accent);
 }
 
-.trend-col.is-gap .trend-col-fill {
+.trend-col.is-focus .trend-col-stack {
+  opacity: 1;
+}
+
+.trend-col:not(.is-focus) .trend-col-fill.is-need,
+.trend-col:not(.is-focus) .trend-col-fill.is-cat {
+  opacity: 0.45;
+}
+
+.trend-col.is-focus .trend-col-fill.is-need {
+  background: var(--tier-need);
+  opacity: 1;
+}
+
+.trend-col.is-focus .trend-col-fill.is-cat {
+  opacity: 1;
+}
+
+.trend-col.is-gap .trend-col-fill,
+.trend-col.is-gap .trend-col-stack {
   min-height: 12px;
   height: 12px;
   background: transparent;
   border: 2px dashed var(--color-line);
+  opacity: 1;
 }
 
 .trend-col-label {
-  height: 28px;
+  height: var(--chart-label);
   padding-top: 6px;
   font-size: 11px;
   font-weight: 700;
@@ -1686,6 +1813,18 @@ button.trend-row:focus:not(:focus-visible) {
 
 .trend-row.is-leaf {
   padding: 10px 4px 10px 16px;
+}
+
+.trend-group-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 0 8px;
+}
+
+.trend-group-chart {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .trend-children {
@@ -2284,6 +2423,7 @@ dialog.sheet-closing::backdrop {
 
   .row-swipe > .row,
   .trend-col-fill,
+  .trend-col-stack,
   .segmented-thumb {
     transition: none;
   }
