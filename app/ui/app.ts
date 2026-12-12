@@ -87,6 +87,7 @@ import {
   isWarnFlag,
   localIsoDate,
   merchantInitials,
+  shortGitSha,
   sourceLabel
 } from './format.js';
 import {
@@ -131,7 +132,7 @@ import {
   type Trends
 } from './trends.js';
 
-type View = 'list' | 'summary' | 'trends' | 'bills' | 'settings';
+type View = 'list' | 'summary' | 'trends' | 'bills';
 type PickerTarget = 'change' | 'change-part' | 'split-a' | 'split-b' | 'split-part' | 'bill' | 'manual';
 type ManualSource = 'cash' | 'twint';
 
@@ -168,16 +169,14 @@ const views: Record<View, HTMLElement> = {
   list: $('list-view'),
   summary: $('summary-view'),
   trends: $('trends-view'),
-  bills: $('bills-view'),
-  settings: $('settings-view')
+  bills: $('bills-view')
 };
 
 const titles: Record<View, string> = {
   list: 'Review',
   summary: 'Month',
   trends: 'Trends',
-  bills: 'Bills',
-  settings: 'Settings'
+  bills: 'Bills'
 };
 
 const addEntryEl = $<HTMLButtonElement>('add-entry');
@@ -400,20 +399,26 @@ function setView(next: View): void {
     if (on) btn.setAttribute('aria-current', 'page');
     else btn.removeAttribute('aria-current');
   });
-  if (controlsEl) controlsEl.hidden = next === 'bills' || next === 'settings';
+  if (controlsEl) controlsEl.hidden = next === 'bills';
   if (chipsEl) chipsEl.hidden = next === 'trends';
   addBillEl.hidden = next !== 'bills';
   addEntryEl.hidden = next !== 'list';
-  if (next === 'settings') void loadBuildStamp();
 }
 
 async function loadBuildStamp(): Promise<void> {
   const el = $('build-stamp');
+  const apply = (gitSha: string, buildDate: string): void => {
+    const full = formatBuildStamp(gitSha, buildDate);
+    el.textContent = shortGitSha(gitSha);
+    el.title = full;
+    if (full) el.setAttribute('aria-label', full);
+    else el.removeAttribute('aria-label');
+  };
   try {
     const info = await getVersion();
-    el.textContent = formatBuildStamp(info.git_sha, info.build_date);
+    apply(info.git_sha, info.build_date);
   } catch {
-    el.textContent = formatBuildStamp('dev', 'dev');
+    apply('dev', 'dev');
   }
 }
 
@@ -3016,13 +3021,7 @@ async function onBillAction(id: string): Promise<void> {
 document.querySelectorAll<HTMLButtonElement>('.tab-bar .tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     const next = btn.dataset.view;
-    if (
-      next === 'list' ||
-      next === 'summary' ||
-      next === 'trends' ||
-      next === 'bills' ||
-      next === 'settings'
-    ) {
+    if (next === 'list' || next === 'summary' || next === 'trends' || next === 'bills') {
       setView(next);
       if (next === 'list') renderList();
       if (next === 'summary') renderSummary();
@@ -3155,4 +3154,5 @@ function registerServiceWorker(): void {
 void load().catch((err) => {
   showMessage(err instanceof Error ? err.message : 'Failed to load', 'error');
 });
+void loadBuildStamp();
 registerServiceWorker();

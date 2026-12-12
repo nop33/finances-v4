@@ -22,6 +22,7 @@
         <div class="topbar-actions">
           <button type="button" id="add-bill" class="text-btn press" hidden>+ Add bill</button>
           <button type="button" id="undo" class="text-btn press" hidden>Undo</button>
+          <p id="build-stamp" class="build-stamp" aria-live="polite"></p>
           <button type="button" id="refresh" class="icon-btn press" aria-label="Refresh"></button>
         </div>
       </div>
@@ -57,12 +58,6 @@
       <section id="bills-view" class="view" hidden aria-label="Bills">
         <div id="bills" class="bills"></div>
       </section>
-
-      <section id="settings-view" class="view" hidden aria-label="Settings">
-        <div class="settings">
-          <p id="build-stamp" class="build-stamp"></p>
-        </div>
-      </section>
     </main>
 
     <nav class="tab-bar" aria-label="Main">
@@ -81,10 +76,6 @@
       <button type="button" class="tab press" data-view="bills">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-2-1-2 1-2-1-2 1-2-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8h6M9 12h6M9 16h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         Bills
-      </button>
-      <button type="button" class="tab press" data-view="settings">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5v2.1M12 18.4v2.1M3.5 12h2.1M18.4 12h2.1M6.2 6.2l1.5 1.5M16.3 16.3l1.5 1.5M6.2 17.8l1.5-1.5M16.3 7.7l1.5-1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        Settings
       </button>
     </nav>
     <button type="button" id="add-entry" class="fab press" aria-label="Add entry"></button>
