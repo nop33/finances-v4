@@ -380,19 +380,6 @@ test('rehearsal: synthetic Drive folder through ingest, review, close, mirror, s
     assert.equal(first.countedCents, 110140);
     assert.equal(getMonth(db, MONTH)?.state, 'closed');
 
-    const locked = await agentCall(origin, TOKEN, [], '/agent/v1/manual-entries', {
-      method: 'POST',
-      body: {
-        booked_on: '2026-10-21',
-        merchant_raw: 'Closed Example',
-        amount_cents: 100,
-        currency: 'CHF'
-      }
-    });
-    assert.equal(locked.status, 409);
-    const lockedErr = locked.json as { error: { code: string } };
-    assert.equal(lockedErr.error.code, 'month_closed');
-
     const second = await runLoop(origin, TOKEN, db, driveDir, backupDir);
     assert.equal(second.closeStatus, 'already_closed');
     assert.equal(second.closeVersion, first.closeVersion);
@@ -405,6 +392,20 @@ test('rehearsal: synthetic Drive folder through ingest, review, close, mirror, s
     assert.equal(second.countedCents, first.countedCents);
     assert.equal(getMonth(db, MONTH)?.state, 'closed');
     assert.equal(getMonth(db, MONTH)?.currentVersion, 1);
+
+    const closedWrite = await agentCall(origin, TOKEN, [], '/agent/v1/manual-entries', {
+      method: 'POST',
+      body: {
+        booked_on: '2026-10-21',
+        merchant_raw: 'Closed Example',
+        amount_cents: 100,
+        currency: 'CHF'
+      }
+    });
+    assert.equal(closedWrite.status, 200);
+    const closedBody = closedWrite.json as { transaction: { booked_on: string } };
+    assert.equal(closedBody.transaction.booked_on, '2026-10-21');
+    assert.equal(getMonth(db, MONTH)?.state, 'closed');
 
     const used = [...new Set([...first.routes, ...second.routes].map(routeMention))];
     for (const route of used) {

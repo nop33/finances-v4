@@ -338,7 +338,7 @@ test('ingest sha256 mismatch is 400; bad json and unknown fields are 400 with de
   });
 });
 
-test('close happy path, already_closed, blockers 409, and month_closed 409', async () => {
+test('close happy path, already_closed, blockers 409, and writes still succeed when closed', async () => {
   await withServer(async ({ origin, token, db }) => {
     seedCloseable(db);
     const decided = await call(origin, '/agent/v1/decisions', {
@@ -381,22 +381,27 @@ test('close happy path, already_closed, blockers 409, and month_closed 409', asy
         items: [
           {
             tx_id: 'tx-cafe',
-            expected_rev: 0,
+            expected_rev: decisionBody.decisions[0]?.rev ?? 0,
             verdict: { type: 'category', category: 'snacks' }
           }
         ]
       }
     });
-    assert.equal(decideClosed.status, 409);
-    assert.equal(envelopeOf(decideClosed.json).code, 'month_closed');
+    assert.equal(decideClosed.status, 200);
+    const decideClosedBody = decideClosed.json as {
+      decisions: Array<{ verdict: { type: string; category?: string } }>;
+    };
+    assert.equal(decideClosedBody.decisions[0]?.verdict.type, 'category');
+    assert.equal(decideClosedBody.decisions[0]?.verdict.category, 'snacks');
 
     const manualClosed = await call(origin, '/agent/v1/manual-entries', {
       method: 'POST',
       token,
       body: { booked_on: '2024-10-21', merchant_raw: 'Shop Example', amount_cents: 400 }
     });
-    assert.equal(manualClosed.status, 409);
-    assert.equal(envelopeOf(manualClosed.json).code, 'month_closed');
+    assert.equal(manualClosed.status, 200);
+    const manualClosedBody = manualClosed.json as { transaction: { id: string; booked_on: string } };
+    assert.equal(manualClosedBody.transaction.booked_on, '2024-10-21');
   });
 });
 

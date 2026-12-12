@@ -7,13 +7,11 @@ import type { Db } from '../store/connection.js';
 import { runInTransaction } from '../store/connection.js';
 import {
   assertMonthNotAggregate,
-  assertMonthOpen,
   getImportBatchBySha256,
   getRawTransaction,
   insertImportBatch,
   insertImportBatchDates,
   insertRawTransaction,
-  isMonthClosed,
   listFxMissing,
   listRawBySourceAccount,
   updateRawTransaction
@@ -87,10 +85,6 @@ function asBuffer(bytes: Uint8Array | Buffer): Buffer {
 
 function monthOf(bookedOn: string): string {
   return yearMonth(bookedOn.slice(0, 7));
-}
-
-function isClosedMonth(db: Db, bookedOn: string): boolean {
-  return isMonthClosed(db, monthOf(bookedOn));
 }
 
 function sourceFromRows(rows: ParsedRow[], fileName: string, bytes: Buffer): string {
@@ -237,23 +231,19 @@ export async function ingestFile(db: Db, file: IngestFile, fx: FxPort): Promise<
   const presentIds = new Set(assigned.map((item) => item.id));
   const memo = new Map<string, FxRate | null>();
   const pendingRates: FxRate[] = [];
-  const prepared: Array<{ incoming: RawTransaction; closed: boolean }> = [];
+  const prepared: RawTransaction[] = [];
 
   for (const item of assigned) {
-    const closed = isClosedMonth(db, item.row.date);
-    const rate = closed
-      ? null
-      : await resolveRate(db, fx, item.row.date, item.row.originalCurrency, memo, pendingRates);
-    prepared.push({
-      incoming: toRaw(
+    const rate = await resolveRate(db, fx, item.row.date, item.row.originalCurrency, memo, pendingRates);
+    prepared.push(
+      toRaw(
         item.id,
         item.row,
         digest,
         'import',
         convertOriginal(item.row.originalAmountCents, item.row.originalCurrency, rate)
-      ),
-      closed
-    });
+      )
+    );
   }
 
   const dates = [...new Set(kept.map((row) => row.date))].sort();
@@ -290,26 +280,22 @@ export async function ingestFile(db: Db, file: IngestFile, fx: FxPort): Promise<
     const posted: RawTransaction[] = [];
     const seenIds = new Set(presentIds);
     const usedPending = new Set<string>();
-    for (const item of prepared) {
-      if (item.closed) {
-        stats.rejected_closed_month++;
-        continue;
-      }
-      if (!item.incoming.pending && !getRawTransaction(db, item.incoming.id)) {
-        const match = findUniquePendingSupersede(db, item.incoming, seenIds, usedPending);
+    for (const incoming of prepared) {
+      if (!incoming.pending && !getRawTransaction(db, incoming.id)) {
+        const match = findUniquePendingSupersede(db, incoming, seenIds, usedPending);
         if (match) {
           usedPending.add(match.id);
           seenIds.add(match.id);
-          const superseded = applyPendingSupersede(match, item.incoming);
+          const superseded = applyPendingSupersede(match, incoming);
           updateRawTransaction(db, superseded);
           stats.updated++;
           posted.push(superseded);
           continue;
         }
       }
-      const kind = upsertRow(db, item.incoming);
+      const kind = upsertRow(db, incoming);
       stats[kind]++;
-      const stored = getRawTransaction(db, item.incoming.id);
+      const stored = getRawTransaction(db, incoming.id);
       if (stored && !stored.pending) posted.push(stored);
     }
 
@@ -370,7 +356,6 @@ export async function addManualEntry(db: Db, input: ManualEntry, fx: FxPort): Pr
   const source = input.source ?? 'manual';
   const account = input.account ?? '';
   assertMonthNotAggregate(db, monthOf(bookedOn));
-  assertMonthOpen(db, monthOf(bookedOn));
   const ordinal =
     listRawBySourceAccount(db, source, account).filter(
       (tx) =>

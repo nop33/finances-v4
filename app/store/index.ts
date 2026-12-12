@@ -53,7 +53,6 @@ export {
 export { getFxRate, saveFxRate } from './repos/fx.js';
 export {
   assertMonthNotAggregate,
-  assertMonthOpen,
   getLatestMonthClose,
   getMonth,
   insertMonth,
@@ -100,7 +99,6 @@ export {
   type StoredCategory
 } from './repos/category.js';
 export {
-  assertBillWriteOpen,
   listAcks,
   listBillsAsOf,
   listBillVersions,

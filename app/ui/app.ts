@@ -13,7 +13,6 @@ import {
   getQueue,
   getReport,
   getVersion,
-  isMonthClosedError,
   listBills,
   listCategories,
   listMonths,
@@ -136,7 +135,6 @@ type PickerTarget = 'change' | 'change-part' | 'split-a' | 'split-b' | 'split-pa
 type ManualSource = 'cash' | 'twint';
 
 const monthEl = $<HTMLSelectElement>('month');
-const closedEl = $('closed');
 const messageEl = $('message');
 const undoEl = $<HTMLButtonElement>('undo');
 const refreshEl = $<HTMLButtonElement>('refresh');
@@ -265,10 +263,6 @@ function currentMonth(): MonthRow | undefined {
   return months.find((row) => row.ym === selectedYm());
 }
 
-function monthClosed(): boolean {
-  return currentMonth()?.state === 'closed';
-}
-
 function remember(id = 'just-one'): boolean {
   const el = document.getElementById(id);
   return !(el instanceof HTMLInputElement && el.checked);
@@ -343,34 +337,33 @@ function showBillError(text: string): void {
 }
 
 function applyDisabled(): void {
-  const writes = monthClosed() || busy;
-  undoEl.disabled = writes || lastUndo === null;
+  undoEl.disabled = busy || lastUndo === null;
   addEntryEl.disabled = busy;
   manualSubmitEl.disabled = busy;
   for (const id of ['just-one', 'sheet-just-one']) {
     const justOne = document.getElementById(id);
-    if (justOne instanceof HTMLInputElement) justOne.disabled = writes;
+    if (justOne instanceof HTMLInputElement) justOne.disabled = busy;
   }
-  for (const btn of detailActions.querySelectorAll('button')) btn.disabled = writes;
+  for (const btn of detailActions.querySelectorAll('button')) btn.disabled = busy;
   for (const btn of billActions.querySelectorAll('button')) btn.disabled = busy;
   addBillEl.disabled = busy;
   const ack = document.getElementById('btn-ack');
   if (ack instanceof HTMLButtonElement) {
     const flag = sheetCard?.kind === 'fixed_flag' ? sheetCard : undefined;
-    ack.disabled = writes || Boolean(flag?.ack);
+    ack.disabled = busy || Boolean(flag?.ack);
   }
-  splitSave.disabled = writes || (splitEl.open && splitMode === 'custom' && !customSplitBalanced());
+  splitSave.disabled = busy || (splitEl.open && splitMode === 'custom' && !customSplitBalanced());
   const noteSave = document.getElementById('note-save');
-  if (noteSave instanceof HTMLButtonElement) noteSave.disabled = writes;
+  if (noteSave instanceof HTMLButtonElement) noteSave.disabled = busy;
   for (const id of ['btn-unlink', 'btn-add-reason']) {
     const extra = document.getElementById(id);
-    if (extra instanceof HTMLButtonElement) extra.disabled = writes;
+    if (extra instanceof HTMLButtonElement) extra.disabled = busy;
   }
   for (const root of [listEl, detailBody]) {
     for (const btn of root.querySelectorAll<HTMLButtonElement>(
       'button.part-chip, button.row-action-split, button.row-avatar, button.row-cat'
     )) {
-      btn.disabled = writes;
+      btn.disabled = busy;
     }
   }
 }
@@ -381,11 +374,6 @@ function setBusy(next: boolean): void {
 }
 
 function handleWriteError(err: unknown): void {
-  if (isMonthClosedError(err)) {
-    showMessage('This month is closed.', 'error');
-    closedEl.hidden = false;
-    return;
-  }
   showMessage(err instanceof Error ? err.message : 'Request failed', 'error');
 }
 
@@ -716,7 +704,7 @@ function renderListTx(card: TxCardJson): HTMLElement {
   ident.appendChild(title);
   if (!split) {
     const cat = rowCategoryName(verdict, card);
-    cat.disabled = monthClosed() || busy;
+    cat.disabled = busy;
     bindOpenPicker(cat, card);
     ident.appendChild(cat);
   }
@@ -749,13 +737,13 @@ function renderListTx(card: TxCardJson): HTMLElement {
   amt.textContent = formatSignedChf(cents);
   end.appendChild(amt);
   appendTxShare(end, card, 'row');
-  if (avatar instanceof HTMLButtonElement) avatar.disabled = monthClosed() || busy;
+  if (avatar instanceof HTMLButtonElement) avatar.disabled = busy;
   main.append(avatar, ident, end);
   node.appendChild(main);
   if (split) {
     const parts = document.createElement('div');
     parts.className = 'row-parts';
-    appendSplitParts(parts, card, verdict.parts, monthClosed() || busy);
+    appendSplitParts(parts, card, verdict.parts, busy);
     node.appendChild(parts);
   }
 
@@ -768,7 +756,7 @@ function renderListTx(card: TxCardJson): HTMLElement {
   splitBtn.type = 'button';
   splitBtn.className = 'row-action row-action-split press';
   splitBtn.setAttribute('aria-label', `Split ${card.tx.merchant_raw}`);
-  splitBtn.disabled = monthClosed() || busy;
+  splitBtn.disabled = busy;
   const icon = document.createElement('span');
   icon.className = 'row-action-icon';
   icon.appendChild(createLucideIcon('scissors'));
@@ -809,7 +797,7 @@ function renderFlagRow(card: FlagCardJson): HTMLElement {
     update.type = 'button';
     update.className = 'row-update press';
     update.textContent = 'Update bill from this month';
-    update.disabled = monthClosed() || busy;
+    update.disabled = busy;
     update.addEventListener('click', (e) => {
       e.stopPropagation();
       void updateFlagBill(card);
@@ -1480,7 +1468,7 @@ function renderDetail(): void {
 
   const verdict = activeVerdict(card);
   if (verdict.type === 'split') {
-    appendSplitParts(detailBody, card, verdict.parts, monthClosed() || busy);
+    appendSplitParts(detailBody, card, verdict.parts, busy);
   } else {
     const chip = categoryChip(verdict, { button: true, id: 'btn-chip-category' });
     detailBody.appendChild(chip);
@@ -1611,7 +1599,6 @@ async function reload(): Promise<void> {
   const [queue, ledger] = await Promise.all([getQueue(ym, 'full'), getLedger(ym)]);
   cards = queue.cards;
   ledgerLines = ledger.lines;
-  closedEl.hidden = !monthClosed();
   undoEl.hidden = lastUndo === null;
   renderList();
   renderSummary();
@@ -1636,10 +1623,6 @@ async function load(): Promise<void> {
 }
 
 async function postFor(card: TxCardJson, verdict: DecisionBody['verdict'], note?: string, rememberMerchant = remember()): Promise<void> {
-  if (monthClosed()) {
-    showMessage('This month is closed.', 'error');
-    return;
-  }
   setBusy(true);
   try {
     const result = await postDecision(decisionBody(card, verdict, rememberMerchant, note));
@@ -1695,11 +1678,6 @@ async function submitPickerAdd(group: string, leaf: string): Promise<void> {
   const name = leaf.trim();
   if (!name) {
     pickerAddError = 'Enter a name';
-    renderPicker(pickerSearch.value);
-    return;
-  }
-  if (monthClosed() && pickerTarget !== 'manual') {
-    pickerAddError = 'This month is closed.';
     renderPicker(pickerSearch.value);
     return;
   }
@@ -1854,10 +1832,6 @@ async function selectCategory(id: string): Promise<void> {
 }
 
 async function postDecisionAndReload(body: DecisionBody): Promise<void> {
-  if (monthClosed()) {
-    showMessage('This month is closed.', 'error');
-    return;
-  }
   setBusy(true);
   try {
     const result = await postDecision(body);
@@ -2024,7 +1998,7 @@ function paintSplitRemaining(totalCents: number): void {
     remainder.kind === 'over'
       ? `over by ${formatChf(-remainder.remainingCents)}`
       : `remaining to allocate: ${formatChf(remainder.remainingCents)}`;
-  splitSave.disabled = monthClosed() || busy || remainder.kind !== 'balanced';
+  splitSave.disabled = busy || remainder.kind !== 'balanced';
   const fill = splitRows.querySelector('.split-fill');
   if (fill instanceof HTMLButtonElement) fill.hidden = remainder.kind === 'balanced';
 }
@@ -2061,7 +2035,7 @@ function renderSplitRows(): void {
     applyCategoryPaint(b, evenCats.b ? paintForCategory(evenCats.b) : null);
     b.addEventListener('click', () => openPicker('split-b', card));
     splitRows.append(a, b);
-    splitSave.disabled = monthClosed() || busy;
+    splitSave.disabled = busy;
     return;
   }
   splitPeople.hidden = true;
@@ -2155,10 +2129,6 @@ function openIgnoreNote(card: TxCardJson): void {
 async function openPaybackPicker(): Promise<void> {
   const card = splitCard();
   if (!card) return;
-  if (monthClosed()) {
-    showMessage('This month is closed.', 'error');
-    return;
-  }
   setBusy(true);
   try {
     const result = await listPaybackCandidates(card.tx.id);
@@ -2207,10 +2177,6 @@ async function pickPayback(
   row: PaybackCandidateJson
 ): Promise<void> {
   dismissSheet(paybackEl);
-  if (monthClosed()) {
-    showMessage('This month is closed.', 'error');
-    return;
-  }
   setBusy(true);
   try {
     const body =
@@ -2234,8 +2200,7 @@ async function pickPayback(
 
 async function unlinkCurrentPayback(): Promise<void> {
   const card = splitCard();
-  if (!card?.payback?.links.length || monthClosed()) {
-    if (monthClosed()) showMessage('This month is closed.', 'error');
+  if (!card?.payback?.links.length) {
     return;
   }
   setBusy(true);
@@ -2255,8 +2220,7 @@ async function unlinkCurrentPayback(): Promise<void> {
 
 async function giftCurrent(): Promise<void> {
   const card = splitCard();
-  if (!card?.decision || monthClosed()) {
-    if (monthClosed()) showMessage('This month is closed.', 'error');
+  if (!card?.decision) {
     return;
   }
   setBusy(true);
@@ -2320,8 +2284,7 @@ async function saveNote(): Promise<void> {
 
 async function unlinkCurrent(): Promise<void> {
   const card = splitCard();
-  if (!card || monthClosed()) {
-    if (monthClosed()) showMessage('This month is closed.', 'error');
+  if (!card) {
     return;
   }
   setBusy(true);
@@ -2338,8 +2301,7 @@ async function unlinkCurrent(): Promise<void> {
 
 async function ackCurrent(): Promise<void> {
   const card = sheetCard?.kind === 'fixed_flag' ? sheetCard : undefined;
-  if (!card || monthClosed()) {
-    if (monthClosed()) showMessage('This month is closed.', 'error');
+  if (!card) {
     return;
   }
   setBusy(true);
@@ -2356,8 +2318,7 @@ async function ackCurrent(): Promise<void> {
 }
 
 async function undoLast(): Promise<void> {
-  if (!lastUndo || monthClosed()) {
-    if (monthClosed()) showMessage('This month is closed.', 'error');
+  if (!lastUndo) {
     return;
   }
   setBusy(true);
@@ -2390,17 +2351,6 @@ function showManualError(text: string): void {
   manualErrorEl.textContent = text;
 }
 
-function closedMonthForDate(iso: string): string | undefined {
-  const ym = iso.slice(0, 7);
-  if (!/^\d{4}-\d{2}$/.test(ym)) return undefined;
-  return months.find((row) => row.ym === ym)?.state === 'closed' ? ym : undefined;
-}
-
-function dateClosedMessage(iso: string): string {
-  const ym = closedMonthForDate(iso);
-  return ym ? `${ym} is closed. Pick a date in an open month.` : '';
-}
-
 function resetManualForm(): void {
   manualSource = 'cash';
   manualCategory = '';
@@ -2411,7 +2361,7 @@ function resetManualForm(): void {
   $<HTMLInputElement>('manual-note').value = '';
   paintManualSource();
   paintManualCategory();
-  showManualError(dateClosedMessage($<HTMLInputElement>('manual-date').value));
+  showManualError('');
 }
 
 function openManualSheet(): void {
@@ -2422,11 +2372,6 @@ function openManualSheet(): void {
 async function submitManual(e: Event): Promise<void> {
   e.preventDefault();
   const bookedOn = $<HTMLInputElement>('manual-date').value;
-  const closed = dateClosedMessage(bookedOn);
-  if (closed) {
-    showManualError(closed);
-    return;
-  }
   const item = $<HTMLInputElement>('manual-item').value.trim();
   if (!item) {
     showManualError('Item is required.');
@@ -2464,10 +2409,6 @@ async function submitManual(e: Event): Promise<void> {
     fillMonths();
     if (bookedOn.slice(0, 7) === selectedYm()) await reload();
   } catch (err) {
-    if (isMonthClosedError(err)) {
-      showManualError(dateClosedMessage(bookedOn) || 'That date falls in a closed month.');
-      return;
-    }
     showManualError(err instanceof Error ? err.message : 'Request failed');
   } finally {
     setBusy(false);
@@ -2935,8 +2876,7 @@ function openBillSheet(row?: BillJson): void {
 }
 
 async function updateFlagBill(card: FlagCardJson): Promise<void> {
-  if (card.matched_amount_cents == null || monthClosed()) {
-    if (monthClosed()) showMessage('This month is closed.', 'error');
+  if (card.matched_amount_cents == null) {
     return;
   }
   setBusy(true);
@@ -3065,9 +3005,6 @@ splitAdd.addEventListener('click', () => {
 splitSave.addEventListener('click', () => void saveSplit());
 $('note-save').addEventListener('click', () => void saveNote());
 $('manual-form').addEventListener('submit', (e) => void submitManual(e));
-$('manual-date').addEventListener('input', () => {
-  showManualError(dateClosedMessage($<HTMLInputElement>('manual-date').value));
-});
 $('manual-category').addEventListener('click', () => openPicker('manual'));
 document.querySelectorAll<HTMLButtonElement>('#manual-form [data-source]').forEach((btn) => {
   btn.addEventListener('click', () => {

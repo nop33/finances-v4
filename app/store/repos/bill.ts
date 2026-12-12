@@ -12,8 +12,6 @@ import {
   type FixedFlagKind
 } from '../../domain/index.js';
 import type { Db } from '../connection.js';
-import { MonthClosedError } from '../types.js';
-import { listMonths } from './month.js';
 
 export type StoredFixedBill = {
   billId: string;
@@ -318,20 +316,10 @@ export function listBillsAsOf(db: Db, month: string): StoredFixedBill[] {
   );
 }
 
-export function assertBillWriteOpen(db: Db, effectiveFrom: string): void {
-  const from = yearMonth(effectiveFrom);
-  for (const month of listMonths(db)) {
-    if (month.state === 'closed' && month.ym >= from) {
-      throw new MonthClosedError(month.ym);
-    }
-  }
-}
-
 export function upsertBill(db: Db, input: BillInput): StoredFixedBill {
   const next = normalizeInput(input);
   const current = listBillVersions(db, next.billId).at(-1);
   if (current && contentKey(current) === contentKey(next)) return current;
-  assertBillWriteOpen(db, next.effectiveFrom);
   const version = current ? current.version + 1 : 1;
   db.prepare(
     `INSERT INTO fixed_bill (

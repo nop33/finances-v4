@@ -202,7 +202,7 @@ test('agent bills CRUD: create, list status, version, cancel, undo, end', async 
   });
 });
 
-test('agent bill version is blocked for a closed month', async () => {
+test('agent bill version can take effect on a closed month', async () => {
   await withServer(async ({ origin, token, db }) => {
     await call(origin, '/agent/v1/bills', {
       method: 'POST',
@@ -221,14 +221,16 @@ test('agent bill version is blocked for a closed month', async () => {
       state: 'closed',
       currentVersion: 1
     });
-    const blocked = await call(origin, '/agent/v1/bills/example-gym/versions', {
+    const updated = await call(origin, '/agent/v1/bills/example-gym/versions', {
       method: 'POST',
       token,
       body: { effective_from: '2026-03', amount_cents: 8000 }
     });
-    assert.equal(blocked.status, 409);
-    const body = blocked.json as { error: { code: string } };
-    assert.equal(body.error.code, 'month_closed');
+    assert.equal(updated.status, 200);
+    const body = updated.json as { bill: { amount_cents: number; effective_from: string; version: number } };
+    assert.equal(body.bill.amount_cents, 8000);
+    assert.equal(body.bill.effective_from, '2026-03');
+    assert.equal(body.bill.version, 2);
   });
 });
 

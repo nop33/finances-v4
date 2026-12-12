@@ -380,7 +380,7 @@ test('a malformed file is rejected whole and writes no rows', async () => {
   }
 });
 
-test('closed-month rows are reported and not written', async () => {
+test('closed-month rows are written like any other month', async () => {
   const db = openStore();
   try {
     closeMonth(db, '2024-10');
@@ -394,11 +394,14 @@ test('closed-month rows are reported and not written', async () => {
     const result = await ingestFiles(db, [f], FAILING_FX);
     assert.equal(result[0]?.status, 'accepted');
     if (result[0]?.status !== 'accepted') throw new Error('expected accepted');
-    assert.equal(result[0].rejected_closed_month, 1);
-    assert.equal(result[0].new, 1);
+    assert.equal(result[0].rejected_closed_month, 0);
+    assert.equal(result[0].new, 2);
     const rows = listRawTransactions(db);
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0]?.merchantRaw, 'Shop Example');
+    assert.equal(rows.length, 2);
+    assert.equal(
+      rows.map((row) => row.merchantRaw).sort().join(','),
+      'Cafe Example,Shop Example'
+    );
     assert.equal(listImportBatchDates(db, result[0].batchId).includes('2024-10-15'), true);
   } finally {
     db.close();

@@ -20,7 +20,7 @@ Placeholders only: `$APP_BASE`, `$AGENT_TOKEN`, `$DRIVE_FOLDER`, `$SPLITWISE_ME`
 ## Safe to re-run
 
 - `POST /agent/v1/ingest` with the same bytes (content sha256): `duplicate_batch`, no new rows.
-- `POST /agent/v1/decisions` with the same verdict and `expected_rev`, only while the month is open. After close this is 409 `month_closed` even when the verdict is unchanged.
+- `POST /agent/v1/decisions` with the same verdict and `expected_rev`. Closing a month records `month_close` and sets `state` to `closed`; writes still succeed.
 - `POST /agent/v1/months/YYYY-MM/close` after a successful close: `already_closed` and the same version/hash if the ledger did not drift.
 - `PUT /agent/v1/months/YYYY-MM/mirror-ack` with the same `version` and `hash`: `noop`.
 - `PUT /agent/v1/snapshot/ack` with the same `sha256`: `noop`.
@@ -37,7 +37,7 @@ Not safe to fire blindly:
 
 `GET /agent/v1/status?month=YYYY-MM`
 
-Read `state`, `current_version`, `counts` (`cards`, `decided`, `undecided`, `needs_attention`, `blockers`). Owner close-readiness is `needs_attention == 0`; `blockers` must still be empty to close. If `state` is `closed`, stop mutating (no decisions, no manual entries): report `last_close` and wait for the owner. Re-ingest of the same bytes and re-close are still safe.
+Read `state`, `current_version`, `counts` (`cards`, `decided`, `undecided`, `needs_attention`, `blockers`). Owner close-readiness is `needs_attention == 0`; `blockers` must still be empty to close. If `state` is `closed`, report `last_close`; edits, ingest, and manual entries still succeed. Re-ingest of the same bytes and re-close are still safe. A later close with a drifted ledger is 409 `drift`.
 
 `GET /agent/v1/months/YYYY-MM/preflight`
 
@@ -61,9 +61,9 @@ For each file, `POST /agent/v1/ingest`:
 
 Use `content_text` for CSV/text, `content_base64` for xlsx. `sha256` is of the raw bytes, not of the JSON. `me` is required for Splitwise (the owner's column name). Omit `me` on other sources. `source_hint` is accepted and unused; the parser detects the format.
 
-Same file twice is `duplicate_batch` and changes nothing. `accepted` reports `new` / `unchanged` / `updated` / `rejected_closed_month`.
+Same file twice is `duplicate_batch` and changes nothing. `accepted` reports `new` / `unchanged` / `updated` / `rejected_closed_month` (always 0; closed months are ingested like any other).
 
-**Fail:** 400 `sha256_mismatch`: recompute the digest, do not retry the same body. `rejected`: show `error.row` / `error.message`, do not edit the file. 409 `month_closed` on rows in a closed month: stop and tell the owner. 5xx retry.
+**Fail:** 400 `sha256_mismatch`: recompute the digest, do not retry the same body. `rejected`: show `error.row` / `error.message`, do not edit the file. 5xx retry.
 
 ## 3. Twint / manual entries
 
@@ -77,7 +77,7 @@ Otherwise `POST /agent/v1/manual-entries`:
 
 `source` is `twint` or `cash`. `merchant_raw` is optional; if omitted, `item` is the display title. Optional `category` applies that category without writing merchant memory. Optional `note` is stored on the decision when `category` is set.
 
-**Fail:** 409 `month_closed` stop. 400 invalid body: fix fields. Never POST the same body again just because the loop restarted.
+**Fail:** 400 invalid body: fix fields. Never POST the same body again just because the loop restarted. Closed months still accept the write.
 
 ## 4. Review queue (owner decides)
 
@@ -93,7 +93,7 @@ When the owner answers, `POST /agent/v1/decisions`:
 
 `expected_rev` is `0` if `decision` is null, else `decision.rev`. Verdicts: `category`, `exclude` (`transfer` | `card-payment` | `top-up` | `other`), `split` with `parts` (`amount_cents`) or `even`.
 
-**Fail:** 409 `expect_version` stale: re-GET the queue. 409 `month_closed` stop. 404 unknown tx. Never decide a leftover card yourself to unblock close.
+**Fail:** 409 `expect_version` stale: re-GET the queue. 404 unknown tx. Never decide a leftover card yourself to unblock close. Closed months still accept the write.
 
 ## 5. Close (only when the owner says so)
 

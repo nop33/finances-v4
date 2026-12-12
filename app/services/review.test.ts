@@ -35,7 +35,6 @@ import {
   listPaybackCandidates,
   progress,
   queue,
-  MonthClosedError,
   StaleRevisionError,
   undo,
   unlinkPayback,
@@ -796,7 +795,7 @@ test('cash item-only entry lands in review; twint with extras keeps merchant, ca
   }
 });
 
-test('manual entry uses the date month: open date succeeds while another month is closed; closed date is rejected', async () => {
+test('manual entry uses the date month even when that month is closed', async () => {
   const db = openStore();
   try {
     seedBase(db);
@@ -809,19 +808,14 @@ test('manual entry uses the date month: open date succeeds while another month i
     );
     assert.equal(cash.bookedOn, '2024-10-05');
     assert.ok(txCards(queue(db, '2024-10')).some((card) => card.tx.id === cash.id));
-    await assert.rejects(
-      () =>
-        addManual(
-          db,
-          { bookedOn: '2024-09-12', item: 'Closed kiosk', amount: 200, source: 'cash' },
-          FAILING_FX
-        ),
-      (err: unknown) => err instanceof MonthClosedError
+    const closed = await addManual(
+      db,
+      { bookedOn: '2024-09-12', item: 'Closed kiosk', amount: 200, source: 'cash' },
+      FAILING_FX
     );
-    assert.equal(
-      listRawTransactions(db).some((tx) => tx.merchantRaw === 'Closed kiosk'),
-      false
-    );
+    assert.equal(closed.bookedOn, '2024-09-12');
+    assert.equal(closed.merchantRaw, 'Closed kiosk');
+    assert.ok(txCards(queue(db, '2024-09')).some((card) => card.tx.id === closed.id));
   } finally {
     db.close();
   }

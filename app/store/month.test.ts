@@ -3,16 +3,16 @@ import { test } from 'node:test';
 import { openStore, type Db } from './connection.js';
 import { listAggregateMonths, saveAggregateMonth } from './repos/aggregate.js';
 import {
-  assertMonthOpen,
   getLatestMonthClose,
   getMonth,
   insertMonth,
   insertMonthClose,
+  isMonthClosed,
   listMonthCloses,
   listMonths,
   setMonthState
 } from './repos/month.js';
-import { ConflictError, MonthClosedError, MonthHasTransactionsError } from './types.js';
+import { ConflictError, MonthHasTransactionsError } from './types.js';
 import {
   insertImportBatch,
   insertRawTransaction,
@@ -163,11 +163,11 @@ test('a month cannot be both aggregate and transactional', () => {
   }
 });
 
-test('month_close versions and assertMonthOpen follow month.state', () => {
+test('month_close versions and isMonthClosed follow month.state', () => {
   const db = openStore();
   try {
     insertMonth(db, { ym: '2024-10', kind: 'transactional', state: 'open', currentVersion: 0 });
-    assertMonthOpen(db, '2024-10');
+    assert.equal(isMonthClosed(db, '2024-10'), false);
     const first = insertMonthClose(db, {
       ym: '2024-10',
       version: 1,
@@ -180,9 +180,9 @@ test('month_close versions and assertMonthOpen follow month.state', () => {
     });
     setMonthState(db, '2024-10', 'closed', 1);
     assert.deepEqual(getLatestMonthClose(db, '2024-10'), first);
-    assert.throws(() => assertMonthOpen(db, '2024-10'), (err: unknown) => err instanceof MonthClosedError);
+    assert.equal(isMonthClosed(db, '2024-10'), true);
     setMonthState(db, '2024-10', 'open', 1);
-    assertMonthOpen(db, '2024-10');
+    assert.equal(isMonthClosed(db, '2024-10'), false);
     insertMonthClose(db, {
       ym: '2024-10',
       version: 2,
