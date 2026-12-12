@@ -297,7 +297,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(css.text, /translate 480ms/);
     assert.match(css.text, /\.summary-metrics/);
     assert.match(css.text, /\.summary-heading/);
-    assert.match(css.text, /grid-template-columns:\s*repeat\(5, 1fr\)/);
+    assert.match(css.text, /grid-template-columns:\s*repeat\(4, 1fr\)/);
+    assert.doesNotMatch(css.text, /grid-template-columns:\s*repeat\(5, 1fr\)/);
     assert.doesNotMatch(css.text, /grid-template-columns:\s*repeat\(6, 1fr\)/);
     assert.match(css.text, /\.fab\s*\{/);
     assert.match(css.text, /--fab-size:\s*56px/);
@@ -311,8 +312,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(page.text, /data-view="trends"/);
     assert.match(page.text, /id="trends-view"/);
     assert.match(page.text, /data-view="bills"/);
-    assert.match(page.text, /data-view="settings"/);
-    assert.match(page.text, /id="settings-view"/);
+    assert.doesNotMatch(page.text, /data-view="settings"/);
+    assert.doesNotMatch(page.text, /id="settings-view"|class="settings"/);
     assert.doesNotMatch(page.text, /data-view="manual"/);
     assert.doesNotMatch(page.text, /id="manual-view"/);
     assert.match(page.text, /id="add-entry"/);
@@ -321,7 +322,10 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(page.text, /Coffee, bakery, haircut/);
     assert.match(page.text, />Add entry</);
     assert.match(page.text, /id="build-stamp"/);
+    assert.match(page.text, /id="build-stamp"[\s\S]{0,80}id="refresh"/);
     assert.match(css.text, /\.build-stamp/);
+    assert.match(css.text, /\.build-stamp:empty/);
+    assert.doesNotMatch(css.text, /\.settings\s*\{/);
     assert.match(page.text, /id="add-bill"/);
     assert.match(page.text, /id="bills-view"/);
     assert.match(page.text, /<dialog id="detail" class="dialog-sheet"/);
@@ -1029,6 +1033,10 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(appJs.text, /createLucideIcon\('refresh-cw'\)/);
     assert.match(appJs.text, /getVersion/);
     assert.match(appJs.text, /formatBuildStamp/);
+    assert.match(appJs.text, /shortGitSha/);
+    assert.match(appJs.text, /loadBuildStamp/);
+    assert.doesNotMatch(appJs.text, /settings-view/);
+    assert.doesNotMatch(appJs.text, /next === 'settings'/);
 
     const refreshJs = await call(origin, '/ui/refresh.js');
     assert.equal(refreshJs.status, 200);

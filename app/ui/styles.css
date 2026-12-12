@@ -131,8 +131,13 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   min-height: var(--tap);
   margin-bottom: 4px;
+}
+
+.topbar-row h1 {
+  flex: none;
 }
 
 .topbar-actions {
@@ -140,6 +145,12 @@ body {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+  flex: none;
+}
+
+.topbar-actions .text-btn,
+.topbar-actions .icon-btn {
+  flex-shrink: 0;
 }
 
 .icon-btn {
@@ -1725,22 +1736,21 @@ button.trend-row:focus:not(:focus-visible) {
   background: var(--color-line);
 }
 
-.settings {
-  min-height: calc(100dvh - var(--tab-h) - 88px);
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
-  padding: 8px 8px 4px;
-}
-
 .build-stamp {
   margin: 0;
+  flex: none;
   color: var(--color-ink-faint);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.build-stamp:empty {
+  display: none;
 }
 
 .form {
@@ -1778,7 +1788,7 @@ button.trend-row:focus:not(:focus-visible) {
   bottom: 0;
   z-index: 50;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 2px;
   width: min(100%, 430px);
   margin: 0 auto;
