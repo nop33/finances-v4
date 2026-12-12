@@ -405,6 +405,17 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.equal(accordionJs.status, 200);
     assert.match(accordionJs.text, /toggleAccordion/);
 
+    const segmentedJs = await call(origin, '/ui/segmented.js');
+    assert.equal(segmentedJs.status, 200);
+    assert.match(segmentedJs.text, /planThumbMove|bindSegmented|syncSegmented/);
+    assert.match(segmentedJs.text, /segmented-thumb/);
+    assert.match(appJs.text, /from '\.\/segmented\.js'/);
+    assert.match(appJs.text, /bindAllSegmented|bindSegmented|syncSegmented/);
+    assert.match(css.text, /\.segmented-thumb/);
+    assert.match(css.text, /\.segmented\.is-ready/);
+    assert.match(css.text, /prefers-reduced-motion: reduce[\s\S]*?\.segmented-thumb/);
+    assert.match(page.text, /class="segmented-thumb"/);
+
     const sheetJs = await call(origin, '/ui/sheet.js');
     assert.equal(sheetJs.status, 200);
     assert.match(sheetJs.text, /pullDownToClose/);
@@ -423,6 +434,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/swipe\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/bills\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/accordion\.js/);
+    assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/segmented\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/trends\.js/);
 
     const billsJs = await call(origin, '/ui/bills.js');
@@ -1023,6 +1035,7 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(sw.text, /\/ui\/decide\.js/);
     assert.match(sw.text, /\/ui\/buckets\.js/);
     assert.match(sw.text, /\/ui\/bills\.js/);
+    assert.match(sw.text, /\/ui\/segmented\.js/);
     assert.doesNotMatch(sw.text, /\/ui\/motion\.js/);
 
     const png = await call(origin, '/ui/icons/icon-192.png');

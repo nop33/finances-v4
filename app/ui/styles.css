@@ -1255,6 +1255,9 @@ button.breakdown-tx {
 }
 
 .segmented {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: inline-flex;
   gap: 4px;
   padding: 4px;
@@ -1266,7 +1269,27 @@ button.breakdown-tx {
   margin: 0 4px 8px;
 }
 
+.segmented-thumb {
+  position: absolute;
+  z-index: 0;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  width: 0;
+  border-radius: var(--r-pill);
+  background: var(--color-surface);
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.1);
+  pointer-events: none;
+  transform: translateX(0);
+  transform-origin: 0 50%;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .segmented-btn {
+  position: relative;
+  z-index: 1;
   min-height: 36px;
   padding: 0 14px;
   border: 0;
@@ -1284,6 +1307,11 @@ button.breakdown-tx {
   background: var(--color-surface);
   color: var(--color-ink);
   box-shadow: 0 1px 3px rgba(16, 24, 40, 0.1);
+}
+
+.segmented.is-ready .segmented-btn[aria-pressed="true"] {
+  background: transparent;
+  box-shadow: none;
 }
 
 .trend-hero {
@@ -2255,7 +2283,8 @@ dialog.sheet-closing::backdrop {
   }
 
   .row-swipe > .row,
-  .trend-col-fill {
+  .trend-col-fill,
+  .segmented-thumb {
     transition: none;
   }
 }
