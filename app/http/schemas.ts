@@ -1,4 +1,4 @@
-import { EVEN_SHARE_MAX, EVEN_SHARE_MIN, type ExcludeReason } from '../domain/index.js';
+import { EVEN_SHARE_MAX, EVEN_SHARE_MIN, type ExcludeReason, type Tier } from '../domain/index.js';
 import type { ManualEntry } from '../ingest/index.js';
 
 export class SchemaError extends Error {
@@ -372,6 +372,32 @@ export function parseCreateCategoryBody(value: unknown): { group: string; leaf: 
     group: requiredString(obj, 'group', 'body'),
     leaf: requiredString(obj, 'leaf', 'body')
   };
+}
+
+const TIERS = new Set<Tier>(['need', 'want', 'gifting', 'savings']);
+
+export type ParsedUpdateCategoryTiersBody = {
+  tiers: Record<string, Tier>;
+};
+
+export function parseUpdateCategoryTiersBody(value: unknown): ParsedUpdateCategoryTiersBody {
+  const obj = asObject(value, 'body');
+  rejectUnknown(obj, ['tiers'], 'body');
+  if (obj.tiers === null || typeof obj.tiers !== 'object' || Array.isArray(obj.tiers)) {
+    fail('body.tiers must be an object');
+  }
+  const raw = obj.tiers as Record<string, unknown>;
+  const keys = Object.keys(raw);
+  if (keys.length === 0) fail('body.tiers must be a non-empty object');
+  const tiers: Record<string, Tier> = {};
+  for (const key of keys) {
+    const tier = raw[key];
+    if (typeof tier !== 'string' || !TIERS.has(tier as Tier)) {
+      fail(`body.tiers.${key} is invalid`);
+    }
+    tiers[key] = tier as Tier;
+  }
+  return { tiers };
 }
 
 const BILL_GROUPS = new Set(['bills', 'apps', 'commitments']);

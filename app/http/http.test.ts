@@ -694,6 +694,61 @@ test('ingest Splitwise needs me and is duplicate_batch on the same bytes', async
   });
 });
 
+test('PATCH /agent/v1/categories/tiers updates tiers atomically, rejects invalid values, and requires auth', async () => {
+  await withServer(async ({ origin, token, db }) => {
+    seedCloseable(db);
+
+    const missingAuth = await call(origin, '/agent/v1/categories/tiers', {
+      method: 'PATCH',
+      body: { tiers: { coffee: 'need' } }
+    });
+    assert.equal(missingAuth.status, 401);
+    assert.equal(envelopeOf(missingAuth.json).code, 'unauthorized');
+
+    const updated = await call(origin, '/agent/v1/categories/tiers', {
+      method: 'PATCH',
+      token,
+      body: { tiers: { coffee: 'need', snacks: 'gifting' } }
+    });
+    assert.equal(updated.status, 200);
+    const body = updated.json as {
+      updated: number;
+      categories: Array<{ id: string; tier: string }>;
+    };
+    assert.equal(body.updated, 2);
+    assert.equal(body.categories.find((row) => row.id === 'coffee')?.tier, 'need');
+    assert.equal(body.categories.find((row) => row.id === 'snacks')?.tier, 'gifting');
+
+    const invalid = await call(origin, '/agent/v1/categories/tiers', {
+      method: 'PATCH',
+      token,
+      body: { tiers: { coffee: 'luxury' } }
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal(envelopeOf(invalid.json).code, 'invalid_body');
+
+    const empty = await call(origin, '/agent/v1/categories/tiers', {
+      method: 'PATCH',
+      token,
+      body: { tiers: {} }
+    });
+    assert.equal(empty.status, 400);
+    assert.equal(envelopeOf(empty.json).code, 'invalid_body');
+
+    const unknown = await call(origin, '/agent/v1/categories/tiers', {
+      method: 'PATCH',
+      token,
+      body: { tiers: { coffee: 'savings', 'missing-leaf': 'need' } }
+    });
+    assert.equal(unknown.status, 404);
+    assert.equal(envelopeOf(unknown.json).code, 'not_found');
+    const listed = await call(origin, '/agent/v1/categories', { token });
+    const cats = (listed.json as { categories: Array<{ id: string; tier: string }> }).categories;
+    assert.equal(cats.find((row) => row.id === 'coffee')?.tier, 'need');
+    assert.equal(cats.find((row) => row.id === 'snacks')?.tier, 'gifting');
+  });
+});
+
 test('POST /agent/v1/categories creates a leaf, rejects duplicates, and appends a sheet column', async () => {
   await withServer(async ({ origin, token, db }) => {
     seedCloseable(db);

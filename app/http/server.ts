@@ -67,6 +67,7 @@ import {
   putSnapshotAck,
   runInTransaction,
   toFixedBills,
+  updateCategoryTiers,
   type Db,
   type RawTransaction,
   type StoredCategory,
@@ -86,6 +87,7 @@ import {
   parseCloseBody,
   parseCreateCategoryBody,
   parseDecisionBatch,
+  parseUpdateCategoryTiersBody,
   parseGiftBody,
   parseIngestBody,
   parseManualEntryBody,
@@ -860,6 +862,18 @@ const ROUTES: Route[] = [
       const body = parseCreateCategoryBody(await readJson(req));
       const category = createUserLeaf(opts.db, body);
       sendJson(res, 200, { category: categoryJson(category) });
+    }
+  },
+  {
+    method: 'PATCH',
+    pattern: /^\/agent\/v1\/categories\/tiers$/,
+    async handle({ req, res, opts }) {
+      const body = parseUpdateCategoryTiersBody(await readJson(req));
+      const categories = updateCategoryTiers(opts.db, body.tiers);
+      sendJson(res, 200, {
+        updated: Object.keys(body.tiers).length,
+        categories: categories.map(categoryJson)
+      });
     }
   },
   {

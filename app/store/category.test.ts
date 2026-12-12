@@ -4,8 +4,10 @@ import { openStore } from './connection.js';
 import {
   columnLetter,
   createUserLeaf,
+  getCategory,
   listCategories,
   nextSheetColumn,
+  updateCategoryTiers,
   upsertCategory
 } from './index.js';
 import { ConflictError } from './types.js';
@@ -115,6 +117,80 @@ test('createUserLeaf under Income inherits kind and has no sheet column', () => 
     assert.equal(leaf.kind, 'income');
     assert.equal(leaf.sheetColumn, null);
     assert.equal(leaf.userCreated, true);
+  } finally {
+    db.close();
+  }
+});
+
+test('updateCategoryTiers updates multiple categories in one transaction', () => {
+  const db = openStore();
+  try {
+    upsertCategory(db, {
+      id: 'coffee',
+      group: 'Food',
+      leaf: 'Coffee',
+      tier: 'want',
+      active: true,
+      sheetColumn: 'C'
+    });
+    upsertCategory(db, {
+      id: 'snacks',
+      group: 'Food',
+      leaf: 'Snacks',
+      tier: 'want',
+      active: true,
+      sheetColumn: 'D'
+    });
+    upsertCategory(db, {
+      id: 'living-rent',
+      group: 'Living',
+      leaf: 'Rent',
+      tier: 'need',
+      active: true,
+      sheetColumn: 'E'
+    });
+    const rows = updateCategoryTiers(db, { coffee: 'need', snacks: 'gifting' });
+    assert.equal(rows.find((row) => row.id === 'coffee')?.tier, 'need');
+    assert.equal(rows.find((row) => row.id === 'snacks')?.tier, 'gifting');
+    assert.equal(rows.find((row) => row.id === 'living-rent')?.tier, 'need');
+    assert.equal(getCategory(db, 'coffee')?.tier, 'need');
+    assert.equal(getCategory(db, 'snacks')?.tier, 'gifting');
+  } finally {
+    db.close();
+  }
+});
+
+test('updateCategoryTiers rejects invalid tiers and unknown ids without partial writes', () => {
+  const db = openStore();
+  try {
+    upsertCategory(db, {
+      id: 'coffee',
+      group: 'Food',
+      leaf: 'Coffee',
+      tier: 'want',
+      active: true,
+      sheetColumn: 'C'
+    });
+    upsertCategory(db, {
+      id: 'snacks',
+      group: 'Food',
+      leaf: 'Snacks',
+      tier: 'want',
+      active: true,
+      sheetColumn: 'D'
+    });
+    assert.throws(
+      () => updateCategoryTiers(db, { coffee: 'luxury' as 'need' }),
+      (err: unknown) => err instanceof Error && err.message.includes('invalid tier')
+    );
+    assert.equal(getCategory(db, 'coffee')?.tier, 'want');
+
+    assert.throws(
+      () => updateCategoryTiers(db, { coffee: 'need', 'missing-leaf': 'want' }),
+      (err: unknown) => err instanceof Error && err.message.includes('not found')
+    );
+    assert.equal(getCategory(db, 'coffee')?.tier, 'want');
+    assert.equal(getCategory(db, 'snacks')?.tier, 'want');
   } finally {
     db.close();
   }

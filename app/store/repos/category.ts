@@ -1,5 +1,5 @@
 import { categoryId, categoryKindOf, isIncome, type Category } from '../../domain/index.js';
-import type { Db } from '../connection.js';
+import { runInTransaction, type Db } from '../connection.js';
 import { ConflictError } from '../types.js';
 import type { CategoryKind, Tier } from '../types.js';
 
@@ -26,6 +26,11 @@ type Row = {
 };
 
 const CATEGORY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
+const TIERS = new Set<Tier>(['need', 'want', 'gifting', 'savings']);
+
+function isTier(value: unknown): value is Tier {
+  return typeof value === 'string' && TIERS.has(value as Tier);
+}
 
 function slugPart(value: string): string {
   const slug = value.replace(/[^A-Za-z0-9._/-]+/g, '-').replace(/^-+|-+$/g, '');
@@ -114,6 +119,27 @@ export function upsertCategory(db: Db, input: StoredCategory): StoredCategory {
     userCreated
   );
   return { ...input, kind, userCreated: userCreated === 1 };
+}
+
+export function updateCategoryTiers(
+  db: Db,
+  tiers: Readonly<Record<string, Tier>>
+): StoredCategory[] {
+  return runInTransaction(db, () => {
+    const ids = Object.keys(tiers);
+    const missing: string[] = [];
+    for (const id of ids) {
+      if (!isTier(tiers[id])) throw new Error(`invalid tier: ${String(tiers[id])}`);
+      if (!getCategory(db, id)) missing.push(id);
+    }
+    if (missing.length > 0) throw new Error(`category not found: ${missing.join(', ')}`);
+
+    const update = db.prepare('UPDATE category SET tier = ? WHERE id = ?');
+    for (const id of ids) {
+      update.run(tiers[id], id);
+    }
+    return listCategories(db);
+  });
 }
 
 export function createUserLeaf(db: Db, input: { group: string; leaf: string }): StoredCategory {

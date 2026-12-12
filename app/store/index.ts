@@ -95,6 +95,7 @@ export {
   nextSheetColumn,
   sheetColumnMap,
   toDomainCategories,
+  updateCategoryTiers,
   upsertCategory,
   type StoredCategory
 } from './repos/category.js';
