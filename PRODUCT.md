@@ -31,7 +31,7 @@ The owner reviews a month as a list (transactions plus fixed-bill flags) with su
 - Existing UI jobs: month list (change category, split, exclude, note, undo, ack flags), manual cash/Twint entry from Review, month selector, Needs attention filter.
 - Needs attention = uncategorised, listed flags (new merchant, unusual amount, missing/changed recurring, possible duplicate, unconverted FX), auto-category confidence below 70%, or an unacked recurring flag. Covered uncategorised charges are included.
 - Month summary is shown in the UI from the existing queue payload.
-- Trends compares month or year periods: Total costs (stacked by spend tier) or Essentials, average of the other periods, income vs spending with savings rate, biggest category changes, and expandable per-category history. Data comes from `GET /ui/v1/report?from&to` (the same combined report as `/agent/v1/report`).
+- Trends shows change across the latest months or years: Total costs (stacked by spend tier) or Essentials, average across the visible range, income vs spending with savings rate, and expandable per-category history. Lists longer than three rows use Show more. Data comes from `GET /ui/v1/report?from&to` (the same combined report as `/agent/v1/report`). The range does not follow the Review/Month selector.
 - `/agent/v1` status/months counts include `needs_attention`. Close blockers are unchanged. The removed UI route is `GET /ui/v1/months/:ym/progress`.
 - Vanilla TS + CSS; no new heavy frontend framework.
 - Inferred: `/ui/v1` stays the only data source the client may call.

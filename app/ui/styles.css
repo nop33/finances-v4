@@ -1331,55 +1331,11 @@ button.breakdown-tx {
   margin-bottom: 0;
 }
 
-.trend-compare {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.trend-compare-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  font-size: var(--fs-sm);
-  font-weight: 650;
-  color: var(--color-ink-muted);
-}
-
 .trend-note {
   margin-top: 12px;
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--color-ink-faint);
-}
-
-.delta {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  padding: 2px 10px;
-  border-radius: var(--r-pill);
-  font-size: var(--fs-xs);
-  font-weight: 750;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.delta-up {
-  background: var(--color-warn-soft);
-  color: var(--color-warn);
-}
-
-.delta-down {
-  background: var(--color-accept-soft);
-  color: var(--color-ok-ink);
-}
-
-.delta-flat {
-  background: var(--color-surface-2);
-  color: var(--color-ink-muted);
 }
 
 .trend-card {
@@ -1403,7 +1359,6 @@ button.breakdown-tx {
   letter-spacing: -0.02em;
 }
 
-.trend-card-aside,
 .trend-card-avg,
 .trend-cat-avg {
   font-size: var(--fs-xs);
@@ -1517,11 +1472,6 @@ button.breakdown-tx {
   background: transparent;
   font: inherit;
   color: inherit;
-  cursor: pointer;
-}
-
-.trend-col:disabled {
-  cursor: default;
 }
 
 .trend-col-value {
@@ -1533,10 +1483,6 @@ button.breakdown-tx {
   text-align: center;
   line-height: 16px;
   overflow: hidden;
-}
-
-.trend-col.is-focus .trend-col-value {
-  color: var(--color-accent);
 }
 
 .trend-col-track {
@@ -1562,38 +1508,11 @@ button.breakdown-tx {
   flex-direction: column-reverse;
   overflow: hidden;
   background: transparent;
-  opacity: 0.55;
 }
 
 .trend-stack-seg {
   width: 100%;
   min-height: 2px;
-}
-
-.trend-col:hover:not(:disabled, .is-focus) .trend-col-fill:not(.is-need, .is-cat) {
-  background: #bfc6d1;
-}
-
-.trend-col.is-focus .trend-col-fill:not(.is-need, .is-cat) {
-  background: var(--color-accent);
-}
-
-.trend-col.is-focus .trend-col-stack {
-  opacity: 1;
-}
-
-.trend-col:not(.is-focus) .trend-col-fill.is-need,
-.trend-col:not(.is-focus) .trend-col-fill.is-cat {
-  opacity: 0.45;
-}
-
-.trend-col.is-focus .trend-col-fill.is-need {
-  background: var(--tier-need);
-  opacity: 1;
-}
-
-.trend-col.is-focus .trend-col-fill.is-cat {
-  opacity: 1;
 }
 
 .trend-col.is-gap .trend-col-fill,
@@ -1619,10 +1538,6 @@ button.breakdown-tx {
   margin-left: 1px;
   font-size: 10px;
   font-weight: 650;
-}
-
-.trend-col.is-focus .trend-col-label {
-  color: var(--color-accent);
 }
 
 .trend-stats {
@@ -1668,10 +1583,6 @@ button.breakdown-tx {
 
 .cashflow-row:not(:last-child) {
   border-bottom: 1px solid var(--color-line);
-}
-
-.cashflow-row.is-focus .cashflow-month {
-  color: var(--color-accent);
 }
 
 .cashflow-top {
@@ -1746,39 +1657,6 @@ button.breakdown-tx {
   color: var(--color-ink);
 }
 
-.movers {
-  display: flex;
-  flex-direction: column;
-}
-
-.mover {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 4px;
-}
-
-.mover:not(:last-child) {
-  border-bottom: 1px solid var(--color-line);
-}
-
-.mover-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.mover-name {
-  font-weight: 750;
-  letter-spacing: -0.02em;
-}
-
-.mover-sub {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--color-ink-muted);
-  font-variant-numeric: tabular-nums;
-}
-
 .trend-list,
 .trend-children {
   display: flex;
@@ -1843,8 +1721,7 @@ button.trend-row:focus:not(:focus-visible) {
   gap: 4px;
 }
 
-.trend-row-top,
-.trend-row-bottom {
+.trend-row-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1870,12 +1747,23 @@ button.trend-row:focus:not(:focus-visible) {
   white-space: nowrap;
 }
 
-.trend-row-base {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--color-ink-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.trend-more {
+  width: 100%;
+  min-height: var(--tap);
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.trend-children .trend-more {
+  text-align: left;
+  padding-left: 16px;
 }
 
 .build-stamp {

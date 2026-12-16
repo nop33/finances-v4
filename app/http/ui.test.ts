@@ -430,7 +430,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(trendsJs.text, /granularity === ['"]year['"]/);
     assert.doesNotMatch(trendsJs.text, /TrendBaseline|['"]previous['"]/);
     assert.doesNotMatch(appJs.text, /trendBaseline|vs previous month|vs last month/);
-    assert.match(appJs.text, /vs avg/);
+    assert.doesNotMatch(appJs.text, /vs avg|Spent in |pickTrendPeriod|Biggest changes|is-focus/);
+    assert.match(appJs.text, /Show more/);
     assert.match(appJs.text, /trendGranularity/);
     assert.match(appJs.text, /renderCategoryChart/);
     assert.doesNotMatch(appJs.text, /function sparkline|\.spark\b|spark-bar/);

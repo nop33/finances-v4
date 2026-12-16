@@ -3,12 +3,9 @@ import { test } from 'node:test';
 import type { Category, ReportJson } from './api.js';
 import {
   addMonths,
-  biggestMovers,
   buildTrends,
   chartExtrema,
-  focusIdFor,
   formatChartValue,
-  formatDeltaRatio,
   formatMonthLong,
   formatMonthShort,
   formatPeriodCompact,
@@ -17,7 +14,7 @@ import {
   periodAmount,
   periodTiers,
   trendRange,
-  ymForPeriod
+  visibleList
 } from './trends.js';
 
 const cats: Category[] = [
@@ -65,17 +62,6 @@ test('addMonths and month labels cross year boundaries', () => {
   assert.equal(formatPeriodLong('2026'), '2026');
   assert.equal(formatPeriodCompact('2026-09'), 'Sep 2026');
   assert.equal(formatPeriodCompact('2026'), '2026');
-  assert.equal(focusIdFor('2026-09', 'month'), '2026-09');
-  assert.equal(focusIdFor('2026-09', 'year'), '2026');
-});
-
-test('ymForPeriod maps year buckets to a known month', () => {
-  const known = ['2025-11', '2025-12', '2026-01', '2026-04'];
-  assert.equal(ymForPeriod('2026-04', known, '2026-01'), '2026-04');
-  assert.equal(ymForPeriod('2026-05', known, '2026-01'), null);
-  assert.equal(ymForPeriod('2026', known, '2026-01'), '2026-01');
-  assert.equal(ymForPeriod('2026', known, '2025-12'), '2026-04');
-  assert.equal(ymForPeriod('2024', known, '2026-01'), null);
 });
 
 test('formatChartValue compacts francs for tight labels', () => {
@@ -87,19 +73,25 @@ test('formatChartValue compacts francs for tight labels', () => {
   assert.equal(formatChartValue(-150000), '\u22121.5k');
 });
 
-test('trendRange ends at the latest month, clamps to history, and always includes the focus', () => {
+test('trendRange ends at the latest month and ignores a selected month', () => {
   const known = ['2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05'];
-  assert.deepEqual(trendRange(known, '2026-05', 6), { from: '2025-12', to: '2026-05' });
-  assert.deepEqual(trendRange(known, '2026-05', 12), { from: '2025-10', to: '2026-05' });
-  assert.deepEqual(trendRange(known, '2026-03', 'all'), { from: '2025-10', to: '2026-05' });
-  assert.deepEqual(trendRange(known, '2025-10', 6), { from: '2025-10', to: '2026-05' });
-  assert.deepEqual(trendRange([], '2026-05', 6), { from: '2026-05', to: '2026-05' });
+  assert.deepEqual(trendRange(known, 6), { from: '2025-12', to: '2026-05' });
+  assert.deepEqual(trendRange(known, 12), { from: '2025-10', to: '2026-05' });
+  assert.deepEqual(trendRange(known, 'all'), { from: '2025-10', to: '2026-05' });
+  assert.deepEqual(trendRange(['2026-05'], 6), { from: '2026-05', to: '2026-05' });
+  assert.equal(trendRange([], 6), null);
+});
+
+test('visibleList caps collapsed lists at three rows', () => {
+  const rows = ['a', 'b', 'c', 'd'];
+  assert.deepEqual(visibleList(rows, false), ['a', 'b', 'c']);
+  assert.deepEqual(visibleList(rows, true), rows);
+  assert.deepEqual(visibleList(['a', 'b', 'c'], false), ['a', 'b', 'c']);
 });
 
 test('buildTrends totals spend per month, skips non-spending buckets, and keeps gaps', () => {
-  const trends = buildTrends(report, cats, '2026-09');
+  const trends = buildTrends(report, cats);
   assert.equal(trends.granularity, 'month');
-  assert.equal(trends.focusId, '2026-09');
   assert.deepEqual(
     trends.periods.map((m) => [m.id, m.gap, m.spendCents]),
     [
@@ -109,9 +101,9 @@ test('buildTrends totals spend per month, skips non-spending buckets, and keeps 
       ['2026-09', false, 217000]
     ]
   );
-  assert.equal(trends.focus?.id, '2026-09');
-  assert.equal(trends.averageSpendCents, 200000);
-  assert.equal(trends.averageIncomeCents, 600000);
+  assert.equal(trends.averageSpendCents, 205667);
+  assert.equal(trends.averageNeedCents, 190000);
+  assert.equal(trends.averageIncomeCents, 566667);
   assert.equal(trends.highest?.id, '2026-09');
   assert.equal(trends.lowest?.id, '2026-06');
   assert.equal(trends.hasIncome, true);
@@ -120,27 +112,24 @@ test('buildTrends totals spend per month, skips non-spending buckets, and keeps 
   assert.ok(Math.abs(sep.savingsRate! - 0.566) < 1e-9);
 });
 
-test('buildTrends compares groups and leaves with the average of other periods', () => {
-  const trends = buildTrends(report, cats, '2026-09');
+test('buildTrends averages groups and leaves across present periods', () => {
+  const trends = buildTrends(report, cats);
   assert.deepEqual(
-    trends.groups.map((g) => [g.label, g.focusCents, g.baselineCents, g.deltaCents]),
+    trends.groups.map((g) => [g.label, g.averageCents]),
     [
-      ['Home', 150000, 150000, 0],
-      ['Food', 55000, 50000, 5000],
-      ['Fun', 12000, 0, 12000]
+      ['Home', 150000],
+      ['Food', 51667],
+      ['Fun', 4000]
     ]
   );
   const food = trends.groups.find((g) => g.id === 'Food')!;
-  assert.equal(food.deltaRatio, 0.1);
   assert.deepEqual(
-    food.leaves.map((l) => [l.label, l.focusCents, l.baselineCents, l.deltaCents]),
+    food.leaves.map((l) => [l.label, l.averageCents]),
     [
-      ['Groceries', 30000, 45000, -15000],
-      ['Restaurants', 25000, 5000, 20000]
+      ['Groceries', 40000],
+      ['Restaurants', 11667]
     ]
   );
-  assert.ok(Math.abs(food.leaves[0]!.deltaRatio! - -1 / 3) < 1e-9);
-  assert.equal(food.leaves[1]!.deltaRatio, 4);
   assert.deepEqual(
     food.byPeriod,
     [
@@ -150,38 +139,26 @@ test('buildTrends compares groups and leaves with the average of other periods',
       { id: '2026-09', cents: 55000 }
     ]
   );
-  assert.equal(trends.groups.find((g) => g.id === 'Fun')!.deltaRatio, null);
 });
 
-test('buildTrends average ignores gaps and the focused period', () => {
-  const trends = buildTrends(report, cats, '2026-09');
+test('buildTrends average ignores gaps and includes every present period', () => {
+  const trends = buildTrends(report, cats);
   const food = trends.groups.find((g) => g.id === 'Food')!;
-  assert.equal(food.baselineCents, 50000);
-  assert.equal(food.deltaCents, 5000);
-  assert.equal(food.deltaRatio, 0.1);
+  assert.equal(food.averageCents, 51667);
+  assert.equal(trends.averageSpendCents, 205667);
 });
 
-test('buildTrends with a single period has a null delta', () => {
+test('buildTrends with a single period uses that period as the average', () => {
   const trends = buildTrends(
     { from: '2026-06', to: '2026-06', months: [month('2026-06', { 'Travel/Trains': 4200 })] },
-    [],
-    '2026-06'
+    []
   );
-  assert.equal(trends.averageSpendCents, null);
-  assert.equal(trends.averageNeedCents, null);
+  assert.equal(trends.averageSpendCents, 4200);
+  assert.equal(trends.averageNeedCents, 0);
   assert.equal(trends.lowest, null);
   assert.equal(trends.groups[0]?.label, 'Travel');
   assert.equal(trends.groups[0]?.leaves[0]?.label, 'Trains');
-  assert.equal(trends.groups[0]?.baselineCents, null);
-  assert.equal(trends.groups[0]?.deltaCents, null);
-  assert.equal(trends.groups[0]?.deltaRatio, null);
-});
-
-test('buildTrends with a gap focus month has no focus totals', () => {
-  const trends = buildTrends(report, cats, '2026-07');
-  assert.equal(trends.focus, null);
-  assert.equal(trends.focusId, '2026-07');
-  assert.equal(trends.groups.every((g) => g.focusCents === 0), true);
+  assert.equal(trends.groups[0]?.averageCents, 4200);
 });
 
 test('tier buckets sum to total spend, folding savings and unknown', () => {
@@ -203,7 +180,7 @@ test('tier buckets sum to total spend, folding savings and unknown', () => {
       })
     ]
   };
-  const trends = buildTrends(mixed, cats, '2026-09');
+  const trends = buildTrends(mixed, cats);
   for (const period of trends.periods) {
     const parts = periodTiers(period);
     const stacked = parts.reduce((sum, row) => sum + row.cents, 0);
@@ -215,18 +192,18 @@ test('tier buckets sum to total spend, folding savings and unknown', () => {
   assert.equal(aug.giftingCents, 8000);
   assert.equal(aug.otherCents, 18000);
   assert.equal(aug.spendCents, 76000);
-  const sep = trends.focus!;
+  const sep = trends.periods[1]!;
   assert.equal(sep.needCents, 150000);
   assert.equal(sep.wantCents, 12000);
   assert.equal(sep.giftingCents, 5000);
   assert.equal(sep.otherCents, 0);
   assert.equal(periodAmount(sep, 'essentials'), 150000);
   assert.equal(periodAmount(sep, 'total'), 167000);
-  assert.equal(trends.averageNeedCents, 40000);
-  assert.equal(trends.averageSpendCents, 76000);
+  assert.equal(trends.averageNeedCents, 95000);
+  assert.equal(trends.averageSpendCents, 121500);
 });
 
-test('year aggregation sums calendar years and compares against other years', () => {
+test('year aggregation sums calendar years and averages across years', () => {
   const multi: ReportJson = {
     from: '2024-11',
     to: '2025-02',
@@ -237,9 +214,8 @@ test('year aggregation sums calendar years and compares against other years', ()
       month('2025-02', { 'Food/Groceries': 40000, 'Home/Rent': 50000, 'Pension/Save': 15000, 'Fun/Concerts': 6000 }, 200000)
     ]
   };
-  const trends = buildTrends(multi, cats, '2025-02', 'year');
+  const trends = buildTrends(multi, cats, 'year');
   assert.equal(trends.granularity, 'year');
-  assert.equal(trends.focusId, '2025');
   assert.deepEqual(
     trends.periods.map((p) => [p.id, p.gap, p.spendCents, p.needCents, p.wantCents, p.giftingCents, p.otherCents]),
     [
@@ -247,14 +223,12 @@ test('year aggregation sums calendar years and compares against other years', ()
       ['2025', false, 111000, 90000, 6000, 0, 15000]
     ]
   );
-  assert.equal(trends.focus?.incomeCents, 200000);
-  assert.equal(trends.averageSpendCents, 138000);
-  assert.equal(trends.averageNeedCents, 130000);
+  assert.equal(trends.periods[1]?.incomeCents, 200000);
+  assert.equal(trends.averageSpendCents, 124500);
+  assert.equal(trends.averageNeedCents, 110000);
   assert.equal(trends.averageIncomeCents, 200000);
   const food = trends.groups.find((g) => g.id === 'Food')!;
-  assert.equal(food.focusCents, 40000);
-  assert.equal(food.baselineCents, 30000);
-  assert.equal(food.deltaCents, 10000);
+  assert.equal(food.averageCents, 35000);
   assert.deepEqual(food.byPeriod, [
     { id: '2024', cents: 30000 },
     { id: '2025', cents: 40000 }
@@ -264,27 +238,12 @@ test('year aggregation sums calendar years and compares against other years', ()
   assert.equal(extrema.lowest?.id, '2025');
 });
 
-test('year aggregation with a single year has a null delta', () => {
-  const trends = buildTrends(report, cats, '2026-09', 'year');
+test('year aggregation with a single year uses that year as the average', () => {
+  const trends = buildTrends(report, cats, 'year');
   assert.deepEqual(
     trends.periods.map((p) => p.id),
     ['2026']
   );
-  assert.equal(trends.averageSpendCents, null);
-  assert.equal(trends.groups[0]?.deltaCents, null);
-});
-
-test('biggestMovers ranks increases and decreases above a threshold', () => {
-  const trends = buildTrends(report, cats, '2026-09');
-  const movers = biggestMovers(trends);
-  assert.deepEqual(movers.up.map((r) => r.label), ['Fun', 'Food']);
-  assert.deepEqual(movers.down.map((r) => r.label), []);
-  assert.deepEqual(biggestMovers(trends, 3, 20000), { up: [], down: [] });
-});
-
-test('formatDeltaRatio rounds and signs percentages', () => {
-  assert.equal(formatDeltaRatio(0.084), '+8%');
-  assert.equal(formatDeltaRatio(-0.4), '\u221240%');
-  assert.equal(formatDeltaRatio(0.001), '0%');
-  assert.equal(formatDeltaRatio(null), '');
+  assert.equal(trends.averageSpendCents, 617000);
+  assert.equal(trends.groups[0]?.averageCents, 450000);
 });
