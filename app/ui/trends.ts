@@ -9,6 +9,7 @@ export type SpendTier = 'need' | 'want' | 'gifting' | 'other';
 export const TREND_SPANS: readonly TrendSpan[] = [6, 12, 'all'];
 export const TREND_GRANULARITIES: readonly TrendGranularity[] = ['month', 'year'];
 export const SPEND_TIERS: readonly SpendTier[] = ['need', 'want', 'gifting', 'other'];
+export const TREND_LIST_PREVIEW = 3;
 
 export const SPEND_TIER_LABEL: Record<SpendTier, string> = {
   need: 'Essentials',
@@ -34,10 +35,7 @@ export type TrendRow = {
   id: string;
   label: string;
   paintId: string;
-  focusCents: number;
-  baselineCents: number | null;
-  deltaCents: number | null;
-  deltaRatio: number | null;
+  averageCents: number | null;
   byPeriod: Array<{ id: string; cents: number | null }>;
   leaves: TrendRow[];
 };
@@ -46,10 +44,7 @@ export type Trends = {
   from: string;
   to: string;
   granularity: TrendGranularity;
-  focusYm: string;
-  focusId: string;
   periods: TrendPeriod[];
-  focus: TrendPeriod | null;
   averageSpendCents: number | null;
   averageNeedCents: number | null;
   averageIncomeCents: number | null;
@@ -114,22 +109,6 @@ export function formatPeriodCompact(id: string): string {
   return isYearPeriod(id) ? id : `${formatMonthShort(id)} ${id.slice(0, 4)}`;
 }
 
-export function focusIdFor(focusYm: string, granularity: TrendGranularity): string {
-  return granularity === 'year' ? focusYm.slice(0, 4) : focusYm;
-}
-
-/** Known month to select when focusing a period (year buckets pick the latest month in that year). */
-export function ymForPeriod(
-  periodId: string,
-  knownYms: readonly string[],
-  currentYm: string
-): string | null {
-  if (!isYearPeriod(periodId)) return knownYms.includes(periodId) ? periodId : null;
-  const inYear = knownYms.filter((ym) => ym.startsWith(`${periodId}-`)).sort();
-  if (inYear.includes(currentYm)) return currentYm;
-  return inYear.at(-1) ?? null;
-}
-
 /** Compact franc amount for tight chart labels (no currency). */
 export function formatChartValue(cents: number): string {
   const francs = Math.round(cents / 100);
@@ -144,20 +123,24 @@ export function formatChartValue(cents: number): string {
   return `${sign}${abs}`;
 }
 
-/** Range ends at the latest known month (or the focus, if later) and always contains the focus. */
+/** Latest known months, length set by the span toggle. Empty history is null. */
 export function trendRange(
   knownYms: readonly string[],
-  focusYm: string,
   span: TrendSpan
-): { from: string; to: string } {
+): { from: string; to: string } | null {
   const sorted = [...knownYms].sort();
-  const earliest = sorted[0] ?? focusYm;
-  const latest = sorted.at(-1) ?? focusYm;
-  const to = latest > focusYm ? latest : focusYm;
-  let from = span === 'all' ? earliest : addMonths(to, -(span - 1));
+  const earliest = sorted[0];
+  const latest = sorted.at(-1);
+  if (!earliest || !latest) return null;
+  let from = span === 'all' ? earliest : addMonths(latest, -(span - 1));
   if (from < earliest) from = earliest;
-  if (focusYm < from) from = focusYm;
-  return { from, to };
+  return { from, to: latest };
+}
+
+/** First `TREND_LIST_PREVIEW` rows until the list is expanded. */
+export function visibleList<T>(items: readonly T[], expanded: boolean, limit = TREND_LIST_PREVIEW): readonly T[] {
+  if (expanded || items.length <= limit) return items;
+  return items.slice(0, limit);
 }
 
 function groupOf(id: string, labels: Map<string, Category>): string {
@@ -185,18 +168,8 @@ function average(values: readonly number[]): number | null {
   return Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
 }
 
-function compare(focus: number, baseline: number | null): Pick<TrendRow, 'deltaCents' | 'deltaRatio'> {
-  if (baseline == null) return { deltaCents: null, deltaRatio: null };
-  const deltaCents = focus - baseline;
-  return { deltaCents, deltaRatio: baseline > 0 ? deltaCents / baseline : null };
-}
-
 function byAmount(a: TrendRow, b: TrendRow): number {
-  return (
-    b.focusCents - a.focusCents ||
-    (b.baselineCents ?? 0) - (a.baselineCents ?? 0) ||
-    a.label.localeCompare(b.label)
-  );
+  return (b.averageCents ?? -Infinity) - (a.averageCents ?? -Infinity) || a.label.localeCompare(b.label);
 }
 
 type Series = Map<string, number>;
@@ -266,18 +239,14 @@ function buildRow(
   paintId: string,
   series: Series,
   periods: readonly TrendPeriod[],
-  focus: TrendPeriod | null,
   leaves: TrendRow[]
 ): TrendRow {
   const byPeriod = periods.map((period) => ({
     id: period.id,
     cents: period.gap ? null : series.get(period.id) ?? 0
   }));
-  const focusCents = focus ? series.get(focus.id) ?? 0 : 0;
-  const baselineCents = average(
-    periods.filter((period) => !period.gap && period.id !== focus?.id).map((period) => series.get(period.id) ?? 0)
-  );
-  return { id, label, paintId, focusCents, baselineCents, ...compare(focusCents, baselineCents), byPeriod, leaves };
+  const averageCents = average(periods.filter((period) => !period.gap).map((period) => series.get(period.id) ?? 0));
+  return { id, label, paintId, averageCents, byPeriod, leaves };
 }
 
 export function periodAmount(period: TrendPeriod, mode: TrendChartMode): number {
@@ -320,7 +289,6 @@ export function trendsHasOther(trends: Trends): boolean {
 export function buildTrends(
   report: ReportJson,
   categories: readonly Category[],
-  focusYm: string,
   granularity: TrendGranularity = 'month'
 ): Trends {
   const labels = new Map(categories.map((row) => [row.id, row]));
@@ -362,11 +330,8 @@ export function buildTrends(
 
   const periods = granularity === 'year' ? toYearPeriods(months) : months;
   const seriesFor = (series: Series): Series => (granularity === 'year' ? foldSeriesToYears(series) : series);
-  const focusId = focusIdFor(focusYm, granularity);
   const present = periods.filter((period) => !period.gap);
-  const focus = present.find((period) => period.id === focusId) ?? null;
-  const others = present.filter((period) => period.id !== focusId);
-  const withIncome = others.filter((period) => period.incomeCents > 0);
+  const withIncome = present.filter((period) => period.incomeCents > 0);
   const sortedBySpend = [...present].sort((a, b) => b.spendCents - a.spendCents || a.id.localeCompare(b.id));
 
   const groupSeries = new Map<string, { series: Series; leafIds: string[] }>();
@@ -381,12 +346,10 @@ export function buildTrends(
 
   const groups = [...groupSeries.entries()].map(([group, entry]) => {
     const leaves = entry.leafIds
-      .map((id) =>
-        buildRow(id, leafOf(id, labels), id, seriesFor(leafSeries.get(id)!), periods, focus, [])
-      )
+      .map((id) => buildRow(id, leafOf(id, labels), id, seriesFor(leafSeries.get(id)!), periods, []))
       .sort(byAmount);
     const paintId = leaves[0]?.id ?? group;
-    return buildRow(group, group, paintId, entry.series, periods, focus, leaves);
+    return buildRow(group, group, paintId, entry.series, periods, leaves);
   });
   groups.sort(byAmount);
 
@@ -394,35 +357,13 @@ export function buildTrends(
     from: report.from,
     to: report.to,
     granularity,
-    focusYm,
-    focusId,
     periods,
-    focus,
-    averageSpendCents: average(others.map((period) => period.spendCents)),
-    averageNeedCents: average(others.map((period) => period.needCents)),
+    averageSpendCents: average(present.map((period) => period.spendCents)),
+    averageNeedCents: average(present.map((period) => period.needCents)),
     averageIncomeCents: average(withIncome.map((period) => period.incomeCents)),
     highest: sortedBySpend[0] ?? null,
     lowest: sortedBySpend.length > 1 ? sortedBySpend.at(-1)! : null,
     hasIncome: present.some((period) => period.incomeCents > 0),
     groups
   };
-}
-
-/** Largest increases and decreases against the average, ignoring changes under the threshold. */
-export function biggestMovers(
-  trends: Trends,
-  limit = 3,
-  minCents = 1000
-): { up: TrendRow[]; down: TrendRow[] } {
-  const rows = trends.groups.filter((row) => row.deltaCents != null && Math.abs(row.deltaCents) >= minCents);
-  const up = rows.filter((row) => row.deltaCents! > 0).sort((a, b) => b.deltaCents! - a.deltaCents!);
-  const down = rows.filter((row) => row.deltaCents! < 0).sort((a, b) => a.deltaCents! - b.deltaCents!);
-  return { up: up.slice(0, limit), down: down.slice(0, limit) };
-}
-
-export function formatDeltaRatio(ratio: number | null): string {
-  if (ratio == null || !Number.isFinite(ratio)) return '';
-  const pct = Math.round(Math.abs(ratio) * 100);
-  if (pct === 0) return '0%';
-  return `${ratio > 0 ? '+' : '\u2212'}${pct}%`;
 }
