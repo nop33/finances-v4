@@ -1,3 +1,5 @@
+import { haptic } from './haptic.js';
+
 /** Horizontal row reveal: negative X slides the card left over actions. */
 export const REVEAL_LOCK_PX = 10;
 export const REVEAL_SNAP_RATIO = 0.4;
@@ -140,6 +142,7 @@ function bindDismiss(): void {
       if (!openWrap || dragging) return;
       const target = event.target;
       if (target instanceof Node && openWrap.contains(target)) return;
+      haptic();
       closeOpenReveal();
     },
     true
@@ -203,6 +206,7 @@ export function bindRowReveal(wrap: HTMLElement, opts: { onTap: () => void; onSp
 
   const finish = (): void => {
     if (!drag) return;
+    const origin = drag.origin;
     const snapped = endDragSnap(drag, width());
     const wasX = drag.axis === 'x';
     drag = null;
@@ -213,6 +217,7 @@ export function bindRowReveal(wrap: HTMLElement, opts: { onTap: () => void; onSp
     if (!wasX) return;
     ignoreClicksUntil = performance.now() + 500;
     applyReveal(wrap, snapped);
+    if (snapped !== origin) haptic();
   };
 
   wrap.addEventListener(
@@ -290,6 +295,7 @@ export function bindRowReveal(wrap: HTMLElement, opts: { onTap: () => void; onSp
   main.addEventListener('click', (event) => {
     if (revealOffset(wrap) !== 0) {
       applyReveal(wrap, 0);
+      haptic();
       return;
     }
     const intent = rowTapIntent(event.target instanceof Element ? event.target : null);

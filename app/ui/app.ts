@@ -101,6 +101,7 @@ import {
 import { toggleAccordion } from './accordion.js';
 import { refreshToNewestBuild } from './refresh.js';
 import { bindAllSegmented, bindSegmented, syncSegmented } from './segmented.js';
+import { haptic } from './haptic.js';
 import { dismissSheet, followKeyboard, openSheet, pullDownToClose } from './sheet.js';
 import {
   ATTENTION_CONFIDENCE,
@@ -1055,7 +1056,9 @@ function segmented<T extends string | number>(
     btn.type = 'button';
     btn.setAttribute('aria-pressed', option.value === current ? 'true' : 'false');
     btn.addEventListener('click', () => {
-      if (option.value !== current) onPick(option.value);
+      if (option.value === current) return;
+      haptic();
+      onPick(option.value);
     });
     group.appendChild(btn);
   }
@@ -1722,7 +1725,7 @@ function refreshOpenSheets(): void {
       sheetCard = next;
       if (detailEl.open) renderDetail();
     } else if (detailEl.open) {
-      dismissSheet(detailEl);
+      dismissSheet(detailEl, 0, false);
       sheetCard = null;
     }
   }
@@ -2471,6 +2474,7 @@ async function undoLast(): Promise<void> {
   try {
     await undoDecision(lastUndo.txId, lastUndo.expectedRev);
     lastUndo = null;
+    haptic();
     showMessage('');
     await reload();
   } catch (err) {
@@ -3107,6 +3111,7 @@ document.querySelectorAll<HTMLButtonElement>('.tab-bar .tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     const next = btn.dataset.view;
     if (next === 'list' || next === 'summary' || next === 'trends' || next === 'bills') {
+      if (next !== view) haptic();
       setView(next);
       if (next === 'list') renderList();
       if (next === 'summary') renderSummary();
@@ -3135,7 +3140,11 @@ monthEl.addEventListener('change', () => {
 });
 undoEl.addEventListener('click', () => void undoLast());
 refreshEl.append(createLucideIcon('refresh-cw'));
-refreshEl.addEventListener('click', () => void runRefresh());
+refreshEl.addEventListener('click', () => {
+  if (refreshEl.classList.contains('is-spinning')) return;
+  haptic();
+  void runRefresh();
+});
 detailActions.addEventListener('click', onDetailClick);
 detailBody.addEventListener('click', onDetailClick);
 pickerSearch.addEventListener('input', () => renderPicker(pickerSearch.value));
@@ -3153,10 +3162,11 @@ $('manual-category').addEventListener('click', () => openPicker('manual'));
 document.querySelectorAll<HTMLButtonElement>('#manual-form [data-source]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const next = btn.dataset.source;
-    if (next === 'cash' || next === 'twint') {
-      manualSource = next;
-      paintManualSource();
-    }
+    if (next !== 'cash' && next !== 'twint') return;
+    if (next === manualSource) return;
+    haptic();
+    manualSource = next;
+    paintManualSource();
   });
 });
 addEntryEl.append(createLucideIcon('plus'));
