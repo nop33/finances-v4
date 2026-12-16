@@ -398,7 +398,7 @@ function setView(next: View): void {
     if (on) btn.setAttribute('aria-current', 'page');
     else btn.removeAttribute('aria-current');
   });
-  if (controlsEl) controlsEl.hidden = next === 'bills';
+  if (controlsEl) controlsEl.hidden = next === 'bills' || next === 'trends';
   if (chipsEl) chipsEl.hidden = next === 'trends';
   addBillEl.hidden = next !== 'bills';
   addEntryEl.hidden = next !== 'list';
@@ -1149,7 +1149,7 @@ function renderTrendHero(trends: Trends): HTMLElement {
   hero.appendChild(amount);
   const latest = months.filter((row) => row.ym >= trends.from && row.ym <= trends.to).at(-1);
   if (latest && latest.state !== 'closed') {
-    hero.appendChild(el('p', 'trend-note', 'Month still open: totals count saved categories only.'));
+    hero.appendChild(el('p', 'trend-note', 'Latest month still open'));
   }
   return hero;
 }
@@ -1213,10 +1213,7 @@ function renderTrendStats(trends: Trends): HTMLElement {
     if (sub) box.append(el('div', 'trend-stat-sub', sub));
     grid.appendChild(box);
   };
-  const avg = averageAmount(trends, trendChartMode);
   const { highest, lowest } = chartExtrema(trends, trendChartMode);
-  const per = trends.granularity === 'year' ? 'per year' : 'per month';
-  stat('Average', avg == null ? '\u2014' : formatChf(avg), per);
   if (highest) stat('Highest', formatChf(periodAmount(highest, trendChartMode)), formatPeriodCompact(highest.id));
   if (lowest) stat('Lowest', formatChf(periodAmount(lowest, trendChartMode)), formatPeriodCompact(lowest.id));
   return grid;

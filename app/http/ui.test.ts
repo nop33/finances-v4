@@ -431,6 +431,10 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(trendsJs.text, /TrendBaseline|['"]previous['"]/);
     assert.doesNotMatch(appJs.text, /trendBaseline|vs previous month|vs last month/);
     assert.doesNotMatch(appJs.text, /vs avg|Spent in |pickTrendPeriod|Biggest changes|is-focus/);
+    assert.doesNotMatch(appJs.text, /Month still open: totals count saved categories only/);
+    assert.doesNotMatch(appJs.text, /stat\(['"]Average['"]\)/);
+    assert.match(appJs.text, /Latest month still open/);
+    assert.match(appJs.text, /next === ['"]bills['"] \|\| next === ['"]trends['"]/);
     assert.match(appJs.text, /Show more/);
     assert.match(appJs.text, /trendGranularity/);
     assert.match(appJs.text, /renderCategoryChart/);
