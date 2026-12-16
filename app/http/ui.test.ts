@@ -432,9 +432,12 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(appJs.text, /trendBaseline|vs previous month|vs last month/);
     assert.match(appJs.text, /vs avg/);
     assert.match(appJs.text, /trendGranularity/);
+    assert.match(appJs.text, /renderCategoryChart/);
+    assert.doesNotMatch(appJs.text, /function sparkline|\.spark\b|spark-bar/);
     assert.match(css.text, /--tier-need:\s*#1d4ed8/);
     assert.match(css.text, /\.trend-col-stack/);
     assert.match(css.text, /\.trend-group-chart/);
+    assert.doesNotMatch(css.text, /\.spark\b|\.spark-bar/);
     assert.doesNotMatch(css.text, /linear-gradient|radial-gradient/);
 
     const hapticJs = await call(origin, '/ui/haptic.js');
