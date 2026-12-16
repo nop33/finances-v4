@@ -3171,6 +3171,7 @@ document.querySelectorAll<HTMLButtonElement>('#manual-form [data-source]').forEa
 });
 addEntryEl.append(createLucideIcon('plus'));
 addEntryEl.addEventListener('click', () => openManualSheet());
+addBillEl.append(createLucideIcon('plus'));
 addBillEl.addEventListener('click', () => openBillSheet());
 billActions.addEventListener('click', (e) => {
   const target = (e.target as HTMLElement).closest('button');

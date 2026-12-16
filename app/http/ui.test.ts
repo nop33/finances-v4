@@ -309,6 +309,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.fab\s*\{/);
     assert.match(css.text, /--fab-size:\s*56px/);
     assert.match(css.text, /\.list\s*\{[^}]*padding-bottom:\s*calc\(var\(--fab-size\)/);
+    assert.match(css.text, /\.bills\s*\{[^}]*padding-bottom:\s*calc\(var\(--fab-size\)/);
     assert.doesNotMatch(css.text, /\.row-tools\s*\{/);
     assert.doesNotMatch(css.text, /need attention|all good/);
     assert.doesNotMatch(css.text, /\.progress-label|\.progress-fill|#mark-all/);
@@ -322,7 +323,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(page.text, /id="settings-view"|class="settings"/);
     assert.doesNotMatch(page.text, /data-view="manual"/);
     assert.doesNotMatch(page.text, /id="manual-view"/);
-    assert.match(page.text, /id="add-entry"/);
+    assert.match(page.text, /id="add-entry" class="fab press" aria-label="Add entry"/);
     assert.match(page.text, /<dialog id="manual" class="dialog-sheet"/);
     assert.match(page.text, /id="manual-item"/);
     assert.match(page.text, /Coffee, bakery, haircut/);
@@ -332,7 +333,9 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.build-stamp/);
     assert.match(css.text, /\.build-stamp:empty/);
     assert.doesNotMatch(css.text, /\.settings\s*\{/);
-    assert.match(page.text, /id="add-bill"/);
+    assert.match(page.text, /id="add-bill" class="fab press" aria-label="Add bill"/);
+    assert.doesNotMatch(page.text, /id="add-bill"[^>]*>\+ Add bill/);
+    assert.doesNotMatch(page.text, /topbar-actions[\s\S]{0,400}id="add-bill"/);
     assert.match(page.text, /id="bills-view"/);
     assert.match(page.text, /<dialog id="detail" class="dialog-sheet"/);
     assert.doesNotMatch(page.text, /id="breakdown"|breakdown-title|breakdown-body/);
@@ -355,6 +358,11 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.doesNotMatch(appJs.text, /openGroupBreakdown|openLeafBreakdown|breakdownEl|breakdownView/);
     assert.match(appJs.text, /Update bill from this month/);
     assert.match(appJs.text, /renderBills|openBillSheet/);
+    assert.match(appJs.text, /addEntryEl\.append\(createLucideIcon\('plus'\)\)/);
+    assert.match(appJs.text, /addBillEl\.append\(createLucideIcon\('plus'\)\)/);
+    assert.match(appJs.text, /addEntryEl\.hidden = next !== 'list'/);
+    assert.match(appJs.text, /addBillEl\.hidden = next !== 'bills'/);
+    assert.match(appJs.text, /addBillEl\.addEventListener\('click', \(\) => openBillSheet\(\)\)/);
     assert.doesNotMatch(appJs.text, /markAllShown|toggleRowReviewed|playCheckPop|paintProgress/);
     assert.match(appJs.text, /sub-tag/);
     assert.match(appJs.text, /fillSubline|createSubTag/);
