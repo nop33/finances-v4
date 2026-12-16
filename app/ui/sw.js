@@ -12,6 +12,7 @@ const PRECACHE = [
   '/ui/category-icon.js',
   '/ui/refresh.js',
   '/ui/decide.js',
+  '/ui/haptic.js',
   '/ui/sheet.js',
   '/ui/swipe.js',
   '/ui/summary.js',

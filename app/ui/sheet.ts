@@ -1,3 +1,5 @@
+import { haptic } from './haptic.js';
+
 export function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
@@ -18,8 +20,9 @@ function scrolledToTop(target: EventTarget | null, dialog: HTMLDialogElement): b
 
 const DISMISSAL = 'sheet-dismissal';
 
-export function dismissSheet(dialog: HTMLDialogElement, from = 0): void {
+export function dismissSheet(dialog: HTMLDialogElement, from = 0, pulse = true): void {
   if (!dialog.open || isDismissing(dialog)) return;
+  if (pulse) haptic();
   if (prefersReducedMotion()) {
     dialog.close();
     return;
@@ -42,6 +45,7 @@ export function dismissSheet(dialog: HTMLDialogElement, from = 0): void {
 
 export function openSheet(dialog: HTMLDialogElement): void {
   if (dialog.open) return;
+  haptic();
   dialog.showModal();
 }
 

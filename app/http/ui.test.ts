@@ -429,6 +429,12 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(css.text, /\.trend-group-chart/);
     assert.doesNotMatch(css.text, /linear-gradient|radial-gradient/);
 
+    const hapticJs = await call(origin, '/ui/haptic.js');
+    assert.equal(hapticJs.status, 200);
+    assert.match(hapticJs.text, /navigator\.vibrate/);
+    assert.doesNotMatch(hapticJs.text, /prefers-reduced-motion/);
+    assert.match(appJs.text, /from '\.\/haptic\.js'/);
+
     const sheetJs = await call(origin, '/ui/sheet.js');
     assert.equal(sheetJs.status, 200);
     assert.match(sheetJs.text, /pullDownToClose/);
@@ -436,6 +442,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(sheetJs.text, /getPropertyValue\(['"]--sheet-duration-close['"]\)/);
     assert.match(sheetJs.text, /getPropertyValue\(['"]--sheet-ease['"]\)/);
     assert.match(sheetJs.text, /prefers-reduced-motion/);
+    assert.match(sheetJs.text, /from '\.\/haptic\.js'/);
 
     const swipeJs = await call(origin, '/ui/swipe.js');
     assert.equal(swipeJs.status, 200);
@@ -444,6 +451,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(swipeJs.text, /rowTapIntent/);
     assert.match(swipeJs.text, /intent !== ['"]detail['"]/);
     assert.doesNotMatch(swipeJs.text, /bindSwipe|flyOff|swipe-stamp/);
+    assert.match(swipeJs.text, /from '\.\/haptic\.js'/);
+    assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/haptic\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/swipe\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/bills\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/accordion\.js/);
@@ -1044,6 +1053,7 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(sw.text, /\/ui\/lucide\.js/);
     assert.match(sw.text, /\/ui\/category-icon\.js/);
     assert.match(sw.text, /\/ui\/refresh\.js/);
+    assert.match(sw.text, /\/ui\/haptic\.js/);
     assert.match(sw.text, /\/ui\/sheet\.js/);
     assert.match(sw.text, /\/ui\/decide\.js/);
     assert.match(sw.text, /\/ui\/buckets\.js/);
