@@ -1339,19 +1339,6 @@ function renderMovers(trends: Trends): HTMLElement | null {
   return card;
 }
 
-function sparkline(row: TrendRow, focusId: string): HTMLElement {
-  const spark = el('div', 'spark');
-  spark.setAttribute('aria-hidden', 'true');
-  const max = Math.max(...row.byPeriod.map((point) => point.cents ?? 0), 1);
-  for (const point of row.byPeriod) {
-    const bar = el('span', `spark-bar${point.id === focusId ? ' is-focus' : ''}${point.cents == null ? ' is-gap' : ''}`);
-    bar.style.height = `${Math.max(((point.cents ?? 0) / max) * 100, point.cents ? 6 : 0)}%`;
-    spark.appendChild(bar);
-  }
-  applyCategoryPaint(spark, paintForCategory(row.paintId));
-  return spark;
-}
-
 function renderCategoryChart(row: TrendRow, trends: Trends): HTMLElement {
   const wrap = el('div', 'trend-group-chart');
   const avg = row.baselineCents;
@@ -1387,7 +1374,7 @@ function renderCategoryChart(row: TrendRow, trends: Trends): HTMLElement {
   return wrap;
 }
 
-function trendRowButton(row: TrendRow, trends: Trends, opts: { avatar: boolean; expanded?: boolean; onToggle?: () => void }): HTMLElement {
+function trendRowButton(row: TrendRow, opts: { avatar: boolean; expanded?: boolean; onToggle?: () => void }): HTMLElement {
   const node = el(opts.onToggle ? 'button' : 'div', `trend-row${opts.onToggle ? ' press' : ''}${opts.avatar ? '' : ' is-leaf'}`);
   if (node instanceof HTMLButtonElement) {
     node.type = 'button';
@@ -1405,7 +1392,7 @@ function trendRowButton(row: TrendRow, trends: Trends, opts: { avatar: boolean; 
   );
   if (chip) bottom.append(chip);
   body.append(top, bottom);
-  node.append(body, sparkline(row, trends.focusId));
+  node.append(body);
   return node;
 }
 
@@ -1413,7 +1400,7 @@ function renderTrendGroup(row: TrendRow, trends: Trends): HTMLElement {
   const item = el('div', 'trend-item');
   const expanded = openTrendGroups.has(row.id);
   item.appendChild(
-    trendRowButton(row, trends, {
+    trendRowButton(row, {
       avatar: true,
       expanded,
       onToggle: () => {
@@ -1426,7 +1413,7 @@ function renderTrendGroup(row: TrendRow, trends: Trends): HTMLElement {
     const detail = el('div', 'trend-group-detail');
     detail.appendChild(renderCategoryChart(row, trends));
     const children = el('div', 'trend-children');
-    for (const leaf of row.leaves) children.appendChild(trendRowButton(leaf, trends, { avatar: false }));
+    for (const leaf of row.leaves) children.appendChild(trendRowButton(leaf, { avatar: false }));
     detail.appendChild(children);
     item.appendChild(detail);
   }
