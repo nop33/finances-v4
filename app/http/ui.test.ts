@@ -1075,6 +1075,7 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(sw.text, /\/ui\/buckets\.js/);
     assert.match(sw.text, /\/ui\/bills\.js/);
     assert.match(sw.text, /\/ui\/segmented\.js/);
+    assert.match(sw.text, /\/ui\/month-select\.js/);
     assert.doesNotMatch(sw.text, /\/ui\/motion\.js/);
 
     const png = await call(origin, '/ui/icons/icon-192.png');

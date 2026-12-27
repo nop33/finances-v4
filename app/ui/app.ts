@@ -98,6 +98,7 @@ import {
   isReceived,
   parseChfToCents
 } from './money.js';
+import { resolveSelectedMonth } from './month-select.js';
 import { toggleAccordion } from './accordion.js';
 import { refreshToNewestBuild } from './refresh.js';
 import { bindAllSegmented, bindSegmented, syncSegmented } from './segmented.js';
@@ -1636,7 +1637,8 @@ function appendPaybackActions(card: TxCardJson): void {
   }
 }
 
-function fillMonths(): void {
+function fillMonths(preferredYm?: string): void {
+  const target = preferredYm ?? monthEl.value;
   monthEl.replaceChildren();
   for (const row of months) {
     const opt = document.createElement('option');
@@ -1644,9 +1646,7 @@ function fillMonths(): void {
     opt.textContent = `${row.ym}${row.state === 'closed' ? ' (closed)' : ''}`;
     monthEl.appendChild(opt);
   }
-  if (!months.some((row) => row.ym === monthEl.value)) {
-    monthEl.value = months.at(-1)?.ym ?? ymNow();
-  }
+  monthEl.value = resolveSelectedMonth(months, target, ymNow());
 }
 
 function refreshOpenSheets(): void {
@@ -1695,9 +1695,7 @@ async function load(): Promise<void> {
   categories = catBody.categories.filter((row) => row.active);
   const saved = localStorage.getItem('reviewMonth');
   const fromUrl = new URLSearchParams(location.search).get('month');
-  monthEl.value = fromUrl || saved || months.at(-1)?.ym || ymNow();
-  fillMonths();
-  if (fromUrl || saved) monthEl.value = fromUrl || saved || monthEl.value;
+  fillMonths(fromUrl || saved || undefined);
   await reload();
   void reloadBills();
 }
@@ -2491,8 +2489,8 @@ async function submitManual(e: Event): Promise<void> {
     showMessage('Saved.', 'ok');
     const monthBody = await listMonths();
     months = monthBody.months;
-    fillMonths();
-    if (bookedOn.slice(0, 7) === selectedYm()) await reload();
+    fillMonths(bookedOn.slice(0, 7));
+    await reload();
   } catch (err) {
     showManualError(err instanceof Error ? err.message : 'Request failed');
   } finally {
