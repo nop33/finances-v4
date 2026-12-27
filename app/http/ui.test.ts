@@ -431,15 +431,22 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(trendsJs.text, /buildTrends/);
     assert.match(trendsJs.text, /granularity === ['"]year['"]/);
     assert.doesNotMatch(trendsJs.text, /TrendBaseline|['"]previous['"]/);
+    const trendsViewJs = await call(origin, '/ui/trends-view.js');
+    assert.equal(trendsViewJs.status, 200);
+    assert.match(trendsViewJs.text, /export function mountTrends/);
+    assert.match(trendsViewJs.text, /Latest month still open/);
+    assert.match(trendsViewJs.text, /Show more/);
+    assert.match(trendsViewJs.text, /trendGranularity/);
+    assert.match(trendsViewJs.text, /renderCategoryChart/);
+    assert.doesNotMatch(trendsViewJs.text, /from ['"]\.\/app\.js['"]/);
+    assert.match(appJs.text, /from ['"]\.\/trends-view\.js['"]/);
+    assert.match(appJs.text, /mountTrends/);
+    assert.doesNotMatch(appJs.text, /trendReport/);
     assert.doesNotMatch(appJs.text, /trendBaseline|vs previous month|vs last month/);
     assert.doesNotMatch(appJs.text, /vs avg|Spent in |pickTrendPeriod|Biggest changes|is-focus/);
     assert.doesNotMatch(appJs.text, /Month still open: totals count saved categories only/);
     assert.doesNotMatch(appJs.text, /stat\(['"]Average['"]\)/);
-    assert.match(appJs.text, /Latest month still open/);
     assert.match(appJs.text, /next === ['"]bills['"] \|\| next === ['"]trends['"]/);
-    assert.match(appJs.text, /Show more/);
-    assert.match(appJs.text, /trendGranularity/);
-    assert.match(appJs.text, /renderCategoryChart/);
     assert.doesNotMatch(appJs.text, /function sparkline|\.spark\b|spark-bar/);
     assert.match(css.text, /--tier-need:\s*#1d4ed8/);
     assert.match(css.text, /\.trend-col-stack/);
@@ -477,6 +484,10 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/segmented\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/trends\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/ledger-state\.js/);
+    assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/trends-view\.js/);
+    assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/el\.js/);
+    assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/category-avatar\.js/);
+    assert.doesNotMatch(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/ledger\.js/);
 
     const billsJs = await call(origin, '/ui/bills.js');
     assert.equal(billsJs.status, 200);
@@ -1080,6 +1091,10 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(sw.text, /\/ui\/segmented\.js/);
     assert.match(sw.text, /\/ui\/ledger-state\.js/);
     assert.doesNotMatch(sw.text, /\/ui\/month-select\.js/);
+    assert.match(sw.text, /\/ui\/trends-view\.js/);
+    assert.match(sw.text, /\/ui\/el\.js/);
+    assert.match(sw.text, /\/ui\/category-avatar\.js/);
+    assert.doesNotMatch(sw.text, /\/ui\/ledger\.js/);
     assert.doesNotMatch(sw.text, /\/ui\/motion\.js/);
 
     const png = await call(origin, '/ui/icons/icon-192.png');
