@@ -14,7 +14,7 @@ app/
   ingest/     file ingest, FX port, stable ids
   services/   review queue, close, resolve, aggregate backfill
   http/       one-port server (`serve.ts`)
-  ui/         static phone review client
+  ui/         static phone review client (see UI modules)
   snapshot/   nightly backup, agent export, restore CLI
   legacy/     one-shot import from a retired SQLite + cents parity
   agent/      mirror/courier helpers and offline rehearsal
@@ -42,7 +42,22 @@ npm run rehearse
 npm run scan:leaks
 ```
 
-`npm test` at the root delegates to `app/`.
+`npm test` at the root delegates to `app/`. `npm run lint:domain` also forbids `app/ui/*.ts` files from importing `app.ts` and from forming import cycles.
+
+## UI modules
+
+```
+app/ui/
+  app.ts              shell: Review, Month, tabs, shared sheets
+  ledger-state.ts     shared ledger snapshot + writes
+  category-picker.ts  searchable category sheet (callback-based)
+  bills-view.ts       Bills page + bill editor
+  bills.ts            bill math (no DOM)
+  trends-view.ts      Trends page
+  trends.ts           trend math (no DOM)
+```
+
+View modules subscribe to `createLedger` and must not import `app.ts`.
 
 ## Run locally
 

@@ -8,8 +8,12 @@ import { test } from 'node:test';
 import {
   domainRootFromThisFile,
   extractModuleSpecifiers,
+  findImportCycles,
   isAllowedDomainImport,
-  lintDomainDir
+  isUiAppImport,
+  lintDomainDir,
+  lintUiDir,
+  uiRootFromThisFile
 } from './lint-domain-imports.js';
 
 const domainFile = join('/tmp', 'app-domain', 'money.ts');
@@ -96,4 +100,58 @@ test('lint CLI exits zero on the real domain tree', () => {
   });
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.match(result.stdout, /no external imports/);
+  assert.match(result.stdout, /no app.ts imports, no cycles/);
+});
+
+test('ui modules may not import app.ts', () => {
+  const from = join('/tmp', 'app-ui', 'bills-view.ts');
+  assert.equal(isUiAppImport(from, './app.js'), true);
+  assert.equal(isUiAppImport(from, './ledger-state.js'), false);
+  assert.equal(isUiAppImport(join('/tmp', 'app-ui', 'app.ts'), './api.js'), false);
+});
+
+test('findImportCycles reports a two-file loop', () => {
+  const a = '/tmp/ui/a.ts';
+  const b = '/tmp/ui/b.ts';
+  const cycles = findImportCycles(
+    new Map([
+      [a, [b]],
+      [b, [a]]
+    ])
+  );
+  assert.equal(cycles.length, 1);
+  assert.deepEqual(cycles[0], [a, b, a]);
+});
+
+test('current ui tree has no app.ts imports or cycles', () => {
+  const issues = lintUiDir(uiRootFromThisFile());
+  assert.deepEqual(issues, []);
+});
+
+test('a ui file that imports app.ts fails lint', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'ui-lint-'));
+  try {
+    const dir = join(tmp, 'ui');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'app.ts'), 'export const n = 1;\n');
+    writeFileSync(join(dir, 'picker.ts'), "import { n } from './app.js';\nexport { n };\n");
+    const issues = lintUiDir(dir);
+    assert.equal(issues.some((issue) => issue.kind === 'app-import' && issue.spec === './app.js'), true);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('a ui import cycle fails lint', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'ui-cycle-'));
+  try {
+    const dir = join(tmp, 'ui');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'a.ts'), "import { b } from './b.js';\nexport const a = b;\n");
+    writeFileSync(join(dir, 'b.ts'), "import { a } from './a.js';\nexport const b = a;\n");
+    const issues = lintUiDir(dir);
+    assert.equal(issues.some((issue) => issue.kind === 'cycle'), true);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

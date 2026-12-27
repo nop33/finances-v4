@@ -1,5 +1,4 @@
 import {
-  ApiError,
   ackFlag,
   addManualEntry,
   cancelBill,
@@ -23,10 +22,6 @@ import {
   undoDecision,
   unlinkSelfTransfer,
   updateBillFromMonth,
-  type BillGroup,
-  type BillJson,
-  type BillShareJson,
-  type BillsPayload,
   type CardJson,
   type Category,
   type DecisionBody,
@@ -37,23 +32,12 @@ import {
   type TxCardJson,
   type VerdictJson
 } from './api.js';
-import {
-  BILL_GROUP_LABEL,
-  BILL_GROUP_ORDER,
-  billNetCents,
-  billShareRowText,
-  billShareSheetText,
-  frequencyLabel,
-  groupMonthlyTotal,
-  monthlyFromCharge,
-  paidBackRowHint,
-  partitionBills,
-  shareCaption,
-  shareRowHint
-} from './bills.js';
+import { billShareRowText, billShareSheetText } from './bills.js';
+import { mountBills } from './bills-view.js';
 import { IGNORE_ID, asIncomeCents, isIgnore, isIncome } from './buckets.js';
 import { categoryAvatar } from './category-avatar.js';
-import { CATEGORY_ICONS, categoryIconSvg, groupIconSvg } from './category-icon.js';
+import { mountCategoryPicker } from './category-picker.js';
+import { CATEGORY_ICONS, categoryIconSvg } from './category-icon.js';
 import { applyCategoryPaint, categoryPaint } from './color.js';
 import {
   EVEN_PEOPLE_MAX,
@@ -122,7 +106,6 @@ import { bindRowReveal, closeOpenReveal } from './swipe.js';
 import { mountTrends } from './trends-view.js';
 
 type View = 'list' | 'summary' | 'trends' | 'bills';
-type PickerTarget = 'change' | 'change-part' | 'split-a' | 'split-b' | 'split-part' | 'bill' | 'manual';
 type ManualSource = 'cash' | 'twint';
 
 const monthEl = $<HTMLSelectElement>('month');
@@ -134,8 +117,6 @@ const listEl = $('list');
 const summaryEl = $('summary');
 const attentionCountEl = $('attention-count');
 const pickerEl = $<HTMLDialogElement>('picker');
-const pickerList = $('picker-list');
-const pickerSearch = $<HTMLInputElement>('picker-search');
 const splitEl = $<HTMLDialogElement>('split');
 const splitEvenBtn = $<HTMLButtonElement>('split-even');
 const splitCustomBtn = $<HTMLButtonElement>('split-custom');
@@ -174,7 +155,6 @@ const manualSubmitEl = $<HTMLButtonElement>('manual-submit');
 const billsEl = $('bills');
 const addBillEl = $<HTMLButtonElement>('add-bill');
 const billEl = $<HTMLDialogElement>('bill');
-const billBody = $('bill-body');
 const billActions = $('bill-actions');
 const controlsEl = document.querySelector('.controls') as HTMLElement | null;
 const chipsEl = document.querySelector('.controls .chips') as HTMLElement | null;
@@ -186,20 +166,13 @@ let cards: CardJson[] = [];
 let ledgerLines: LedgerLineJson[] = [];
 let openGroups = new Set<string>();
 let openLeaves = new Set<string>();
-let billsPayload: BillsPayload | null = null;
 let view: View = 'list';
-let billDraft: BillDraft | null = null;
 let listFilter: ListFilter = 'all';
 let lastUndo: { txId: string; expectedRev: number } | null = null;
 let chromeBusy = false;
 let paintedMonth = '';
-let pickerTarget: PickerTarget = 'change';
-let pickerCard: TxCardJson | null = null;
-let pickerAddGroup: string | null = null;
-let pickerAddError = '';
 let pendingIgnore: { card: TxCardJson; remember: boolean } | null = null;
 let sheetCard: CardJson | null = null;
-let splitPartIndex = 0;
 let splitMode: 'even' | 'custom' = 'even';
 let evenPeople = EVEN_PEOPLE_MIN;
 let evenCats: { a: string; b: string } = { a: '', b: '' };
@@ -208,28 +181,6 @@ let splitAmountFocus = 1;
 let busy = false;
 let manualSource: ManualSource = 'cash';
 let manualCategory = '';
-
-type BillDraft = {
-  billId?: string;
-  isNew: boolean;
-  label: string;
-  group: BillGroup;
-  category: string;
-  charge: string;
-  periodMonths: number;
-  nextRenewal: string;
-  merchantPatterns: string;
-  shared: boolean;
-  shareNum: string;
-  shareDen: string;
-  paidBack: string;
-  versions: BillJson[];
-  cancelledOn: string | null;
-  endsOn: string;
-  ended: boolean;
-  statusChip?: string;
-  changeFromMonth: string;
-};
 
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -262,7 +213,24 @@ const ledger = createLedger({
   urlMonth: new URLSearchParams(location.search).get('month'),
   nowYm: ymNow
 });
+const picker = mountCategoryPicker(pickerEl, { ledger });
 const trendsPage = mountTrends(trendsEl, { ledger, getReport });
+const billsPage = mountBills({
+  root: billsEl,
+  dialog: billEl,
+  addButton: addBillEl,
+  ledger,
+  picker,
+  createBill,
+  createBillVersion,
+  cancelBill,
+  undoCancelBill,
+  endBill,
+  updateBillFromMonth,
+  showMessage,
+  setBusy,
+  nowYm: ymNow
+});
 
 function remember(id = 'just-one'): boolean {
   const el = document.getElementById(id);
@@ -316,25 +284,10 @@ function paintFilterChips(): void {
 }
 
 function showMessage(text: string, kind: 'error' | 'ok' | '' = ''): void {
-  if (billEl.open && kind === 'error') {
-    showBillError(text);
-    return;
-  }
+  if (kind === 'error' && billsPage.showError(text)) return;
   messageEl.hidden = !text;
   messageEl.textContent = text;
   messageEl.className = `banner ${kind}`.trim();
-}
-
-function showBillError(text: string): void {
-  const el = document.getElementById('bill-error');
-  if (!(el instanceof HTMLElement)) {
-    messageEl.hidden = !text;
-    messageEl.textContent = text;
-    messageEl.className = 'banner error';
-    return;
-  }
-  el.hidden = !text;
-  el.textContent = text;
 }
 
 function applyDisabled(): void {
@@ -396,6 +349,7 @@ function setView(next: View): void {
   addEntryEl.hidden = next !== 'list';
   if (next === 'trends') trendsPage.show();
   else trendsPage.hide();
+  if (next === 'bills') billsPage.show();
 }
 
 async function loadBuildStamp(): Promise<void> {
@@ -652,10 +606,38 @@ function appendSplitParts(
   parent.appendChild(stack);
 }
 
+function latestTx(card: TxCardJson): TxCardJson {
+  const next = findCard(card);
+  return next?.kind === 'tx' ? next : card;
+}
+
+function openChangePicker(card: TxCardJson, partIndex?: number): void {
+  closeOpenReveal();
+  picker.open({
+    purpose: 'choose',
+    rememberOption: true,
+    async onPick(id, rememberMerchant) {
+      const current = latestTx(card);
+      if (partIndex === undefined) {
+        if (isIgnore(id)) {
+          pendingIgnore = { card: current, remember: rememberMerchant };
+          openIgnoreNote(current);
+          return;
+        }
+        await postDecisionAndReload(changeCategoryBody(current, id, rememberMerchant));
+        return;
+      }
+      const verdict = changeSplitPartVerdict(current, partIndex, id);
+      if (!verdict) return;
+      await postFor(current, verdict, undefined, rememberMerchant);
+    }
+  });
+}
+
 function bindOpenPicker(el: HTMLElement, card: TxCardJson, partIndex?: number): void {
   el.addEventListener('click', (e) => {
     e.stopPropagation();
-    openPicker(partIndex === undefined ? 'change' : 'change-part', card, partIndex);
+    openChangePicker(card, partIndex);
   });
 }
 
@@ -799,7 +781,7 @@ function renderFlagRow(card: FlagCardJson): HTMLElement {
     update.disabled = busy;
     update.addEventListener('click', (e) => {
       e.stopPropagation();
-      void updateFlagBill(card);
+      void billsPage.updateFromFlag(card);
     });
     ident.appendChild(update);
   }
@@ -1188,13 +1170,11 @@ function applyLedger(s: LedgerSnapshot): void {
   const cardsChanged = s.cards !== cards;
   const linesChanged = s.ledgerLines !== ledgerLines;
   const monthsChanged = s.months !== months;
-  const billsChanged = s.bills !== billsPayload;
   const monthChanged = s.month !== paintedMonth;
   months = s.months;
   categories = s.categories;
   cards = s.cards;
   ledgerLines = s.ledgerLines;
-  billsPayload = s.bills;
   lastUndo = s.undo;
   busy = chromeBusy || s.busy;
   paintedMonth = s.month;
@@ -1206,7 +1186,6 @@ function applyLedger(s: LedgerSnapshot): void {
     renderSummary();
     refreshOpenSheets();
   }
-  if (billsChanged || (monthChanged && view === 'bills')) renderBills();
 }
 
 function refreshOpenSheets(): void {
@@ -1220,10 +1199,6 @@ function refreshOpenSheets(): void {
       sheetCard = null;
     }
   }
-  if (pickerCard) {
-    const next = findCard(pickerCard);
-    pickerCard = next?.kind === 'tx' ? next : null;
-  }
 }
 
 async function postFor(card: TxCardJson, verdict: DecisionBody['verdict'], note?: string, rememberMerchant = remember()): Promise<void> {
@@ -1233,197 +1208,6 @@ async function postFor(card: TxCardJson, verdict: DecisionBody['verdict'], note?
   } catch (err) {
     handleWriteError(err);
   }
-}
-
-function openPicker(target: PickerTarget, card?: TxCardJson, partIndex?: number): void {
-  closeOpenReveal();
-  pickerTarget = target;
-  if (partIndex !== undefined) splitPartIndex = partIndex;
-  pickerCard = card ?? (sheetCard?.kind === 'tx' ? sheetCard : null);
-  pickerSearch.value = '';
-  pickerAddGroup = null;
-  pickerAddError = '';
-  $('picker-title').textContent =
-    target === 'change' || target === 'change-part' || target === 'manual' || target === 'bill'
-      ? 'Choose category'
-      : 'Split category';
-  const justOne = $<HTMLInputElement>('just-one');
-  justOne.checked = false;
-  justOne.parentElement?.toggleAttribute('hidden', target !== 'change' && target !== 'change-part');
-  renderPicker('');
-  openSheet(pickerEl);
-}
-
-function cancelPickerAdd(): void {
-  if (pickerAddGroup === null) return;
-  pickerAddGroup = null;
-  pickerAddError = '';
-  renderPicker(pickerSearch.value);
-}
-
-function openPickerAdd(group: string): void {
-  pickerAddGroup = group;
-  pickerAddError = '';
-  renderPicker(pickerSearch.value);
-}
-
-function addLeafMessage(err: unknown): string {
-  if (err instanceof ApiError && err.status === 409) return 'Already exists in this group';
-  if (err instanceof Error && /invalid category name/i.test(err.message)) return 'Enter a name';
-  return err instanceof Error ? err.message : 'Could not add category';
-}
-
-async function submitPickerAdd(group: string, leaf: string): Promise<void> {
-  const name = leaf.trim();
-  if (!name) {
-    pickerAddError = 'Enter a name';
-    renderPicker(pickerSearch.value);
-    return;
-  }
-  try {
-    const before = new Set(ledger.get().categories.map((row) => row.id));
-    await ledger.change({ type: 'createCategory', body: { group, leaf: name } });
-    pickerAddGroup = null;
-    pickerAddError = '';
-    const created = ledger.get().categories.find((row) => !before.has(row.id));
-    await selectCategory(created?.id ?? '');
-  } catch (err) {
-    pickerAddError = addLeafMessage(err);
-    renderPicker(pickerSearch.value);
-  }
-}
-
-function renderPickerAddForm(group: string): HTMLElement {
-  const form = document.createElement('form');
-  form.className = 'category-add-form';
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    void submitPickerAdd(group, input.value);
-  });
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.autocomplete = 'off';
-  input.placeholder = 'New subcategory';
-  input.setAttribute('aria-label', `New ${group} subcategory`);
-  input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    e.preventDefault();
-    e.stopPropagation();
-    cancelPickerAdd();
-  });
-  input.addEventListener('blur', () => {
-    requestAnimationFrame(() => {
-      if (pickerAddGroup !== group) return;
-      if (form.contains(document.activeElement)) return;
-      cancelPickerAdd();
-    });
-  });
-  const confirm = document.createElement('button');
-  confirm.type = 'submit';
-  confirm.className = 'category-add-confirm press';
-  confirm.textContent = 'Add';
-  confirm.addEventListener('mousedown', (e) => e.preventDefault());
-  form.append(input, confirm);
-  if (pickerAddError) {
-    const err = document.createElement('div');
-    err.className = 'category-add-error';
-    err.textContent = pickerAddError;
-    form.appendChild(err);
-  }
-  queueMicrotask(() => input.focus());
-  return form;
-}
-
-function renderPicker(search: string): void {
-  pickerList.replaceChildren();
-  const q = search.toLowerCase();
-  if (pickerTarget === 'manual' && !q) {
-    const none = document.createElement('button');
-    none.type = 'button';
-    none.className = 'category-item press';
-    none.textContent = 'Uncategorised';
-    none.addEventListener('click', () => void selectCategory(''));
-    pickerList.appendChild(none);
-  }
-  const groups = new Map<string, Category[]>();
-  for (const cat of categories) {
-    if (q && !`${cat.group} ${cat.leaf} ${cat.id}`.toLowerCase().includes(q)) continue;
-    const list = groups.get(cat.group) ?? [];
-    list.push(cat);
-    groups.set(cat.group, list);
-  }
-  for (const [group, cats] of groups) {
-    const wrap = document.createElement('div');
-    wrap.className = 'category-group';
-    const name = document.createElement('div');
-    name.className = 'category-group-name';
-    const label = document.createElement('span');
-    label.className = 'category-group-label';
-    label.append(groupIconSvg(group), group);
-    name.appendChild(label);
-    if (pickerAddGroup !== group) {
-      const add = document.createElement('button');
-      add.type = 'button';
-      add.className = 'category-add press';
-      add.append(createLucideIcon('plus'), 'Add');
-      add.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openPickerAdd(group);
-      });
-      name.appendChild(add);
-    }
-    wrap.appendChild(name);
-    if (pickerAddGroup === group) wrap.appendChild(renderPickerAddForm(group));
-    for (const cat of cats) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'category-item press';
-      btn.append(categoryIconSvg(cat.id), cat.leaf);
-      applyCategoryPaint(btn, categoryPaint(cat.id));
-      btn.addEventListener('click', () => void selectCategory(cat.id));
-      wrap.appendChild(btn);
-    }
-    pickerList.appendChild(wrap);
-  }
-}
-
-async function selectCategory(id: string): Promise<void> {
-  dismissSheet(pickerEl);
-  if (pickerTarget === 'change') {
-    const card = pickerCard;
-    if (!card) return;
-    if (isIgnore(id)) {
-      pendingIgnore = { card, remember: remember() };
-      openIgnoreNote(card);
-      return;
-    }
-    await postDecisionAndReload(changeCategoryBody(card, id, remember()));
-    return;
-  }
-  if (pickerTarget === 'change-part') {
-    const card = pickerCard;
-    if (!card) return;
-    const verdict = changeSplitPartVerdict(card, splitPartIndex, id);
-    if (!verdict) return;
-    await postFor(card, verdict, undefined, remember());
-    return;
-  }
-  if (pickerTarget === 'bill') {
-    if (billDraft) {
-      billDraft.category = id;
-      renderBillSheet();
-    }
-    return;
-  }
-  if (pickerTarget === 'manual') {
-    manualCategory = id;
-    paintManualCategory();
-    return;
-  }
-  if (pickerTarget === 'split-a') evenCats.a = id;
-  else if (pickerTarget === 'split-b') evenCats.b = id;
-  else customParts[splitPartIndex] && (customParts[splitPartIndex]!.category = id);
-  renderSplitRows();
 }
 
 async function postDecisionAndReload(body: DecisionBody): Promise<void> {
@@ -1436,8 +1220,20 @@ async function postDecisionAndReload(body: DecisionBody): Promise<void> {
 }
 
 function splitCard(): TxCardJson | undefined {
-  if (sheetCard?.kind === 'tx') return sheetCard;
-  return pickerCard ?? undefined;
+  return sheetCard?.kind === 'tx' ? sheetCard : undefined;
+}
+
+function openSplitPicker(card: TxCardJson, target: 'a' | 'b' | number): void {
+  closeOpenReveal();
+  picker.open({
+    purpose: 'split',
+    onPick(id) {
+      if (target === 'a') evenCats.a = id;
+      else if (target === 'b') evenCats.b = id;
+      else customParts[target] && (customParts[target]!.category = id);
+      renderSplitRows();
+    }
+  });
 }
 
 function customAllocatedCents(): number {
@@ -1617,13 +1413,13 @@ function renderSplitRows(): void {
     a.className = 'split-cat press';
     a.textContent = evenCats.a ? categoryLabel(evenCats.a) : 'My category';
     applyCategoryPaint(a, evenCats.a ? paintForCategory(evenCats.a) : null);
-    a.addEventListener('click', () => openPicker('split-a', card));
+    a.addEventListener('click', () => openSplitPicker(card, 'a'));
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'split-cat press';
     b.textContent = evenCats.b ? categoryLabel(evenCats.b) : 'Others';
     applyCategoryPaint(b, evenCats.b ? paintForCategory(evenCats.b) : null);
-    b.addEventListener('click', () => openPicker('split-b', card));
+    b.addEventListener('click', () => openSplitPicker(card, 'b'));
     splitRows.append(a, b);
     splitSave.disabled = busy;
     return;
@@ -1645,7 +1441,7 @@ function renderSplitRows(): void {
     cat.textContent = part.category ? categoryLabel(part.category) : 'Category';
     applyCategoryPaint(cat, part.category ? paintForCategory(part.category) : null);
     cat.addEventListener('click', () => {
-      openPicker('split-part', card, i);
+      openSplitPicker(card, i);
     });
     const amt = document.createElement('input');
     amt.inputMode = 'decimal';
@@ -1847,7 +1643,7 @@ async function saveNote(): Promise<void> {
   if (!verdict) {
     dismissSheet(noteEl);
     resetNoteChrome();
-    openPicker('change', card);
+    openChangePicker(card);
     return;
   }
   dismissSheet(noteEl);
@@ -1985,7 +1781,7 @@ function onDetailClick(e: Event): void {
   switch (target.id) {
     case 'btn-change':
     case 'btn-chip-category':
-      if (card) openPicker('change', card);
+      if (card) openChangePicker(card);
       break;
     case 'btn-split':
       openSplit();
@@ -2011,507 +1807,10 @@ function onDetailClick(e: Event): void {
       void ackCurrent();
       break;
     case 'btn-update-bill':
-      if (sheetCard?.kind === 'fixed_flag') void updateFlagBill(sheetCard);
+      if (sheetCard?.kind === 'fixed_flag') void billsPage.updateFromFlag(sheetCard);
       break;
     default:
       break;
-  }
-}
-
-async function reloadBills(): Promise<void> {
-  await ledger.refresh('bills');
-}
-
-function draftShare(): BillShareJson | null {
-  if (!billDraft?.shared) return null;
-  const numerator = Number(billDraft.shareNum) || 1;
-  const denominator = Number(billDraft.shareDen) || 1;
-  return { numerator, denominator };
-}
-
-function draftFromBill(row: BillJson): BillDraft {
-  const share = row.share_of;
-  return {
-    billId: row.bill_id,
-    isNew: false,
-    label: row.label,
-    group: row.group,
-    category: row.category,
-    charge: formatAmountNumber(row.charge_cents),
-    periodMonths: row.period_months,
-    nextRenewal: row.next_renewal ?? '',
-    merchantPatterns: row.merchant_patterns.join('\n'),
-    shared: row.shared || !!share,
-    shareNum: String(share?.numerator ?? 1),
-    shareDen: String(share?.denominator ?? 1),
-    paidBack: row.paid_back_cents ? formatAmountNumber(row.paid_back_cents) : '',
-    versions: row.versions ?? [row],
-    cancelledOn: row.cancelled_on,
-    endsOn: row.ends_on ?? '',
-    ended: row.ended,
-    statusChip: row.status?.chip,
-    changeFromMonth: ymNow()
-  };
-}
-
-function emptyDraft(): BillDraft {
-  return {
-    isNew: true,
-    label: '',
-    group: 'bills',
-    category: '',
-    charge: '',
-    periodMonths: 1,
-    nextRenewal: '',
-    merchantPatterns: '',
-    shared: false,
-    shareNum: '1',
-    shareDen: '1',
-    paidBack: '',
-    versions: [],
-    cancelledOn: null,
-    endsOn: '',
-    ended: false,
-    changeFromMonth: ymNow()
-  };
-}
-
-function readBillFields(): void {
-  if (!billDraft) return;
-  const label = document.getElementById('bill-label');
-  const charge = document.getElementById('bill-charge');
-  const period = document.getElementById('bill-period');
-  const next = document.getElementById('bill-next');
-  const patterns = document.getElementById('bill-patterns');
-  const shareNum = document.getElementById('bill-share-num');
-  const shareDen = document.getElementById('bill-share-den');
-  const paidBack = document.getElementById('bill-paid-back');
-  const ends = document.getElementById('bill-ends-on');
-  const from = document.getElementById('bill-from-month');
-  if (label instanceof HTMLInputElement) billDraft.label = label.value;
-  if (charge instanceof HTMLInputElement) billDraft.charge = charge.value;
-  if (period instanceof HTMLInputElement) billDraft.periodMonths = Math.max(1, Number(period.value) || 1);
-  if (next instanceof HTMLInputElement) billDraft.nextRenewal = next.value;
-  if (patterns instanceof HTMLTextAreaElement) billDraft.merchantPatterns = patterns.value;
-  if (shareNum instanceof HTMLInputElement) billDraft.shareNum = shareNum.value;
-  if (shareDen instanceof HTMLInputElement) billDraft.shareDen = shareDen.value;
-  if (paidBack instanceof HTMLInputElement) billDraft.paidBack = paidBack.value;
-  if (ends instanceof HTMLInputElement) billDraft.endsOn = ends.value;
-  if (from instanceof HTMLInputElement) billDraft.changeFromMonth = from.value;
-}
-
-function billWriteBody(effectiveFrom: string): Parameters<typeof createBill>[0] {
-  if (!billDraft) throw new Error('missing bill draft');
-  const charge = parseChfToCents(billDraft.charge);
-  const share = draftShare();
-  const amount = monthlyFromCharge(charge, billDraft.periodMonths, share);
-  const paidBackRaw = billDraft.paidBack.trim();
-  const paidBack = paidBackRaw ? parseChfToCents(paidBackRaw) : 0;
-  const patterns = billDraft.merchantPatterns
-    .split('\n')
-    .map((row) => row.trim())
-    .filter(Boolean);
-  return {
-    ...(billDraft.billId ? { bill_id: billDraft.billId } : {}),
-    effective_from: effectiveFrom,
-    amount_cents: amount,
-    category: billDraft.category,
-    label: billDraft.label.trim(),
-    period_months: billDraft.periodMonths,
-    next_renewal: billDraft.nextRenewal || null,
-    group: billDraft.group,
-    merchant_patterns: patterns,
-    share_of: share,
-    paid_back_cents: paidBack
-  };
-}
-
-function groupAvatar(group: BillGroup, categoryId: string): HTMLElement {
-  const node = document.createElement('div');
-  node.className = `avatar avatar-group-${group}`;
-  node.setAttribute('aria-hidden', 'true');
-  node.appendChild(categoryId ? categoryIconSvg(categoryId) : createLucideIcon('receipt'));
-  return node;
-}
-
-function renderBills(): void {
-  billsEl.replaceChildren();
-  if (!billsPayload) {
-    const empty = document.createElement('div');
-    empty.className = 'empty';
-    empty.textContent = 'No bills yet.';
-    billsEl.appendChild(empty);
-    return;
-  }
-  const { live, ended } = partitionBills(billsPayload.bills);
-  const totals = billsPayload.totals;
-  const hero = document.createElement('section');
-  hero.className = 'bills-hero';
-  const label = document.createElement('div');
-  label.className = 'bills-hero-label';
-  label.textContent = 'Total';
-  const amounts = document.createElement('div');
-  amounts.className = 'bills-hero-amounts';
-  const month = document.createElement('div');
-  month.className = 'bills-hero-month';
-  month.textContent = formatChf(totals.total_cents);
-  const year = document.createElement('div');
-  year.className = 'bills-hero-year';
-  year.textContent = `${formatChf(totals.total_cents * 12)} / year`;
-  amounts.append(month, year);
-  const caption = document.createElement('div');
-  caption.className = 'bills-caption';
-  caption.textContent = `Total = bills + commitments. Apps ${formatChf(totals.apps_cents)}/mo are shown separately.`;
-  hero.append(label, amounts, caption);
-  const upcoming = billsPayload.bills.filter((row) => {
-    if (row.status?.kind === 'ended' || !row.next_renewal) return false;
-    const next = row.next_renewal.length === 7 ? `${row.next_renewal}-01` : row.next_renewal;
-    const today = new Date().toISOString().slice(0, 10);
-    const until = new Date(Date.parse(`${today}T00:00:00Z`) + 30 * 86400000).toISOString().slice(0, 10);
-    return next >= today && next <= until;
-  });
-  const soon = document.createElement('div');
-  soon.className = 'bills-upcoming';
-  soon.textContent =
-    upcoming.length === 0
-      ? 'No renewals in the next 30 days'
-      : `Upcoming: ${upcoming.map((row) => row.label).join(', ')}`;
-  hero.appendChild(soon);
-  billsEl.appendChild(hero);
-
-  for (const group of BILL_GROUP_ORDER) {
-    const rows = live[group];
-    const section = document.createElement('section');
-    section.className = 'bills-section';
-    const head = document.createElement('div');
-    head.className = 'bills-section-head';
-    const title = document.createElement('h2');
-    title.textContent = BILL_GROUP_LABEL[group];
-    const sub = document.createElement('div');
-    sub.className = 'bills-section-sub';
-    const monthly = groupMonthlyTotal(rows);
-    sub.textContent = `${formatChf(monthly)}/mo · ${formatChf(monthly * 12)}/yr`;
-    head.append(title, sub);
-    section.appendChild(head);
-    if (rows.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'empty';
-      empty.textContent = 'None';
-      empty.style.padding = '8px 16px 16px';
-      section.appendChild(empty);
-    } else {
-      for (const row of rows) section.appendChild(renderBillRow(row));
-    }
-    billsEl.appendChild(section);
-  }
-
-  if (ended.length > 0) {
-    const section = document.createElement('section');
-    section.className = 'bills-section';
-    const head = document.createElement('div');
-    head.className = 'bills-section-head';
-    const title = document.createElement('h2');
-    title.textContent = 'Ended';
-    head.appendChild(title);
-    section.appendChild(head);
-    for (const row of ended) section.appendChild(renderBillRow(row));
-    billsEl.appendChild(section);
-  }
-}
-
-function renderBillRow(row: BillJson): HTMLButtonElement {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'bill-row press';
-  const ident = document.createElement('div');
-  ident.className = 'bill-id';
-  const title = document.createElement('div');
-  title.className = 'bill-title';
-  title.textContent = row.label;
-  const meta = document.createElement('div');
-  meta.className = 'bill-meta';
-  meta.append(frequencyLabel(row.period_months));
-  const chip = document.createElement('span');
-  const kind = row.status?.kind ?? 'active';
-  chip.className = `bill-chip ${kind === 'cancelled' ? 'cancelled' : kind === 'ended' ? 'ended' : 'renews'}`;
-  chip.textContent = row.status?.chip ?? 'Active';
-  meta.appendChild(chip);
-  ident.append(title, meta);
-  const paidHint = paidBackRowHint(row);
-  const hint = paidHint ?? shareRowHint(row);
-  const end = document.createElement('div');
-  end.className = 'bill-end';
-  const amt = document.createElement('div');
-  amt.className = 'bill-amt';
-  amt.textContent = formatChf(billNetCents(row));
-  const muted = document.createElement('div');
-  muted.className = 'bill-amt-muted';
-  muted.textContent = hint
-    ? 'per month'
-    : row.charge_cents === row.amount_cents
-      ? 'per month'
-      : `${formatChf(row.charge_cents)} per charge`;
-  end.append(amt, muted);
-  btn.append(groupAvatar(row.group, row.category), ident, end);
-  if (hint) {
-    const share = document.createElement('div');
-    share.className = 'bill-share-hint';
-    share.textContent = hint;
-    btn.appendChild(share);
-  }
-  btn.addEventListener('click', () => openBillSheet(row));
-  return btn;
-}
-
-function field(label: string, input: HTMLElement): HTMLLabelElement {
-  const wrap = document.createElement('label');
-  wrap.append(label, input);
-  return wrap;
-}
-
-function renderBillSheet(): void {
-  const draft = billDraft;
-  billBody.replaceChildren();
-  billActions.replaceChildren();
-  if (!draft) return;
-  $('bill-title').textContent = draft.isNew ? 'Add bill' : draft.label || 'Bill';
-  const form = document.createElement('div');
-  form.className = 'form';
-  const label = document.createElement('input');
-  label.id = 'bill-label';
-  label.type = 'text';
-  label.value = draft.label;
-  label.placeholder = 'Example Streaming';
-  const groups = document.createElement('div');
-  groups.className = 'seg';
-  for (const group of BILL_GROUP_ORDER) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = group === draft.group ? 'active' : '';
-    btn.textContent = BILL_GROUP_LABEL[group];
-    btn.addEventListener('click', () => {
-      readBillFields();
-      if (billDraft) billDraft.group = group;
-      renderBillSheet();
-    });
-    groups.appendChild(btn);
-  }
-  const cat = document.createElement('button');
-  cat.type = 'button';
-  cat.className = 'btn btn-secondary press';
-  cat.textContent = draft.category ? categoryLabel(draft.category) : 'Choose category';
-  cat.addEventListener('click', () => {
-    readBillFields();
-    openPicker('bill');
-  });
-  const charge = document.createElement('input');
-  charge.id = 'bill-charge';
-  charge.type = 'text';
-  charge.inputMode = 'decimal';
-  charge.value = draft.charge;
-  charge.placeholder = '20.00';
-  const paidBack = document.createElement('input');
-  paidBack.id = 'bill-paid-back';
-  paidBack.type = 'text';
-  paidBack.inputMode = 'decimal';
-  paidBack.value = draft.paidBack;
-  paidBack.placeholder = '0.00';
-  const period = document.createElement('input');
-  period.id = 'bill-period';
-  period.type = 'number';
-  period.min = '1';
-  period.max = '60';
-  period.value = String(draft.periodMonths);
-  const next = document.createElement('input');
-  next.id = 'bill-next';
-  next.type = 'date';
-  next.value = draft.nextRenewal.length === 10 ? draft.nextRenewal : '';
-  const patterns = document.createElement('textarea');
-  patterns.id = 'bill-patterns';
-  patterns.rows = 3;
-  patterns.placeholder = 'One merchant pattern per line';
-  patterns.value = draft.merchantPatterns;
-  const shareToggle = document.createElement('button');
-  shareToggle.type = 'button';
-  shareToggle.className = 'btn btn-ghost press';
-  shareToggle.textContent = draft.shared ? 'Shared' : 'Not shared';
-  shareToggle.addEventListener('click', () => {
-    readBillFields();
-    if (!billDraft) return;
-    billDraft.shared = !billDraft.shared;
-    if (billDraft.shared && billDraft.shareDen === '1') billDraft.shareDen = '5';
-    renderBillSheet();
-  });
-  form.append(
-    field('Label', label),
-    field('Group', groups),
-    field('Category', cat),
-    field('Amount per charge', charge),
-    field('Paid back by others', paidBack),
-    field('Frequency (months)', period),
-    field('Next renewal', next),
-    field('Merchant patterns', patterns),
-    field('Shared', shareToggle)
-  );
-  if (draft.shared) {
-    const frac = document.createElement('div');
-    frac.className = 'share-frac';
-    const num = document.createElement('input');
-    num.id = 'bill-share-num';
-    num.type = 'number';
-    num.min = '1';
-    num.value = draft.shareNum;
-    const slash = document.createElement('span');
-    slash.textContent = '/';
-    const den = document.createElement('input');
-    den.id = 'bill-share-den';
-    den.type = 'number';
-    den.min = '1';
-    den.value = draft.shareDen;
-    frac.append(num, slash, den);
-    form.append(
-      field(
-        shareCaption({
-          shared: true,
-          share_of: draftShare(),
-          charge_cents: 0,
-          amount_cents: 0
-        }) ?? 'Shared — your share',
-        frac
-      )
-    );
-  }
-  if (draft.versions.length > 0) {
-    const hist = document.createElement('div');
-    hist.className = 'bill-history';
-    const h = document.createElement('div');
-    h.className = 'bills-hero-label';
-    h.textContent = 'Version history';
-    hist.appendChild(h);
-    for (const ver of [...draft.versions].sort((a, b) => b.version - a.version)) {
-      const row = document.createElement('div');
-      row.className = 'bill-history-row';
-      const left = document.createElement('span');
-      left.textContent = formatChf(billNetCents(ver));
-      const right = document.createElement('span');
-      right.textContent = `from ${ver.effective_from}`;
-      row.append(left, right);
-      hist.appendChild(row);
-    }
-    form.appendChild(hist);
-  }
-  const fromMonth = document.createElement('input');
-  fromMonth.id = 'bill-from-month';
-  fromMonth.type = 'month';
-  fromMonth.value = draft.changeFromMonth;
-  form.append(field('Change amount from month', fromMonth));
-  const ends = document.createElement('input');
-  ends.id = 'bill-ends-on';
-  ends.type = 'date';
-  ends.value = draft.endsOn;
-  form.append(field('Ends on', ends));
-  billBody.appendChild(form);
-  billActions.className = 'dialog-sheet-footer';
-  const err = document.createElement('div');
-  err.id = 'bill-error';
-  err.className = 'banner error span-2';
-  err.hidden = true;
-  billActions.append(
-    err,
-    actionButton('btn-bill-save', draft.isNew ? 'Add bill' : 'Save', 'btn-primary span-2')
-  );
-  if (!draft.isNew) {
-    billActions.append(actionButton('btn-bill-amount', 'Change from month', 'btn-secondary'));
-    if (draft.cancelledOn) {
-      billActions.append(actionButton('btn-bill-undo-cancel', 'Undo cancel', 'btn-ghost'));
-    } else {
-      billActions.append(actionButton('btn-bill-cancel', 'Mark cancelled', 'btn-ghost'));
-    }
-    if (!draft.ended) billActions.append(actionButton('btn-bill-end', 'End bill', 'btn-ghost span-2'));
-  }
-}
-
-function openBillSheet(row?: BillJson): void {
-  billDraft = row ? draftFromBill(row) : emptyDraft();
-  renderBillSheet();
-  openSheet(billEl);
-}
-
-async function updateFlagBill(card: FlagCardJson): Promise<void> {
-  if (card.matched_amount_cents == null) {
-    return;
-  }
-  setBusy(true);
-  try {
-    await updateBillFromMonth(card.bill_id, { month: card.month, charge_cents: card.matched_amount_cents });
-    showMessage('Bill updated.', 'ok');
-    await ledger.refresh();
-    await ledger.refresh('bills');
-  } catch (err) {
-    handleWriteError(err);
-  } finally {
-    setBusy(false);
-  }
-}
-
-async function saveBillDraft(fromMonth?: string): Promise<void> {
-  readBillFields();
-  if (!billDraft) return;
-  if (!billDraft.label.trim() || !billDraft.category) {
-    showMessage('Label and category are required.', 'error');
-    return;
-  }
-  setBusy(true);
-  try {
-    const effective = fromMonth || ymNow();
-    const body = billWriteBody(effective);
-    if (billDraft.isNew) await createBill(body);
-    else await createBillVersion(billDraft.billId!, body);
-    dismissSheet(billEl);
-    billDraft = null;
-    showMessage('Saved.', 'ok');
-    await reloadBills();
-  } catch (err) {
-    handleWriteError(err);
-  } finally {
-    setBusy(false);
-  }
-}
-
-async function onBillAction(id: string): Promise<void> {
-  readBillFields();
-  if (!billDraft) return;
-  if (id === 'btn-bill-save') {
-    await saveBillDraft(ymNow());
-    return;
-  }
-  if (id === 'btn-bill-amount') {
-    await saveBillDraft(billDraft.changeFromMonth || ymNow());
-    return;
-  }
-  if (!billDraft.billId) return;
-  setBusy(true);
-  try {
-    if (id === 'btn-bill-cancel') {
-      if (!billDraft.endsOn) {
-        showMessage('Pick an ends-on date, then mark cancelled.', 'error');
-        setBusy(false);
-        return;
-      }
-      await cancelBill(billDraft.billId, { ends_on: billDraft.endsOn });
-    } else if (id === 'btn-bill-undo-cancel') {
-      await undoCancelBill(billDraft.billId);
-    } else if (id === 'btn-bill-end') {
-      await endBill(billDraft.billId, billDraft.endsOn ? { ends_on: billDraft.endsOn } : {});
-    }
-    dismissSheet(billEl);
-    billDraft = null;
-    showMessage('Saved.', 'ok');
-    await reloadBills();
-  } catch (err) {
-    handleWriteError(err);
-  } finally {
-    setBusy(false);
   }
 }
 
@@ -2523,10 +1822,6 @@ document.querySelectorAll<HTMLButtonElement>('.tab-bar .tab').forEach((btn) => {
       setView(next);
       if (next === 'list') renderList();
       if (next === 'summary') renderSummary();
-      if (next === 'bills') {
-        renderBills();
-        void reloadBills();
-      }
     }
   });
 });
@@ -2553,7 +1848,6 @@ refreshEl.addEventListener('click', () => {
 });
 detailActions.addEventListener('click', onDetailClick);
 detailBody.addEventListener('click', onDetailClick);
-pickerSearch.addEventListener('input', () => renderPicker(pickerSearch.value));
 splitEvenBtn.addEventListener('click', () => setSplitMode('even'));
 splitCustomBtn.addEventListener('click', () => setSplitMode('custom'));
 splitAdd.addEventListener('click', () => {
@@ -2564,7 +1858,17 @@ splitAdd.addEventListener('click', () => {
 splitSave.addEventListener('click', () => void saveSplit());
 $('note-save').addEventListener('click', () => void saveNote());
 $('manual-form').addEventListener('submit', (e) => void submitManual(e));
-$('manual-category').addEventListener('click', () => openPicker('manual'));
+$('manual-category').addEventListener('click', () => {
+  closeOpenReveal();
+  picker.open({
+    purpose: 'choose',
+    allowNone: true,
+    onPick(id) {
+      manualCategory = id;
+      paintManualCategory();
+    }
+  });
+});
 document.querySelectorAll<HTMLButtonElement>('#manual-form [data-source]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const next = btn.dataset.source;
@@ -2577,13 +1881,6 @@ document.querySelectorAll<HTMLButtonElement>('#manual-form [data-source]').forEa
 });
 addEntryEl.append(createLucideIcon('plus'));
 addEntryEl.addEventListener('click', () => openManualSheet());
-addBillEl.append(createLucideIcon('plus'));
-addBillEl.addEventListener('click', () => openBillSheet());
-billActions.addEventListener('click', (e) => {
-  const target = (e.target as HTMLElement).closest('button');
-  if (!target) return;
-  void onBillAction(target.id);
-});
 
 for (const id of ['detail', 'picker', 'split', 'note', 'payback', 'bill', 'manual']) {
   pullDownToClose($<HTMLDialogElement>(id));
