@@ -98,7 +98,7 @@ import {
   isReceived,
   parseChfToCents
 } from './money.js';
-import { resolveSelectedMonth } from './month-select.js';
+import { createLedger, type LedgerSnapshot } from './ledger-state.js';
 import { toggleAccordion } from './accordion.js';
 import { refreshToNewestBuild } from './refresh.js';
 import { bindAllSegmented, bindSegmented, syncSegmented } from './segmented.js';
@@ -215,6 +215,8 @@ let view: View = 'list';
 let billDraft: BillDraft | null = null;
 let listFilter: ListFilter = 'all';
 let lastUndo: { txId: string; expectedRev: number } | null = null;
+let chromeBusy = false;
+let paintedMonth = '';
 let pickerTarget: PickerTarget = 'change';
 let pickerCard: TxCardJson | null = null;
 let pickerAddGroup: string | null = null;
@@ -270,9 +272,27 @@ function ymNow(): string {
   return new Date().toISOString().slice(0, 7);
 }
 
-function selectedYm(): string {
-  return monthEl.value;
-}
+const ledger = createLedger({
+  api: {
+    listMonths,
+    listCategories,
+    getQueue,
+    getLedger,
+    listBills,
+    postDecision,
+    undoDecision,
+    addManualEntry,
+    postPayback,
+    deletePayback,
+    convertToGift,
+    unlinkSelfTransfer,
+    ackFlag,
+    createCategory
+  },
+  storage: localStorage,
+  urlMonth: new URLSearchParams(location.search).get('month'),
+  nowYm: ymNow
+});
 
 function remember(id = 'just-one'): boolean {
   const el = document.getElementById(id);
@@ -380,7 +400,8 @@ function applyDisabled(): void {
 }
 
 function setBusy(next: boolean): void {
-  busy = next;
+  chromeBusy = next;
+  busy = chromeBusy || ledger.get().busy;
   applyDisabled();
 }
 
@@ -1637,16 +1658,42 @@ function appendPaybackActions(card: TxCardJson): void {
   }
 }
 
-function fillMonths(preferredYm?: string): void {
-  const target = preferredYm ?? monthEl.value;
+function paintMonthSelect(s: LedgerSnapshot): void {
   monthEl.replaceChildren();
-  for (const row of months) {
+  for (const row of s.months) {
     const opt = document.createElement('option');
     opt.value = row.ym;
     opt.textContent = `${row.ym}${row.state === 'closed' ? ' (closed)' : ''}`;
     monthEl.appendChild(opt);
   }
-  monthEl.value = resolveSelectedMonth(months, target, ymNow());
+  monthEl.value = s.month;
+}
+
+function applyLedger(s: LedgerSnapshot): void {
+  const cardsChanged = s.cards !== cards;
+  const linesChanged = s.ledgerLines !== ledgerLines;
+  const monthsChanged = s.months !== months;
+  const billsChanged = s.bills !== billsPayload;
+  const monthChanged = s.month !== paintedMonth;
+  months = s.months;
+  categories = s.categories;
+  cards = s.cards;
+  ledgerLines = s.ledgerLines;
+  billsPayload = s.bills;
+  lastUndo = s.undo;
+  busy = chromeBusy || s.busy;
+  paintedMonth = s.month;
+  if (monthsChanged || monthChanged) paintMonthSelect(s);
+  undoEl.hidden = lastUndo === null;
+  applyDisabled();
+  if (cardsChanged || linesChanged) {
+    renderList();
+    renderSummary();
+    if (view === 'trends') refreshTrends();
+    else trendReport = null;
+    refreshOpenSheets();
+  }
+  if (billsChanged || (monthChanged && view === 'bills')) renderBills();
 }
 
 function refreshOpenSheets(): void {
@@ -1666,51 +1713,12 @@ function refreshOpenSheets(): void {
   }
 }
 
-async function reload(): Promise<void> {
-  const ym = selectedYm();
-  if (!ym) {
-    cards = [];
-    ledgerLines = [];
-    renderList();
-    renderSummary();
-    return;
-  }
-  localStorage.setItem('reviewMonth', ym);
-  const [queue, ledger] = await Promise.all([getQueue(ym, 'full'), getLedger(ym)]);
-  cards = queue.cards;
-  ledgerLines = ledger.lines;
-  undoEl.hidden = lastUndo === null;
-  renderList();
-  renderSummary();
-  if (view === 'trends') refreshTrends();
-  else trendReport = null;
-  if (view === 'bills') renderBills();
-  refreshOpenSheets();
-  applyDisabled();
-}
-
-async function load(): Promise<void> {
-  const [monthBody, catBody] = await Promise.all([listMonths(), listCategories()]);
-  months = monthBody.months;
-  categories = catBody.categories.filter((row) => row.active);
-  const saved = localStorage.getItem('reviewMonth');
-  const fromUrl = new URLSearchParams(location.search).get('month');
-  fillMonths(fromUrl || saved || undefined);
-  await reload();
-  void reloadBills();
-}
-
 async function postFor(card: TxCardJson, verdict: DecisionBody['verdict'], note?: string, rememberMerchant = remember()): Promise<void> {
-  setBusy(true);
   try {
-    const result = await postDecision(decisionBody(card, verdict, rememberMerchant, note));
-    lastUndo = { txId: result.decision.tx_id, expectedRev: result.decision.rev };
+    await ledger.change({ type: 'decision', body: decisionBody(card, verdict, rememberMerchant, note) });
     showMessage('');
-    await reload();
   } catch (err) {
     handleWriteError(err);
-  } finally {
-    setBusy(false);
   }
 }
 
@@ -1759,20 +1767,16 @@ async function submitPickerAdd(group: string, leaf: string): Promise<void> {
     renderPicker(pickerSearch.value);
     return;
   }
-  setBusy(true);
   try {
-    const result = await createCategory({ group, leaf: name });
-    if (!categories.some((row) => row.id === result.category.id)) {
-      categories = [...categories, result.category];
-    }
+    const before = new Set(ledger.get().categories.map((row) => row.id));
+    await ledger.change({ type: 'createCategory', body: { group, leaf: name } });
     pickerAddGroup = null;
     pickerAddError = '';
-    await selectCategory(result.category.id);
+    const created = ledger.get().categories.find((row) => !before.has(row.id));
+    await selectCategory(created?.id ?? '');
   } catch (err) {
     pickerAddError = addLeafMessage(err);
     renderPicker(pickerSearch.value);
-  } finally {
-    setBusy(false);
   }
 }
 
@@ -1910,16 +1914,11 @@ async function selectCategory(id: string): Promise<void> {
 }
 
 async function postDecisionAndReload(body: DecisionBody): Promise<void> {
-  setBusy(true);
   try {
-    const result = await postDecision(body);
-    lastUndo = { txId: result.decision.tx_id, expectedRev: result.decision.rev };
+    await ledger.change({ type: 'decision', body });
     showMessage('');
-    await reload();
   } catch (err) {
     handleWriteError(err);
-  } finally {
-    setBusy(false);
   }
 }
 
@@ -2255,7 +2254,6 @@ async function pickPayback(
   row: PaybackCandidateJson
 ): Promise<void> {
   dismissSheet(paybackEl);
-  setBusy(true);
   try {
     const body =
       role === 'outflow'
@@ -2265,14 +2263,10 @@ async function pickPayback(
             outflow_tx_id: row.tx.id,
             ...(row.outflow_part !== undefined ? { outflow_part: row.outflow_part } : {})
           };
-    await postPayback(body);
-    lastUndo = null;
+    await ledger.change({ type: 'linkPayback', body });
     showMessage('');
-    await reload();
   } catch (err) {
     handleWriteError(err);
-  } finally {
-    setBusy(false);
   }
 }
 
@@ -2281,18 +2275,11 @@ async function unlinkCurrentPayback(): Promise<void> {
   if (!card?.payback?.links.length) {
     return;
   }
-  setBusy(true);
   try {
-    for (const link of card.payback.links) {
-      await deletePayback(link.id);
-    }
-    lastUndo = null;
+    await ledger.change({ type: 'unlinkPayback', ids: card.payback.links.map((link) => link.id) });
     showMessage('');
-    await reload();
   } catch (err) {
     handleWriteError(err);
-  } finally {
-    setBusy(false);
   }
 }
 
@@ -2301,19 +2288,14 @@ async function giftCurrent(): Promise<void> {
   if (!card?.decision) {
     return;
   }
-  setBusy(true);
   try {
-    const result = await convertToGift({
-      tx_id: card.tx.id,
-      expected_rev: card.decision.rev
+    await ledger.change({
+      type: 'gift',
+      body: { tx_id: card.tx.id, expected_rev: card.decision.rev }
     });
-    lastUndo = { txId: result.decision.tx_id, expectedRev: result.decision.rev };
     showMessage('');
-    await reload();
   } catch (err) {
     handleWriteError(err);
-  } finally {
-    setBusy(false);
   }
 }
 
@@ -2365,15 +2347,11 @@ async function unlinkCurrent(): Promise<void> {
   if (!card) {
     return;
   }
-  setBusy(true);
   try {
-    await unlinkSelfTransfer(card.tx.id);
+    await ledger.change({ type: 'unlinkTransfer', txId: card.tx.id });
     showMessage('');
-    await reload();
   } catch (err) {
     handleWriteError(err);
-  } finally {
-    setBusy(false);
   }
 }
 
@@ -2382,34 +2360,27 @@ async function ackCurrent(): Promise<void> {
   if (!card) {
     return;
   }
-  setBusy(true);
   try {
-    await ackFlag({ month: card.month, bill_id: card.bill_id, kind: card.flag_kind });
-    lastUndo = null;
-    await reload();
+    await ledger.change({
+      type: 'ackFlag',
+      body: { month: card.month, bill_id: card.bill_id, kind: card.flag_kind }
+    });
     showMessage('');
   } catch (err) {
     handleWriteError(err);
-  } finally {
-    setBusy(false);
   }
 }
 
 async function undoLast(): Promise<void> {
-  if (!lastUndo) {
+  if (!ledger.get().undo) {
     return;
   }
-  setBusy(true);
   try {
-    await undoDecision(lastUndo.txId, lastUndo.expectedRev);
-    lastUndo = null;
+    await ledger.change({ type: 'undo' });
     haptic();
     showMessage('');
-    await reload();
   } catch (err) {
     handleWriteError(err);
-  } finally {
-    setBusy(false);
   }
 }
 
@@ -2473,28 +2444,24 @@ async function submitManual(e: Event): Promise<void> {
   }
   const merchant = $<HTMLInputElement>('manual-merchant').value.trim();
   const note = $<HTMLInputElement>('manual-note').value.trim();
-  setBusy(true);
   showManualError('');
   try {
-    await addManualEntry({
-      booked_on: bookedOn,
-      item,
-      amount_cents,
-      source: manualSource,
-      ...(merchant ? { merchant_raw: merchant } : {}),
-      ...(manualCategory ? { category: manualCategory } : {}),
-      ...(note ? { note } : {})
+    await ledger.change({
+      type: 'manualEntry',
+      body: {
+        booked_on: bookedOn,
+        item,
+        amount_cents,
+        source: manualSource,
+        ...(merchant ? { merchant_raw: merchant } : {}),
+        ...(manualCategory ? { category: manualCategory } : {}),
+        ...(note ? { note } : {})
+      }
     });
     dismissSheet(manualEl);
     showMessage('Saved.', 'ok');
-    const monthBody = await listMonths();
-    months = monthBody.months;
-    fillMonths(bookedOn.slice(0, 7));
-    await reload();
   } catch (err) {
     showManualError(err instanceof Error ? err.message : 'Request failed');
-  } finally {
-    setBusy(false);
   }
 }
 
@@ -2539,8 +2506,7 @@ function onDetailClick(e: Event): void {
 }
 
 async function reloadBills(): Promise<void> {
-  billsPayload = await listBills();
-  renderBills();
+  await ledger.refresh('bills');
 }
 
 function draftShare(): BillShareJson | null {
@@ -2966,8 +2932,8 @@ async function updateFlagBill(card: FlagCardJson): Promise<void> {
   try {
     await updateBillFromMonth(card.bill_id, { month: card.month, charge_cents: card.matched_amount_cents });
     showMessage('Bill updated.', 'ok');
-    await reload();
-    await reloadBills();
+    await ledger.refresh();
+    await ledger.refresh('bills');
   } catch (err) {
     handleWriteError(err);
   } finally {
@@ -3062,10 +3028,9 @@ document.querySelectorAll<HTMLButtonElement>('.chips .chip').forEach((btn) => {
   });
 });
 monthEl.addEventListener('change', () => {
-  lastUndo = null;
   openGroups = new Set();
   openLeaves = new Set();
-  void reload();
+  void ledger.selectMonth(monthEl.value);
 });
 undoEl.addEventListener('click', () => void undoLast());
 refreshEl.append(createLucideIcon('refresh-cw'));
@@ -3174,7 +3139,8 @@ function registerServiceWorker(): void {
     .catch(() => {});
 }
 
-void load().catch((err) => {
+ledger.subscribe(applyLedger);
+void ledger.load().catch((err) => {
   showMessage(err instanceof Error ? err.message : 'Failed to load', 'error');
 });
 void loadBuildStamp();
