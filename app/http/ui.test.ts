@@ -232,6 +232,8 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.equal(appJs.status, 200);
     assert.match(appJs.headers.get('content-type') ?? '', /javascript/);
     assert.match(appJs.text, /from '\.\/api\.js'/);
+    assert.match(appJs.text, /from '\.\/ledger-state\.js'/);
+    assert.doesNotMatch(appJs.text, /month-select/);
     assert.match(appJs.text, /remember/);
     assert.doesNotMatch(appJs.text, /This month is closed/);
     assert.doesNotMatch(appJs.text, /function monthClosed/);
@@ -474,6 +476,7 @@ test('GET / and static assets load from the same listener; UI v1 is not shadowed
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/accordion\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/segmented\.js/);
     assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/trends\.js/);
+    assert.match(readFileSync(join(roots.src, 'sw.js'), 'utf8'), /\/ui\/ledger-state\.js/);
 
     const billsJs = await call(origin, '/ui/bills.js');
     assert.equal(billsJs.status, 200);
@@ -1075,7 +1078,8 @@ test('GET /manifest.webmanifest and /sw.js are served for PWA install', async ()
     assert.match(sw.text, /\/ui\/buckets\.js/);
     assert.match(sw.text, /\/ui\/bills\.js/);
     assert.match(sw.text, /\/ui\/segmented\.js/);
-    assert.match(sw.text, /\/ui\/month-select\.js/);
+    assert.match(sw.text, /\/ui\/ledger-state\.js/);
+    assert.doesNotMatch(sw.text, /\/ui\/month-select\.js/);
     assert.doesNotMatch(sw.text, /\/ui\/motion\.js/);
 
     const png = await call(origin, '/ui/icons/icon-192.png');

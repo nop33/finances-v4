@@ -6,7 +6,7 @@ const PRECACHE = [
   '/ui/app.js',
   '/ui/api.js',
   '/ui/money.js',
-  '/ui/month-select.js',
+  '/ui/ledger-state.js',
   '/ui/format.js',
   '/ui/color.js',
   '/ui/lucide.js',
