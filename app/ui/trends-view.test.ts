@@ -242,8 +242,12 @@ const cats: Category[] = [
   { id: 'Home/Rent', group: 'Home', leaf: 'Rent', tier: 'need', active: true, sheet_column: null }
 ];
 
-function monthRow(ym: string, state: MonthRow['state'] = 'open'): MonthRow {
-  return { ym, state, kind: null, decided: 1, total: 1, needs_attention: 0 };
+function monthRow(
+  ym: string,
+  state: MonthRow['state'] = 'open',
+  kind: MonthRow['kind'] = null
+): MonthRow {
+  return { ym, state, kind, decided: 1, total: 1, needs_attention: 0 };
 }
 
 function reportMonth(ym: string, categories: Record<string, number>, income = 0): ReportJson['months'][number] {
@@ -465,6 +469,63 @@ test('closed months drop open months from the range; all-open history is the fal
   await Promise.resolve();
   assert.deepEqual(openCalls, ['2026-08|2026-09']);
   assert.match(openRoot.textContent ?? '', /Latest month still open/);
+
+  const transactionalCalls: string[] = [];
+  const transactionalRoot = new MiniEl('div') as unknown as HTMLElement;
+  mountTrends(transactionalRoot, {
+    ledger: fakeLedger({
+      months: [monthRow('2026-08', 'open', 'transactional'), monthRow('2026-09', 'open', 'transactional')],
+      categories: cats
+    }),
+    getReport: async (from, to) => {
+      transactionalCalls.push(`${from}|${to}`);
+      return sampleReport;
+    }
+  }).show();
+  await Promise.resolve();
+  assert.deepEqual(transactionalCalls, ['2026-08|2026-09']);
+  assert.match(transactionalRoot.textContent ?? '', /Latest month still open/);
+});
+
+test('imported aggregate months stay in Trends even when still marked open', async () => {
+  const mountTrends = await loadView();
+  const mixedCalls: string[] = [];
+  const mixedRoot = new MiniEl('div') as unknown as HTMLElement;
+  mountTrends(mixedRoot, {
+    ledger: fakeLedger({
+      months: [
+        monthRow('2026-03', 'open', 'aggregate'),
+        monthRow('2026-04', 'open', 'aggregate'),
+        monthRow('2026-07', 'closed', 'transactional'),
+        monthRow('2026-08', 'closed', 'transactional'),
+        monthRow('2026-09', 'open', null)
+      ],
+      categories: cats
+    }),
+    getReport: async (from, to) => {
+      mixedCalls.push(`${from}|${to}`);
+      return sampleReport;
+    }
+  }).show();
+  await Promise.resolve();
+  assert.deepEqual(mixedCalls, ['2026-03|2026-08']);
+  assert.doesNotMatch(mixedRoot.textContent ?? '', /Latest month still open/);
+
+  const aggregateCalls: string[] = [];
+  const aggregateRoot = new MiniEl('div') as unknown as HTMLElement;
+  mountTrends(aggregateRoot, {
+    ledger: fakeLedger({
+      months: [monthRow('2026-07', 'open', 'aggregate'), monthRow('2026-08', 'open', 'aggregate')],
+      categories: cats
+    }),
+    getReport: async (from, to) => {
+      aggregateCalls.push(`${from}|${to}`);
+      return sampleReport;
+    }
+  }).show();
+  await Promise.resolve();
+  assert.deepEqual(aggregateCalls, ['2026-07|2026-08']);
+  assert.doesNotMatch(aggregateRoot.textContent ?? '', /Latest month still open/);
 });
 
 test('categories title names the monthly or yearly average', async () => {

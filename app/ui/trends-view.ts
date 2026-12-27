@@ -1,4 +1,4 @@
-import { getReport, type ReportJson } from './api.js';
+import { getReport, type MonthRow, type ReportJson } from './api.js';
 import { toggleAccordion } from './accordion.js';
 import { applyCategoryPaint, categoryPaint } from './color.js';
 import { categoryAvatar } from './category-avatar.js';
@@ -149,6 +149,10 @@ function paintForCategory(id: string) {
   return categoryPaint(id);
 }
 
+function isCompleteMonth(row: MonthRow): boolean {
+  return row.state === 'closed' || row.kind === 'aggregate';
+}
+
 export function mountTrends(root: HTMLElement, deps: TrendsDeps): TrendsPage {
   let trendSpan: TrendSpan = readTrendSpan();
   let trendGranularity: TrendGranularity =
@@ -163,8 +167,8 @@ export function mountTrends(root: HTMLElement, deps: TrendsDeps): TrendsPage {
 
   function knownTrendYms(): string[] {
     const months = deps.ledger.get().months;
-    const closed = months.filter((row) => row.state === 'closed');
-    return (closed.length > 0 ? closed : months).map((row) => row.ym);
+    const complete = months.filter(isCompleteMonth);
+    return (complete.length > 0 ? complete : months).map((row) => row.ym);
   }
 
   function trendKey(range: { from: string; to: string }): string {
@@ -193,7 +197,7 @@ export function mountTrends(root: HTMLElement, deps: TrendsDeps): TrendsPage {
       .get()
       .months.filter((row) => included.has(row.ym) && row.ym >= trends.from && row.ym <= trends.to)
       .at(-1);
-    if (latest && latest.state !== 'closed') {
+    if (latest && !isCompleteMonth(latest)) {
       hero.appendChild(el('p', 'trend-note', 'Latest month still open'));
     }
     return hero;
