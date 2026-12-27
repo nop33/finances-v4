@@ -39,5 +39,7 @@ test('service-worker PRECACHE includes every /ui/*.js module imported from app.j
   const missing = uiModules.filter((path) => !precache.includes(path));
   assert.deepEqual(missing, [], `PRECACHE is missing imported modules: ${missing.join(', ')}`);
   assert.ok(precache.includes('/ui/ledger-state.js'));
+  assert.ok(precache.includes('/ui/category-picker.js'));
+  assert.ok(precache.includes('/ui/bills-view.js'));
   assert.equal(precache.includes('/ui/month-select.js'), false);
 });
