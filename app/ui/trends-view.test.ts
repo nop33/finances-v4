@@ -28,6 +28,8 @@ class MiniClassList {
   }
 }
 
+type Handler = () => void;
+
 class MiniEl {
   tagName: string;
   className = '';
@@ -35,6 +37,7 @@ class MiniEl {
   parentNode: MiniEl | null = null;
   childNodes: Array<MiniEl | MiniText> = [];
   attributes = new Map<string, string>();
+  listeners = new Map<string, Handler[]>();
   dataset: Record<string, string> = {};
   scrollLeft = 0;
   scrollWidth = 120;
@@ -124,7 +127,15 @@ class MiniEl {
     parent.childNodes.splice(index, 1, node);
   }
 
-  addEventListener(): void {}
+  addEventListener(type: string, handler: Handler): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(handler);
+    this.listeners.set(type, list);
+  }
+
+  click(): void {
+    for (const handler of this.listeners.get('click') ?? []) handler();
+  }
 
   querySelector(selector: string): MiniEl | null {
     return this.querySelectorAll(selector)[0] ?? null;
@@ -325,12 +336,12 @@ test('show fetches the report and renders averages; hide plus ledger change drop
   assert.match(root.textContent ?? '', /Loading trends/);
   await Promise.resolve();
   assert.match(root.textContent ?? '', /Average per month/);
-  assert.match(root.textContent ?? '', /Latest month still open/);
+  assert.doesNotMatch(root.textContent ?? '', /Latest month still open/);
   assert.match(root.textContent ?? '', /Total costs/);
-  assert.deepEqual(calls, ['2026-08|2026-09']);
+  assert.deepEqual(calls, ['2026-08|2026-08']);
 
   ledger.set({ busy: true });
-  assert.deepEqual(calls, ['2026-08|2026-09']);
+  assert.deepEqual(calls, ['2026-08|2026-08']);
 
   page.hide();
   ledger.set({
@@ -339,11 +350,11 @@ test('show fetches the report and renders averages; hide plus ledger change drop
     cards: [],
     ledgerLines: []
   });
-  assert.deepEqual(calls, ['2026-08|2026-09']);
+  assert.deepEqual(calls, ['2026-08|2026-08']);
   page.show();
   assert.match(root.textContent ?? '', /Loading trends/);
   await Promise.resolve();
-  assert.deepEqual(calls, ['2026-08|2026-09', '2026-08|2026-09']);
+  assert.deepEqual(calls, ['2026-08|2026-08', '2026-08|2026-08']);
   assert.match(root.textContent ?? '', /Average per month/);
 });
 
@@ -419,4 +430,94 @@ test('monotonic request guard ignores a stale in-flight report', async () => {
   await Promise.resolve();
   assert.match(root.textContent ?? '', /Total costs/);
   assert.doesNotMatch(root.textContent ?? '', /CHF 0\.01/);
+});
+
+test('closed months drop open months from the range; all-open history is the fallback', async () => {
+  const mountTrends = await loadView();
+  const mixedCalls: string[] = [];
+  const mixedRoot = new MiniEl('div') as unknown as HTMLElement;
+  mountTrends(mixedRoot, {
+    ledger: fakeLedger({
+      months: [monthRow('2026-07', 'closed'), monthRow('2026-08', 'closed'), monthRow('2026-09')],
+      categories: cats
+    }),
+    getReport: async (from, to) => {
+      mixedCalls.push(`${from}|${to}`);
+      return sampleReport;
+    }
+  }).show();
+  await Promise.resolve();
+  assert.deepEqual(mixedCalls, ['2026-07|2026-08']);
+  assert.doesNotMatch(mixedRoot.textContent ?? '', /Latest month still open/);
+
+  const openCalls: string[] = [];
+  const openRoot = new MiniEl('div') as unknown as HTMLElement;
+  mountTrends(openRoot, {
+    ledger: fakeLedger({
+      months: [monthRow('2026-08'), monthRow('2026-09')],
+      categories: cats
+    }),
+    getReport: async (from, to) => {
+      openCalls.push(`${from}|${to}`);
+      return sampleReport;
+    }
+  }).show();
+  await Promise.resolve();
+  assert.deepEqual(openCalls, ['2026-08|2026-09']);
+  assert.match(openRoot.textContent ?? '', /Latest month still open/);
+});
+
+test('categories title names the monthly or yearly average', async () => {
+  const mountTrends = await loadView();
+  const monthRoot = new MiniEl('div') as unknown as HTMLElement;
+  mountTrends(monthRoot, {
+    ledger: fakeLedger({
+      months: [monthRow('2026-08', 'closed'), monthRow('2026-09', 'closed')],
+      categories: cats
+    }),
+    getReport: async () => sampleReport
+  }).show();
+  await Promise.resolve();
+  const monthTitles = (monthRoot as unknown as MiniEl).querySelectorAll('.trend-card-title').map((node) => node.textContent);
+  assert.ok(monthTitles.includes('Categories · monthly avg'));
+  assert.ok(!monthTitles.includes('Categories · yearly avg'));
+  assert.ok(!monthTitles.includes('Categories'));
+
+  localStorage.setItem('trendGranularity', 'year');
+  const yearRoot = new MiniEl('div') as unknown as HTMLElement;
+  mountTrends(yearRoot, {
+    ledger: fakeLedger({
+      months: [monthRow('2026-08', 'closed'), monthRow('2026-09', 'closed')],
+      categories: cats
+    }),
+    getReport: async () => sampleReport
+  }).show();
+  await Promise.resolve();
+  const yearTitles = (yearRoot as unknown as MiniEl).querySelectorAll('.trend-card-title').map((node) => node.textContent);
+  assert.ok(yearTitles.includes('Categories · yearly avg'));
+  assert.ok(!yearTitles.includes('Categories · monthly avg'));
+});
+
+test('expanded category chart keeps the header average and omits trend-cat-avg', async () => {
+  const mountTrends = await loadView();
+  const root = new MiniEl('div') as unknown as HTMLElement;
+  mountTrends(root, {
+    ledger: fakeLedger({
+      months: [monthRow('2026-08', 'closed'), monthRow('2026-09', 'closed')],
+      categories: cats
+    }),
+    getReport: async () => sampleReport
+  }).show();
+  await Promise.resolve();
+  const mini = root as unknown as MiniEl;
+  const row = mini.querySelector('.trend-row');
+  assert.ok(row);
+  assert.match(row.textContent, /CHF /);
+  row.click();
+  const detail = mini.querySelector('.trend-group-detail');
+  assert.ok(detail);
+  assert.equal(detail.querySelectorAll('.trend-cat-avg').length, 0);
+  assert.equal(mini.querySelectorAll('.trend-cat-avg').length, 0);
+  assert.ok(detail.querySelector('.trend-avg-line'));
+  assert.ok(detail.querySelector('.trend-group-chart'));
 });

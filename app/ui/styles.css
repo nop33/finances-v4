@@ -1359,16 +1359,11 @@ button.breakdown-tx {
   letter-spacing: -0.02em;
 }
 
-.trend-card-avg,
-.trend-cat-avg {
+.trend-card-avg {
   font-size: var(--fs-xs);
   font-weight: 650;
   color: var(--color-ink-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.trend-card-avg,
-.trend-cat-avg {
   padding: 0 4px 8px;
 }
 

@@ -162,7 +162,9 @@ export function mountTrends(root: HTMLElement, deps: TrendsDeps): TrendsPage {
   let visible = false;
 
   function knownTrendYms(): string[] {
-    return deps.ledger.get().months.map((row) => row.ym);
+    const months = deps.ledger.get().months;
+    const closed = months.filter((row) => row.state === 'closed');
+    return (closed.length > 0 ? closed : months).map((row) => row.ym);
   }
 
   function trendKey(range: { from: string; to: string }): string {
@@ -186,9 +188,10 @@ export function mountTrends(root: HTMLElement, deps: TrendsDeps): TrendsPage {
       el('span', 'amount-num', avg == null ? '\u2014' : formatAmountNumber(avg))
     );
     hero.appendChild(amount);
+    const included = new Set(knownTrendYms());
     const latest = deps.ledger
       .get()
-      .months.filter((row) => row.ym >= trends.from && row.ym <= trends.to)
+      .months.filter((row) => included.has(row.ym) && row.ym >= trends.from && row.ym <= trends.to)
       .at(-1);
     if (latest && latest.state !== 'closed') {
       hero.appendChild(el('p', 'trend-note', 'Latest month still open'));
@@ -336,7 +339,6 @@ export function mountTrends(root: HTMLElement, deps: TrendsDeps): TrendsPage {
   function renderCategoryChart(row: TrendRow, trends: Trends): HTMLElement {
     const wrap = el('div', 'trend-group-chart');
     const avg = row.averageCents;
-    if (avg != null) wrap.appendChild(el('div', 'trend-cat-avg', `Avg ${formatChf(avg)}`));
     const max = Math.max(...row.byPeriod.map((point) => point.cents ?? 0), avg ?? 0, 1);
     const scroller = el('div', 'trend-chart-scroll');
     const chart = el('div', 'trend-chart is-cat');
@@ -421,7 +423,13 @@ export function mountTrends(root: HTMLElement, deps: TrendsDeps): TrendsPage {
   function renderTrendCategories(trends: Trends): HTMLElement {
     const card = el('section', 'trend-card');
     const head = el('div', 'trend-card-head');
-    head.append(el('h2', 'trend-card-title', 'Categories'));
+    head.append(
+      el(
+        'h2',
+        'trend-card-title',
+        trendGranularity === 'year' ? 'Categories · yearly avg' : 'Categories · monthly avg'
+      )
+    );
     card.appendChild(head);
     if (trends.groups.length === 0) {
       card.appendChild(el('div', 'empty', 'No categorised spending in this range.'));
